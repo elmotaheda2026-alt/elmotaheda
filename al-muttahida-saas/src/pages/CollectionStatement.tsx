@@ -514,7 +514,7 @@ export default function CollectionStatement() {
           Boolean(sale.financing?.installmentMonths && sale.financing.installmentMonths > 1) ||
           Boolean(sale.financing?.schedules && sale.financing.schedules.length > 1);
         const schedulesSum = schedules.reduce((sum, s) => sum + Number(s.amount || 0), 0);
-        const explicitDownPayment = Number(sale.financing?.downPayment || 0);
+        const explicitDownPayment = Number(sale.financing?.upfrontAmount || 0);
         const downPayment = explicitDownPayment > 0
           ? explicitDownPayment
           : (isInstallment && sale.total - schedulesSum > 1 ? Math.round(sale.total - schedulesSum) : 0);
@@ -574,7 +574,7 @@ export default function CollectionStatement() {
         Boolean(sale.financing?.installmentMonths && sale.financing.installmentMonths > 1) ||
         Boolean(sale.financing?.schedules && sale.financing.schedules.length > 1);
       const schedulesSum = schedules.reduce((sum, s) => sum + Number(s.amount || 0), 0);
-      const explicitDownPayment = Number(sale.financing?.downPayment || 0);
+      const explicitDownPayment = Number(sale.financing?.upfrontAmount || 0);
       const downPayment = explicitDownPayment > 0
         ? explicitDownPayment
         : (isInstallment && sale.total - schedulesSum > 1 ? Math.round(sale.total - schedulesSum) : 0);
@@ -3123,7 +3123,7 @@ function CustomerDetailsModal({
       customerAddress: primaryRow.customerAddress,
       saleDate: matchedSale?.date || primaryRow.dueDate,
       total: contractTotal,
-      downPayment: Number(matchedSale?.financing?.downPayment || 0),
+      downPayment: Number(matchedSale?.financing?.upfrontAmount || 0),
       discount: Number(matchedSale?.discount || 0),
       status: matchedSale?.status,
       paid: contractPaid,
