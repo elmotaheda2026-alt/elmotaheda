@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Edit, Trash2, Search, UserCheck, Phone } from 'lucide-react';
+import { Plus, Edit, Trash2, Search, Phone, ArrowLeftRight } from 'lucide-react';
 import { SalesRep } from '../types';
 import { getSalesReps, createSalesRep, updateSalesRep, deleteSalesRep, syncSalesReps } from '../lib/storage';
-import { isApiMode } from '../lib/apiClient';
+import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
@@ -16,6 +16,11 @@ export default function SalesReps() {
   const [reps, setReps] = useState<SalesRep[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [editingRep, setEditingRep] = useState<SalesRep | null>(null);
+  const [transferSourceRep, setTransferSourceRep] = useState<SalesRep | null>(null);
+  const [transferTargetId, setTransferTargetId] = useState('');
+  const [transferScope, setTransferScope] = useState<'open_only' | 'all'>('open_only');
+  const [transferDeactivate, setTransferDeactivate] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState({
@@ -121,6 +126,38 @@ export default function SalesReps() {
     }
   };
 
+  const openTransferModal = (rep: SalesRep) => {
+    const firstActiveTarget = reps.find((r) => r.id !== rep.id && r.isActive);
+    setTransferSourceRep(rep);
+    setTransferTargetId(firstActiveTarget?.id || '');
+    setTransferScope('open_only');
+    setTransferDeactivate(false);
+  };
+
+  const handleConfirmTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferSourceRep || !transferTargetId || isTransferring) return;
+    if (!isApiMode()) {
+      showToast('ميزة نقل العملاء بين المناديب تتطلب الاتصال بالسيرفر.', 'warning');
+      return;
+    }
+    setIsTransferring(true);
+    try {
+      const res = await api.transferSalesRepClients(transferSourceRep.id, {
+        targetRepId: transferTargetId,
+        scope: transferScope,
+        deactivateSource: transferDeactivate,
+      });
+      await loadData();
+      setTransferSourceRep(null);
+      showToast(res.message || 'تم نقل العملاء بنجاح', 'success', 5000);
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر نقل العملاء بين المناديب.', 'error');
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
   const resetForm = () => {
     setFormData({ name: '', phone: '', email: '', address: '', area: '', target: 0, commission: 0, isActive: true });
   };
@@ -205,6 +242,11 @@ export default function SalesReps() {
                       </a>
                     ) : <span />}
                     <div className="flex items-center gap-1.5">
+                      {canManageReps && reps.length > 1 && (
+                        <button onClick={() => openTransferModal(rep)} className="p-1.5 text-amber-700 bg-amber-50 rounded-lg" title="نقل العملاء لمندوب آخر">
+                          <ArrowLeftRight size={14} />
+                        </button>
+                      )}
                       {canManageReps && (
                         <button onClick={() => handleEdit(rep)} className="p-1.5 text-blue-600 bg-blue-50 rounded-lg" title="تعديل">
                           <Edit size={14} />
@@ -274,6 +316,16 @@ export default function SalesReps() {
                       </td>
                       <td className="py-3 px-4 text-center">
                         <div className="erp-icon-actions">
+                          {canManageReps && reps.length > 1 && (
+                            <button
+                              onClick={() => openTransferModal(rep)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors cursor-pointer text-[11px] font-bold"
+                              title="نقل عملاء وعقود هذا المندوب إلى مندوب آخر"
+                            >
+                              <ArrowLeftRight size={13} />
+                              <span>نقل العملاء</span>
+                            </button>
+                          )}
                           {canManageReps && (
                             <button onClick={() => handleEdit(rep)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer" title="تعديل">
                               <Edit size={15} />
@@ -380,6 +432,113 @@ export default function SalesReps() {
                 </button>
                 <button type="submit" className="flex-1 px-4 py-2 bg-[#1e40af] text-white rounded-lg hover:bg-[#1d4ed8] text-sm font-bold shadow-2xs cursor-pointer">
                   {editingRep ? 'تحديث' : 'إضافة'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Transfer Clients Modal */}
+      {transferSourceRep && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200">
+            <div className="p-5 border-b border-amber-100 bg-amber-50/70 flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <ArrowLeftRight size={18} />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900">نقل عملاء وعقود المندوب</h3>
+                <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                  المندوب الحالي: <span className="text-amber-800 font-bold">{transferSourceRep.name}</span>
+                </p>
+              </div>
+            </div>
+            <form onSubmit={handleConfirmTransfer} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">المندوب البديل (المنقول إليه)</label>
+                <select
+                  value={transferTargetId}
+                  onChange={(e) => setTransferTargetId(e.target.value)}
+                  className="input-ui text-sm h-10 w-full"
+                  required
+                >
+                  <option value="">اختر المندوب البديل...</option>
+                  {reps
+                    .filter((r) => r.id !== transferSourceRep.id && r.isActive)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} {r.area ? `(${r.area})` : ''}
+                      </option>
+                    ))}
+                </select>
+                {reps.filter((r) => r.id !== transferSourceRep.id && r.isActive).length === 0 && (
+                  <p className="text-[11px] font-bold text-rose-600 mt-1">
+                    لا يوجد مندوب نشط آخر؛ يرجى إضافة أو تفعيل مندوب جديد أولاً.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">نطاق النقل</label>
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${transferScope === 'open_only' ? 'bg-blue-50/60 border-blue-300' : 'bg-slate-50 border-slate-200'}`}>
+                  <input
+                    type="radio"
+                    name="transferScope"
+                    checked={transferScope === 'open_only'}
+                    onChange={() => setTransferScope('open_only')}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <div className="text-xs font-black text-slate-900">العقود السارية المفتوحة فقط (موصى به)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      ينقل العملاء اللي لسه عليهم أقساط للمندوب الجديد في كشف التحصيل، مع إبقاء العقود القديمة المغلقة باسم المندوب السابق.
+                    </div>
+                  </div>
+                </label>
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${transferScope === 'all' ? 'bg-blue-50/60 border-blue-300' : 'bg-slate-50 border-slate-200'}`}>
+                  <input
+                    type="radio"
+                    name="transferScope"
+                    checked={transferScope === 'all'}
+                    onChange={() => setTransferScope('all')}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <div className="text-xs font-black text-slate-900">جميع العقود (السارية والمغلقة)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      ينقل كامل سجل فواتير المندوب القديم إلى المندوب البديل.
+                    </div>
+                  </div>
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transferDeactivate}
+                  onChange={(e) => setTransferDeactivate(e.target.checked)}
+                  className="h-4 w-4 rounded text-amber-600"
+                />
+                <span className="text-xs font-bold text-slate-700">
+                  تعطيل المندوب «{transferSourceRep.name}» تلقائياً بعد إتمام النقل
+                </span>
+              </label>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferSourceRep(null)}
+                  disabled={isTransferring}
+                  className="flex-1 px-4 py-2.5 border border-slate-200 text-slate-700 rounded-xl hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isTransferring || !transferTargetId}
+                  className="flex-1 px-4 py-2.5 bg-amber-600 text-white rounded-xl hover:bg-amber-700 text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  {isTransferring ? 'جاري النقل...' : 'تأكيد نقل العملاء'}
                 </button>
               </div>
             </form>

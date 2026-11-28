@@ -4,6 +4,7 @@ import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
 import { uid, formatDate } from '../utils.js';
+import { broadcastDataChange } from '../realtime.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -125,6 +126,96 @@ router.put('/:id', requirePermission('users:manage'), async (req: AuthedRequest,
 
     await audit('sales_rep.update', 'sales_rep', req.params.id, req.user?.name || 'system', data);
     return res.json({ message: 'Sales representative updated successfully' });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || 'Database error' });
+  }
+});
+
+// POST /sales-reps/:id/transfer-clients — Reassign a rep's contracts/clients to another rep
+router.post('/:id/transfer-clients', requirePermission('users:manage'), async (req: AuthedRequest, res) => {
+  const transferSchema = z.object({
+    targetRepId: z.string().min(1),
+    scope: z.enum(['open_only', 'all']).default('open_only'),
+    deactivateSource: z.boolean().default(false),
+  });
+  const parsed = transferSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'بيانات نقل العملاء غير صالحة', errors: parsed.error.format() });
+  }
+
+  const { targetRepId, scope, deactivateSource } = parsed.data;
+  const sourceRepId = req.params.id;
+  if (sourceRepId === targetRepId) {
+    return res.status(400).json({ message: 'لا يمكن نقل العملاء إلى نفس المندوب.' });
+  }
+
+  try {
+    const db = await dbPromise;
+    const [sourceRep, targetRep] = await Promise.all([
+      db.get<{ id: string; name: string }>('SELECT id, name FROM sales_reps WHERE id = ?', sourceRepId),
+      db.get<{ id: string; name: string; is_active: number | boolean }>('SELECT id, name, is_active FROM sales_reps WHERE id = ?', targetRepId),
+    ]);
+    if (!sourceRep) {
+      return res.status(404).json({ message: 'المندوب المصدر غير موجود.' });
+    }
+    if (!targetRep) {
+      return res.status(404).json({ message: 'المندوب البديل غير موجود.' });
+    }
+    if (!(targetRep.is_active === 1 || targetRep.is_active === true)) {
+      return res.status(400).json({ message: 'لا يمكن نقل العملاء إلى مندوب موقوف؛ يرجى تفعيله أولاً.' });
+    }
+
+    const whereScope =
+      scope === 'open_only'
+        ? "sales_rep_id = ? AND status NOT IN ('cancelled', 'completed', 'settled_early') AND remaining > 0.01"
+        : "sales_rep_id = ? AND status <> 'cancelled'";
+
+    let transferredCount = 0;
+    await db.withTransaction(async (txDb) => {
+      const countRow = (await txDb.get(
+        `SELECT COUNT(1) AS cnt FROM sales WHERE ${whereScope}`,
+        sourceRepId,
+      )) as { cnt: number } | undefined;
+      transferredCount = Number(countRow?.cnt || 0);
+
+      if (transferredCount > 0) {
+        await txDb.run(
+          `UPDATE sales
+           SET sales_rep_id = ?, sales_rep_name = ?
+           WHERE ${whereScope}`,
+          targetRep.id,
+          targetRep.name,
+          sourceRepId,
+        );
+      }
+
+      if (deactivateSource) {
+        await txDb.run('UPDATE sales_reps SET is_active = 0 WHERE id = ?', sourceRepId);
+      }
+    });
+
+    await audit('sales_rep.transfer_clients', 'sales_rep', sourceRepId, req.user?.name || 'system', {
+      sourceRepId,
+      sourceRepName: sourceRep.name,
+      targetRepId: targetRep.id,
+      targetRepName: targetRep.name,
+      scope,
+      transferredCount,
+      deactivateSource,
+    });
+    broadcastDataChange('sales', 'update');
+    broadcastDataChange('sales-reps', 'update');
+
+    return res.json({
+      message:
+        transferredCount > 0
+          ? `تم نقل ${transferredCount} عقد/فاتورة من «${sourceRep.name}» إلى «${targetRep.name}» بنجاح.${deactivateSource ? ' وتم تعطيل المندوب القديم.' : ''}`
+          : `لا توجد عقود مطابقة للنقل من «${sourceRep.name}».${deactivateSource ? ' تم تعطيل المندوب القديم.' : ''}`,
+      transferredCount,
+      sourceRepName: sourceRep.name,
+      targetRepName: targetRep.name,
+      deactivatedSource: deactivateSource,
+    });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
   }

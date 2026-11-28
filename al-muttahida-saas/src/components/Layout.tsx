@@ -52,7 +52,7 @@ export default function Layout() {
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} onToggle={toggleSidebar} />
       </div>
 
-      <div className={`h-[100dvh] max-h-[100dvh] flex flex-col flex-1 min-w-0 transition-all duration-300 ${sidebarOpen ? 'lg:mr-60' : 'lg:mr-16'} print:m-0 overflow-hidden relative`}>
+      <div className={`h-[100dvh] max-h-[100dvh] flex flex-col flex-1 min-w-0 transition-all duration-300 ${sidebarOpen ? 'lg:mr-60' : 'lg:mr-16'} overflow-hidden relative print:m-0 print:block print:h-auto print:max-h-none print:overflow-visible`}>
         <div className="print:hidden shrink-0 z-20 sticky top-0">
           <UpdateBanner />
           <Header onMenuClick={toggleSidebar} />

@@ -581,6 +581,11 @@ export function emitApiHealth(connected: boolean) {
     listSalesReps: () => requestArray<any>('/sales-reps', 'sales reps'),
     createSalesRep: (payload: any) => request<{ id: string }>('/sales-reps', { method: 'POST', body: JSON.stringify(payload) }),
     updateSalesRep: (id: string, payload: any) => request<{ message: string }>(`/sales-reps/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+    transferSalesRepClients: (id: string, payload: { targetRepId: string; scope: 'open_only' | 'all'; deactivateSource?: boolean }) =>
+      request<{ message: string; transferredCount: number; sourceRepName: string; targetRepName: string; deactivatedSource: boolean }>(
+        `/sales-reps/${id}/transfer-clients`,
+        { method: 'POST', body: JSON.stringify(payload) },
+      ),
     deleteSalesRep: (id: string) => request<{ message: string }>(`/sales-reps/${id}`, { method: 'DELETE' }),
 
     // Shareholders

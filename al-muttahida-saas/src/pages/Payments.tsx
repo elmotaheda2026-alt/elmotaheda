@@ -308,27 +308,29 @@ export default function Payments() {
           api.getPaymentsSummary(toYYYYMMDD(historyDateFilter) || today()),
         ]);
 
-        await Promise.allSettled([
-          syncCustomers(),
-          syncSuppliers(),
-          syncSales(),
-          syncExpenses(),
-          syncClosingPeriods(),
-        ]);
-
-        // Clear old stale payments cache if it exists
-        try { localStorage.removeItem('almuttahida_payments'); } catch { /* ignore */ }
-
         setPayments(pagedRes.payments || []);
         setDailyPayments(pagedRes.payments || []);
         setPaymentTotalPages(Math.max(1, pagedRes.totalPages || 1));
         setPaymentTotalCount(pagedRes.total || 0);
         setPaymentSummary(summaryRes || null);
-        setSales(getSales().slice().reverse());
-        setCustomers(getCustomers());
-        setSuppliers(getSuppliers());
-        setExpenses(getExpenses());
-        setClosedPeriods(getClosingPeriods());
+        setLoading(false);
+
+        // Sync supporting reference lists in background (non-blocking) so Treasury opens instantly (~50ms)
+        void Promise.allSettled([
+          syncCustomers(),
+          syncSuppliers(),
+          syncSales(),
+          syncExpenses(),
+          syncClosingPeriods(),
+        ]).then(() => {
+          try { localStorage.removeItem('almuttahida_payments'); } catch { /* ignore */ }
+          setSales(getSales().slice().reverse());
+          setCustomers(getCustomers());
+          setSuppliers(getSuppliers());
+          setExpenses(getExpenses());
+          setClosedPeriods(getClosingPeriods());
+        });
+        return;
       } catch (err: any) {
         console.error('[Payments] Sync FAILED:', err);
         setMessage({ type: 'error', text: `فشل تحميل البيانات: ${err?.message || 'خطأ في الاتصال بالخادم'}` });
@@ -342,6 +344,8 @@ export default function Payments() {
     setLoading(false);
   };
 
+  const skipInitialPagedFetchRef = React.useRef(true);
+
   useEffect(() => {
     void loadData(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -353,6 +357,10 @@ export default function Payments() {
 
   useEffect(() => {
     if (!isApiMode()) return;
+    if (skipInitialPagedFetchRef.current) {
+      skipInitialPagedFetchRef.current = false;
+      return;
+    }
     void loadPaymentsPage(paymentPage, toYYYYMMDD(historyDateFilter), debouncedHistorySearch, channelFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentPage, historyDateFilter, debouncedHistorySearch, channelFilter]);

@@ -291,7 +291,10 @@ section[class*="rounded"], div[class*="rounded-[24px]"], div[class*="rounded-[26
   /* Force all app containers to unconstrain dimensions and scrollbars during print */
   #root,
   .h-screen,
+  .h-\[100dvh\],
+  .max-h-\[100dvh\],
   main,
+  .desktop-page-shell:not(.print\:hidden):not(.no-print),
   .desktop-view-container:not(.print\:hidden):not(.no-print),
   .desktop-table-card:not(.print\:hidden):not(.no-print),
   .desktop-table-scroll:not(.print\:hidden):not(.no-print) {

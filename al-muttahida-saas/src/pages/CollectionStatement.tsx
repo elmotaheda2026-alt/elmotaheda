@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, CalendarCheck, CalendarRange, CheckCircle2, Clock3, Search, UserRound, Wallet, LayoutList, FileText, Printer, User, Phone, MapPin, Briefcase, Shield, AlertTriangle, Gavel, ChevronDown, ChevronUp, RefreshCw, Eye, X, Package, Maximize2, Minimize2, MessageSquare, Trash2, Save, Pin } from 'lucide-react';
+import { Calendar, CalendarCheck, CalendarRange, CheckCircle2, Clock3, Search, UserRound, Wallet, LayoutList, FileText, Printer, User, Phone, MapPin, Briefcase, Shield, AlertTriangle, Gavel, ChevronDown, ChevronUp, ChevronRight, ChevronLeft, RefreshCw, Eye, X, Package, Maximize2, Minimize2, MessageSquare, Trash2, Save, Pin } from 'lucide-react';
 import { Customer, Guarantor, InstallmentSchedule, Sale, Setting, SalesRep } from '../types';
 import { getCustomers, getSales, getSalesReps, toggleCustomerSued } from '../lib/storage';
 import { useAuth } from '../context/AuthContext';
@@ -124,6 +124,46 @@ export default function CollectionStatement() {
 
   const [dueFromDate, setDueFromDate] = useState(defaultDueRange.from);
   const [dueToDate, setDueToDate] = useState(defaultDueRange.to);
+  const [showMonthPicker, setShowMonthPicker] = useState(false);
+  const [monthPickerYear, setMonthPickerYear] = useState(() => Number((defaultDueRange.from || '').slice(0, 4)) || new Date().getFullYear());
+  const monthPickerRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showMonthPicker) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (monthPickerRef.current && !monthPickerRef.current.contains(e.target as Node)) {
+        setShowMonthPicker(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMonthPicker(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showMonthPicker]);
+
+  const handleSelectMonth = (year: number, monthIndex: number) => {
+    const mm = String(monthIndex + 1).padStart(2, '0');
+    const lastDay = String(new Date(year, monthIndex + 1, 0).getDate()).padStart(2, '0');
+    setDueFromDate(`${year}-${mm}-01`);
+    setDueToDate(`${year}-${mm}-${lastDay}`);
+    setDueCurrentPage(1);
+    setExpandedCustomerSaleId(null);
+    setShowMonthPicker(false);
+  };
+
+  const handleResetCurrentMonth = () => {
+    setDueFromDate(currentMonthRange.from);
+    setDueToDate(currentMonthRange.to);
+    setMonthPickerYear(Number((currentMonthRange.from || '').slice(0, 4)) || new Date().getFullYear());
+    setDueCurrentPage(1);
+    setExpandedCustomerSaleId(null);
+    setShowMonthPicker(false);
+  };
   const [selectedSalesRepId, setSelectedSalesRepId] = useState('all');
   const [salesReps, setSalesReps] = useState<SalesRep[]>([]);
   const [printingInvoice, setPrintingInvoice] = useState<CollectionInvoiceView | null>(null);
@@ -216,6 +256,12 @@ export default function CollectionStatement() {
   const [isDueLoading, setIsDueLoading] = useState(false);
   const [dueError, setDueError] = useState<string | null>(null);
   const [duesRefreshTick, setDuesRefreshTick] = useState(0);
+  const [debouncedDueSearchTerm, setDebouncedDueSearchTerm] = useState(dueSearchTerm);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedDueSearchTerm(dueSearchTerm), 250);
+    return () => window.clearTimeout(t);
+  }, [dueSearchTerm]);
 
   useEffect(() => {
     if (!isApiMode()) return;
@@ -230,11 +276,11 @@ export default function CollectionStatement() {
         const data = await api.listCollectionDue({
           from: dueFromDate,
           to: dueToDate,
-          search: dueSearchTerm,
+          search: debouncedDueSearchTerm,
           salesRepId: selectedSalesRepId,
           hideSued: hideSuedCustomers,
-          includeOverdue: includeOverdue,
-          strictDate: !includeOverdue,
+          includeOverdue: dueStatusFilter === 'all' ? false : includeOverdue,
+          strictDate: dueStatusFilter === 'all' ? true : !includeOverdue,
           statusFilter: dueStatusFilter,
           dateBasis: dueStatusFilter === 'paid' ? dueDateBasis : 'due_date',
         });
@@ -273,7 +319,7 @@ export default function CollectionStatement() {
       document.removeEventListener('visibilitychange', handleSilentRefresh);
       window.clearInterval(pollInterval);
     };
-  }, [dueFromDate, dueToDate, dueSearchTerm, selectedSalesRepId, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis, activeTab, duesRefreshTick]);
+  }, [dueFromDate, dueToDate, debouncedDueSearchTerm, selectedSalesRepId, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis, activeTab, duesRefreshTick]);
 
   // Dynamic screen-fitting page size
   useEffect(() => {
@@ -284,20 +330,13 @@ export default function CollectionStatement() {
       }
 
       let availableHeight = 0;
-      let measuredRowHeight = 65;
+      const stableRowHeight = 66;
       if (tableContainerRef.current) {
         const containerHeight = tableContainerRef.current.clientHeight;
         const theadEl = tableContainerRef.current.querySelector('thead');
         const headerHeight = theadEl ? theadEl.getBoundingClientRect().height : 42;
         if (containerHeight > 80) {
           availableHeight = containerHeight - headerHeight - 4;
-        }
-        const firstRow = tableContainerRef.current.querySelector('tbody tr');
-        if (firstRow) {
-          const h = firstRow.getBoundingClientRect().height;
-          if (h >= 40 && h <= 120) {
-            measuredRowHeight = Math.ceil(h);
-          }
         }
       }
 
@@ -306,8 +345,8 @@ export default function CollectionStatement() {
         availableHeight = Math.max(150, window.innerHeight - 380);
       }
 
-      const computedRows = Math.max(3, Math.floor(availableHeight / measuredRowHeight));
-      setPageSize(computedRows);
+      const computedRows = Math.max(3, Math.floor(availableHeight / stableRowHeight));
+      setPageSize((prev) => (prev === computedRows ? prev : computedRows));
     };
 
     calculateExactPageSize();
@@ -331,230 +370,196 @@ export default function CollectionStatement() {
     };
   }, [userPageSizePreference, activeTab, isFullscreen, filtersCollapsed, apiDues.length]);
 
-  // Reset pagination when filters change
+  // Reset pagination when filters change (do NOT reset on auto pageSize recalculation)
   useEffect(() => {
     setDueCurrentPage(1);
-  }, [dueSearchTerm, dueFromDate, dueToDate, selectedSalesRepId, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis, pageSize]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
+}, [dueSearchTerm, dueFromDate, dueToDate, selectedSalesRepId, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis]);
+const [showSuggestions, setShowSuggestions] = useState(false);
 
-  const suggestions = useMemo(() => {
-    const term = normalizeArabic(invoiceSearchTerm);
-    if (term.length < 1) return [];
-    return customers.filter(
-      (c) =>
-        normalizeArabic(c.name).includes(term) ||
-        (c.phone && c.phone.includes(term)) ||
-        (c.nationalId && c.nationalId.includes(term)) ||
-        (c.guarantors || []).some((g) => g && (
-          normalizeArabic(g.name || '').includes(term) ||
-          (g.phone && g.phone.includes(term))
-        ))
-    );
-  }, [customers, invoiceSearchTerm]);
+const suggestions = useMemo(() => {
+  const term = normalizeArabic(invoiceSearchTerm);
+  if (term.length < 1) return [];
+  return customers.filter(
+    (c) =>
+      normalizeArabic(c.name).includes(term) ||
+      (c.phone && c.phone.includes(term)) ||
+      (c.nationalId && c.nationalId.includes(term)) ||
+      (c.guarantors || []).some((g) => g && (
+        normalizeArabic(g.name || '').includes(term) ||
+        (g.phone && g.phone.includes(term))
+      ))
+  );
+}, [customers, invoiceSearchTerm]);
 
-  const loadCollectionData = async () => {
-    if (isApiMode()) {
-      const [apiCustomers, apiSales, apiSalesReps] = await Promise.all([
-        api.listCustomers(),
-        api.listSalesForCollection(),
-        api.listSalesReps(),
-      ]);
-      setCustomers(apiCustomers);
-      setSales(apiSales.filter((sale) => sale.status !== 'cancelled').slice().reverse());
+const hasLoadedFullCollectionRef = React.useRef(false);
+
+const loadSalesRepsOnly = async () => {
+  if (isApiMode()) {
+    try {
+      const apiSalesReps = await api.listSalesReps();
       setSalesReps(apiSalesReps);
-      return;
+    } catch {
+      // ignore
     }
+    return;
+  }
+  setSalesReps(getSalesReps());
+};
 
-    setCustomers(getCustomers());
-    setSales(getSales().filter((sale) => sale.status !== 'cancelled').slice().reverse());
-    setSalesReps(getSalesReps());
+const loadCollectionData = async () => {
+  if (isApiMode()) {
+    const [apiCustomers, apiSales, apiSalesReps] = await Promise.all([
+      api.listCustomers(),
+      api.listSalesForCollection(),
+      api.listSalesReps(),
+    ]);
+    hasLoadedFullCollectionRef.current = true;
+    setCustomers(apiCustomers);
+    setSales(apiSales.filter((sale) => sale.status !== 'cancelled').slice().reverse());
+    setSalesReps(apiSalesReps);
+    return;
+  }
+
+  hasLoadedFullCollectionRef.current = true;
+  setCustomers(getCustomers());
+  setSales(getSales().filter((sale) => sale.status !== 'cancelled').slice().reverse());
+  setSalesReps(getSalesReps());
+};
+
+useRealtimeSync(['sales', 'payments', 'customers'], () => {
+  setDuesRefreshTick((t) => t + 1);
+  if (activeTab !== 'due' || hasLoadedFullCollectionRef.current) {
+    void loadCollectionData();
+  }
+});
+
+useEffect(() => {
+  if (activeTab === 'due') {
+    void loadSalesRepsOnly();
+  } else {
+    void loadCollectionData();
+  }
+}, [activeTab]);
+
+useEffect(() => {
+  // Reload when user comes back to this tab/page (only load heavy sales list if not on lightweight 'due' tab)
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible' && activeTab !== 'due') {
+      void loadCollectionData();
+    }
   };
 
-  useRealtimeSync(['sales', 'payments', 'customers'], () => {
-    void loadCollectionData();
-    setDuesRefreshTick((t) => t + 1);
+  // Reload when localStorage changes (e.g. payment saved in another tab/component)
+  const handleStorageChange = (e: StorageEvent) => {
+    if (e.key === null || e.key?.includes('sales') || e.key?.includes('payments')) {
+      setDuesRefreshTick((t) => t + 1);
+      if (activeTab !== 'due') {
+        void loadCollectionData();
+      }
+    }
+  };
+
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('storage', handleStorageChange);
+
+  return () => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('storage', handleStorageChange);
+  };
+}, [activeTab]);
+
+const handleToggleLegalCustomer = async (customerId: string, nextIsSued: boolean) => {
+  const customer = customers.find(c => c.id === customerId);
+  if (!customer) return;
+  const isConfirmed = await confirmDialog({
+    title: nextIsSued ? 'تحويل للشئون القانونية' : 'إلغاء الإحالة القضائية',
+    message: nextIsSued
+      ? `هل أنت متأكد من تحويل العميل "${customer.name}" للشئون القانونية (النزاعات)؟`
+      : `هل أنت متأكد من إلغاء تحويل العميل "${customer.name}" من الشئون القانونية؟`,
+    confirmText: nextIsSued ? 'تحويل للقضاء' : 'إلغاء النزاع',
+    type: nextIsSued ? 'warning' : 'info',
   });
+  if (!isConfirmed) return;
 
-  useEffect(() => {
-    void loadCollectionData();
+  // Optimistic update: reflect change in UI immediately
+  const now = new Date().toISOString();
+  setCustomers(prev => prev.map(c =>
+    c.id === customerId
+      ? { ...c, isSued: nextIsSued, suedDate: nextIsSued ? (c.suedDate || now) : undefined, updatedAt: now }
+      : c
+  ));
 
-    // Reload when user comes back to this tab/page (e.g. after making a payment)
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void loadCollectionData();
-      }
-    };
-
-    // Reload when localStorage changes (e.g. payment saved in another tab/component)
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === null || e.key?.includes('sales') || e.key?.includes('payments')) {
-        void loadCollectionData();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('storage', handleStorageChange);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('storage', handleStorageChange);
-    };
-  }, []);
-
-  const handleToggleLegalCustomer = async (customerId: string, nextIsSued: boolean) => {
-    const customer = customers.find(c => c.id === customerId);
-    if (!customer) return;
-    const isConfirmed = await confirmDialog({
-      title: nextIsSued ? 'تحويل للشئون القانونية' : 'إلغاء الإحالة القضائية',
-      message: nextIsSued
-        ? `هل أنت متأكد من تحويل العميل "${customer.name}" للشئون القانونية (النزاعات)؟`
-        : `هل أنت متأكد من إلغاء تحويل العميل "${customer.name}" من الشئون القانونية؟`,
-      confirmText: nextIsSued ? 'تحويل للقضاء' : 'إلغاء النزاع',
-      type: nextIsSued ? 'warning' : 'info',
-    });
-    if (!isConfirmed) return;
-
-    // Optimistic update: reflect change in UI immediately
-    const now = new Date().toISOString();
+  try {
+    if (isApiMode()) {
+      // Call the dedicated PATCH endpoint directly for speed and reliability
+      await api.toggleCustomerSued(customerId, nextIsSued, nextIsSued ? now : undefined);
+      // Re-fetch to sync with server truth
+      const apiCustomers = await api.listCustomers();
+      setCustomers(apiCustomers);
+      setDuesRefreshTick((t) => t + 1);
+    } else {
+      await toggleCustomerSued(customerId, nextIsSued, nextIsSued ? now : undefined);
+      // Re-read from storage after write
+      setCustomers([...getCustomers()]);
+    }
+  } catch (err: any) {
+    // Rollback optimistic update on failure
     setCustomers(prev => prev.map(c =>
       c.id === customerId
-        ? { ...c, isSued: nextIsSued, suedDate: nextIsSued ? (c.suedDate || now) : undefined, updatedAt: now }
+        ? { ...c, isSued: customer.isSued, suedDate: customer.suedDate, updatedAt: customer.updatedAt }
         : c
     ));
+    showToast(err.message || 'حدث خطأ أثناء تحديث حالة الشئون القانونية.', 'error');
+  }
+};
 
+const invoiceLookupTerm = invoiceSearchTerm.trim();
+const hasInvoiceLookup = selectedCustomerId !== 'all' || invoiceLookupTerm.length >= 3;
+
+useEffect(() => {
+  if (!isApiMode() || activeTab !== 'invoices') return;
+
+  if (!hasInvoiceLookup) {
+    setInvoiceSales([]);
+    return;
+  }
+
+  let cancelled = false;
+  const loadInvoiceSales = async () => {
+    setIsInvoiceLoading(true);
     try {
-      if (isApiMode()) {
-        // Call the dedicated PATCH endpoint directly for speed and reliability
-        await api.toggleCustomerSued(customerId, nextIsSued, nextIsSued ? now : undefined);
-        // Re-fetch to sync with server truth
-        const apiCustomers = await api.listCustomers();
-        setCustomers(apiCustomers);
-        setDuesRefreshTick((t) => t + 1);
-      } else {
-        await toggleCustomerSued(customerId, nextIsSued, nextIsSued ? now : undefined);
-        // Re-read from storage after write
-        setCustomers([...getCustomers()]);
+      const apiSales = await api.listSalesForCollection({
+        customerId: selectedCustomerId !== 'all' ? selectedCustomerId : undefined,
+        search: selectedCustomerId === 'all' ? invoiceLookupTerm : undefined,
+      });
+      if (!cancelled) {
+        setInvoiceSales(apiSales.filter((sale) => sale.status !== 'cancelled').slice().reverse());
       }
-    } catch (err: any) {
-      // Rollback optimistic update on failure
-      setCustomers(prev => prev.map(c =>
-        c.id === customerId
-          ? { ...c, isSued: customer.isSued, suedDate: customer.suedDate, updatedAt: customer.updatedAt }
-          : c
-      ));
-      showToast(err.message || 'حدث خطأ أثناء تحديث حالة الشئون القانونية.', 'error');
+    } finally {
+      if (!cancelled) setIsInvoiceLoading(false);
     }
   };
 
-  const invoiceLookupTerm = invoiceSearchTerm.trim();
-  const hasInvoiceLookup = selectedCustomerId !== 'all' || invoiceLookupTerm.length >= 3;
+  void loadInvoiceSales();
+  return () => {
+    cancelled = true;
+  };
+}, [activeTab, hasInvoiceLookup, invoiceLookupTerm, selectedCustomerId]);
+const customerMap = useMemo(() => {
+  return new Map(customers.map((customer) => [customer.id, customer]));
+}, [customers]);
 
-  useEffect(() => {
-    if (!isApiMode() || activeTab !== 'invoices') return;
+const salesRepMap = useMemo(() => {
+  return new Map(salesReps.map((rep) => [rep.id, rep.name]));
+}, [salesReps]);
 
-    if (!hasInvoiceLookup) {
-      setInvoiceSales([]);
-      return;
-    }
-
-    let cancelled = false;
-    const loadInvoiceSales = async () => {
-      setIsInvoiceLoading(true);
-      try {
-        const apiSales = await api.listSalesForCollection({
-          customerId: selectedCustomerId !== 'all' ? selectedCustomerId : undefined,
-          search: selectedCustomerId === 'all' ? invoiceLookupTerm : undefined,
-        });
-        if (!cancelled) {
-          setInvoiceSales(apiSales.filter((sale) => sale.status !== 'cancelled').slice().reverse());
-        }
-      } finally {
-        if (!cancelled) setIsInvoiceLoading(false);
-      }
-    };
-
-    void loadInvoiceSales();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, hasInvoiceLookup, invoiceLookupTerm, selectedCustomerId]);
-  const customerMap = useMemo(() => {
-    return new Map(customers.map((customer) => [customer.id, customer]));
-  }, [customers]);
-
-  const salesRepMap = useMemo(() => {
-    return new Map(salesReps.map((rep) => [rep.id, rep.name]));
-  }, [salesReps]);
-
-  const rows = useMemo<CollectionInvoiceView[]>(
-    () =>
-      sales.map((sale) => {
-        const customer = customerMap.get(sale.customerId);
-        const salesRepId = sale.financing?.salesRepId;
-        const salesRepName = sale.financing?.salesRepName || (salesRepId ? salesRepMap.get(salesRepId) : undefined);
-
-        const schedules = sale.financing?.schedules?.length
-          ? sale.financing.schedules
-          : [
-            {
-              id: `${sale.id}-single`,
-              monthIndex: 1,
-              label: 'دفعة واحدة',
-              dueDate: toISODateOnly(sale.date),
-              amount: sale.total,
-              paidAmount: sale.paid,
-              paidAt: sale.paid > 0 ? sale.date : undefined,
-              status: (sale.remaining <= 0 ? 'paid' : sale.paid > 0 ? 'partial' : 'unpaid') as InstallmentSchedule['status'],
-            },
-          ];
-
-        const customerAddress = customer?.address || '-';
-
-        const isInstallment = sale.financing?.paymentMethod === 'installment' ||
-          Boolean(sale.financing?.installmentMonths && sale.financing.installmentMonths > 1) ||
-          Boolean(sale.financing?.schedules && sale.financing.schedules.length > 1);
-        const schedulesSum = schedules.reduce((sum, s) => sum + Number(s.amount || 0), 0);
-        const explicitDownPayment = Number(sale.financing?.upfrontAmount || 0);
-        const downPayment = explicitDownPayment > 0
-          ? explicitDownPayment
-          : (isInstallment && sale.total - schedulesSum > 1 ? Math.round(sale.total - schedulesSum) : 0);
-
-        return {
-          saleId: sale.id,
-          customerId: sale.customerId,
-          invoiceNumber: sale.invoiceNumber,
-          customerName: sale.customerName,
-          customerPhone: customer?.phone || '-',
-          customerAddress,
-          saleDate: sale.date,
-          total: sale.total,
-          downPayment,
-          discount: Number(sale.discount || 0),
-          status: sale.status,
-          paid: sale.paid,
-          remaining: sale.remaining,
-          paymentMethod: isInstallment ? 'installment' : (sale.financing?.paymentMethod || 'cash'),
-          salesRepId,
-          salesRepName,
-          schedules,
-          guarantors: (sale.guarantors && sale.guarantors.some(Boolean)) ? sale.guarantors : (customer?.guarantors || []),
-          lastPaymentDate: schedules
-            .filter((s) => s.paidAt)
-            .reduce((latest, s) => (!latest || s.paidAt! > latest ? s.paidAt : latest), undefined as string | undefined),
-          isSued: customer?.isSued || false,
-        };
-      }),
-    [customerMap, sales, salesRepMap],
-  );
-
-  const invoiceRows = useMemo<CollectionInvoiceView[]>(() => {
-    if (!hasInvoiceLookup) return [];
-    if (!isApiMode()) return rows;
-
-    return invoiceSales.map((sale) => {
+const rows = useMemo<CollectionInvoiceView[]>(
+  () =>
+    sales.map((sale) => {
       const customer = customerMap.get(sale.customerId);
       const salesRepId = sale.financing?.salesRepId;
       const salesRepName = sale.financing?.salesRepName || (salesRepId ? salesRepMap.get(salesRepId) : undefined);
+
       const schedules = sale.financing?.schedules?.length
         ? sale.financing.schedules
         : [
@@ -569,6 +574,8 @@ export default function CollectionStatement() {
             status: (sale.remaining <= 0 ? 'paid' : sale.paid > 0 ? 'partial' : 'unpaid') as InstallmentSchedule['status'],
           },
         ];
+
+      const customerAddress = customer?.address || '-';
 
       const isInstallment = sale.financing?.paymentMethod === 'installment' ||
         Boolean(sale.financing?.installmentMonths && sale.financing.installmentMonths > 1) ||
@@ -585,7 +592,7 @@ export default function CollectionStatement() {
         invoiceNumber: sale.invoiceNumber,
         customerName: sale.customerName,
         customerPhone: customer?.phone || '-',
-        customerAddress: customer?.address || '-',
+        customerAddress,
         saleDate: sale.date,
         total: sale.total,
         downPayment,
@@ -603,224 +610,308 @@ export default function CollectionStatement() {
           .reduce((latest, s) => (!latest || s.paidAt! > latest ? s.paidAt : latest), undefined as string | undefined),
         isSued: customer?.isSued || false,
       };
-    });
-  }, [customerMap, hasInvoiceLookup, invoiceSales, rows, salesRepMap]);
-  const filteredRows = useMemo(() => {
-    const matched = invoiceRows.filter((row) => {
-      if (selectedCustomerId !== 'all' && row.customerId !== selectedCustomerId) return false;
-      if (hideSuedCustomers && row.isSued) return false;
+    }),
+  [customerMap, sales, salesRepMap],
+);
 
-      // Filter by sales rep removed from here as per user request to keep it only for Due tab
+const invoiceRows = useMemo<CollectionInvoiceView[]>(() => {
+  if (!hasInvoiceLookup) return [];
+  if (!isApiMode()) return rows;
 
-      if (showOnlyDue && row.remaining <= 0) return false;
+  return invoiceSales.map((sale) => {
+    const customer = customerMap.get(sale.customerId);
+    const salesRepId = sale.financing?.salesRepId;
+    const salesRepName = sale.financing?.salesRepName || (salesRepId ? salesRepMap.get(salesRepId) : undefined);
+    const schedules = sale.financing?.schedules?.length
+      ? sale.financing.schedules
+      : [
+        {
+          id: `${sale.id}-single`,
+          monthIndex: 1,
+          label: 'دفعة واحدة',
+          dueDate: toISODateOnly(sale.date),
+          amount: sale.total,
+          paidAmount: sale.paid,
+          paidAt: sale.paid > 0 ? sale.date : undefined,
+          status: (sale.remaining <= 0 ? 'paid' : sale.paid > 0 ? 'partial' : 'unpaid') as InstallmentSchedule['status'],
+        },
+      ];
 
-      const search = invoiceSearchTerm.trim().toLowerCase();
-      if (!search) return true;
+    const isInstallment = sale.financing?.paymentMethod === 'installment' ||
+      Boolean(sale.financing?.installmentMonths && sale.financing.installmentMonths > 1) ||
+      Boolean(sale.financing?.schedules && sale.financing.schedules.length > 1);
+    const schedulesSum = schedules.reduce((sum, s) => sum + Number(s.amount || 0), 0);
+    const explicitDownPayment = Number(sale.financing?.upfrontAmount || 0);
+    const downPayment = explicitDownPayment > 0
+      ? explicitDownPayment
+      : (isInstallment && sale.total - schedulesSum > 1 ? Math.round(sale.total - schedulesSum) : 0);
 
-      const customer = customerMap.get(row.customerId);
-      return (
-        row.customerName.toLowerCase().includes(search) ||
-        row.invoiceNumber.toLowerCase().includes(search) ||
-        row.customerPhone.includes(search) ||
-        row.customerAddress.toLowerCase().includes(search) ||
-        (customer?.nationalId || '').includes(search) ||
-        (row.guarantors || []).some((g) => g && (
-          (g.name || '').toLowerCase().includes(search) ||
-          (g.phone || '').includes(search)
-        ))
-      );
-    });
+    return {
+      saleId: sale.id,
+      customerId: sale.customerId,
+      invoiceNumber: sale.invoiceNumber,
+      customerName: sale.customerName,
+      customerPhone: customer?.phone || '-',
+      customerAddress: customer?.address || '-',
+      saleDate: sale.date,
+      total: sale.total,
+      downPayment,
+      discount: Number(sale.discount || 0),
+      status: sale.status,
+      paid: sale.paid,
+      remaining: sale.remaining,
+      paymentMethod: isInstallment ? 'installment' : (sale.financing?.paymentMethod || 'cash'),
+      salesRepId,
+      salesRepName,
+      schedules,
+      guarantors: (sale.guarantors && sale.guarantors.some(Boolean)) ? sale.guarantors : (customer?.guarantors || []),
+      lastPaymentDate: schedules
+        .filter((s) => s.paidAt)
+        .reduce((latest, s) => (!latest || s.paidAt! > latest ? s.paidAt : latest), undefined as string | undefined),
+      isSued: customer?.isSued || false,
+    };
+  });
+}, [customerMap, hasInvoiceLookup, invoiceSales, rows, salesRepMap]);
+const filteredRows = useMemo(() => {
+  const matched = invoiceRows.filter((row) => {
+    if (selectedCustomerId !== 'all' && row.customerId !== selectedCustomerId) return false;
+    if (hideSuedCustomers && row.isSued) return false;
 
-    // Prioritize active/open invoices first, then closed/settled invoices (newest first within each group)
-    const isRowOpen = (r: CollectionInvoiceView) =>
-      r.remaining > 1 && r.status !== 'settled_early' && r.status !== 'completed' && r.status !== 'cancelled';
+    // Filter by sales rep removed from here as per user request to keep it only for Due tab
 
-    return [...matched].sort((a, b) => {
-      const aOpen = isRowOpen(a) ? 0 : 1;
-      const bOpen = isRowOpen(b) ? 0 : 1;
-      if (aOpen !== bOpen) return aOpen - bOpen;
-      const dateCmp = String(b.saleDate || '').localeCompare(String(a.saleDate || ''));
-      if (dateCmp !== 0) return dateCmp;
-      return String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''), undefined, { numeric: true });
-    });
-  }, [invoiceRows, invoiceSearchTerm, selectedCustomerId, showOnlyDue, hideSuedCustomers, customerMap]);
+    if (showOnlyDue && row.remaining <= 0) return false;
 
-  const dueRows = useMemo<DueCustomerRow[]>(() => {
-    if (isApiMode()) {
-      return apiDues;
-    }
+    const search = invoiceSearchTerm.trim().toLowerCase();
+    if (!search) return true;
 
-    if (!dueFromDate || !dueToDate || dueFromDate > dueToDate) return [];
+    const customer = customerMap.get(row.customerId);
+    return (
+      row.customerName.toLowerCase().includes(search) ||
+      row.invoiceNumber.toLowerCase().includes(search) ||
+      row.customerPhone.includes(search) ||
+      row.customerAddress.toLowerCase().includes(search) ||
+      (customer?.nationalId || '').includes(search) ||
+      (row.guarantors || []).some((g) => g && (
+        (g.name || '').toLowerCase().includes(search) ||
+        (g.phone || '').includes(search)
+      ))
+    );
+  });
 
-    const result: DueCustomerRow[] = [];
+  // Prioritize active/open invoices first, then closed/settled invoices (newest first within each group)
+  const isRowOpen = (r: CollectionInvoiceView) =>
+    r.remaining > 1 && r.status !== 'settled_early' && r.status !== 'completed' && r.status !== 'cancelled';
 
-    rows.forEach((row) => {
-      if (hideSuedCustomers && row.isSued) return;
-      if (dueStatusFilter === 'unpaid' && row.remaining <= 0.01) return;
+  return [...matched].sort((a, b) => {
+    const aOpen = isRowOpen(a) ? 0 : 1;
+    const bOpen = isRowOpen(b) ? 0 : 1;
+    if (aOpen !== bOpen) return aOpen - bOpen;
+    const dateCmp = String(b.saleDate || '').localeCompare(String(a.saleDate || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''), undefined, { numeric: true });
+  });
+}, [invoiceRows, invoiceSearchTerm, selectedCustomerId, showOnlyDue, hideSuedCustomers, customerMap]);
 
-      row.schedules.forEach((schedule) => {
-        const isPaid = schedule.status === 'paid' || (schedule.paidAmount >= schedule.amount);
-        if (dueStatusFilter === 'unpaid' && isPaid) return;
-        if (dueStatusFilter === 'paid' && !isPaid) return;
+const dueRows = useMemo<DueCustomerRow[]>(() => {
+  if (isApiMode()) {
+    return apiDues;
+  }
 
-        const remaining = Math.max(schedule.amount - schedule.paidAmount, 0);
-        if (dueStatusFilter === 'unpaid' && remaining <= 0.01) return;
+  if (!dueFromDate || !dueToDate || dueFromDate > dueToDate) return [];
 
-        const normalizedDueDate = toISODateOnly(schedule.dueDate);
-        const normalizedPaidDate = schedule.paidAt ? toISODateOnly(schedule.paidAt) : null;
+  const result: DueCustomerRow[] = [];
 
-        if (dueStatusFilter === 'unpaid') {
-          if (includeOverdue) {
-            if (normalizedDueDate && dueToDate && normalizedDueDate > dueToDate) return;
-          } else {
-            if (!normalizedDueDate || (dueFromDate && normalizedDueDate < dueFromDate) || (dueToDate && normalizedDueDate > dueToDate)) return;
-          }
-        } else if (dueStatusFilter === 'paid') {
-          const dateToCheck = dueDateBasis === 'actual_payment' ? (normalizedPaidDate || normalizedDueDate) : normalizedDueDate;
-          if (!dateToCheck || (dueFromDate && dateToCheck < dueFromDate) || (dueToDate && dateToCheck > dueToDate)) return;
+  rows.forEach((row) => {
+    if (hideSuedCustomers && row.isSued) return;
+    if (dueStatusFilter === 'unpaid' && row.remaining <= 0.01) return;
+
+    row.schedules.forEach((schedule) => {
+      const isPaid = schedule.status === 'paid' || (schedule.paidAmount >= schedule.amount);
+      const hasCollected = isPaid || Number(schedule.paidAmount || 0) > 0.01;
+      if (dueStatusFilter === 'unpaid' && isPaid) return;
+      if (dueStatusFilter === 'paid' && !hasCollected) return;
+
+      const remaining = Math.max(schedule.amount - schedule.paidAmount, 0);
+      if (dueStatusFilter === 'unpaid' && remaining <= 0.01) return;
+
+      const normalizedDueDate = toISODateOnly(schedule.dueDate);
+      const normalizedPaidDate = schedule.paidAt ? toISODateOnly(schedule.paidAt) : null;
+
+      if (dueStatusFilter === 'unpaid') {
+        if (includeOverdue) {
+          if (normalizedDueDate && dueToDate && normalizedDueDate > dueToDate) return;
         } else {
-          const dateToCheck = dueDateBasis === 'actual_payment' && isPaid ? (normalizedPaidDate || normalizedDueDate) : normalizedDueDate;
-          if (!dateToCheck || (dueFromDate && dateToCheck < dueFromDate) || (dueToDate && dateToCheck > dueToDate)) return;
+          if (!normalizedDueDate || (dueFromDate && normalizedDueDate < dueFromDate) || (dueToDate && normalizedDueDate > dueToDate)) return;
         }
+      } else if (dueStatusFilter === 'paid') {
+        const dateToCheck = dueDateBasis === 'actual_payment' ? (normalizedPaidDate || normalizedDueDate) : normalizedDueDate;
+        if (!dateToCheck || (dueFromDate && dateToCheck < dueFromDate) || (dueToDate && dateToCheck > dueToDate)) return;
+      } else {
+        // 'all' tab: strictly filter by due date within the selected period
+        if (!normalizedDueDate || (dueFromDate && normalizedDueDate < dueFromDate) || (dueToDate && normalizedDueDate > dueToDate)) return;
+      }
 
-        result.push({
-          saleId: row.saleId,
-          invoiceNumber: row.invoiceNumber,
-          customerName: row.customerName,
-          customerPhone: row.customerPhone,
-          customerAddress: row.customerAddress,
-          customerNumber: customerMap.get(row.customerId)?.customerNumber || '',
-          installmentLabel: schedule.label,
-          totalInstallments: row.schedules.length,
-          dueDate: toISODateOnly(schedule.dueDate),
-          installmentAmount: schedule.amount,
-          paidAmount: schedule.paidAmount,
-          remainingAmount: remaining,
-          status: schedule.status,
-          paidAt: schedule.paidAt,
-          lastPaymentDate: row.lastPaymentDate,
-          guarantors: customerMap.get(row.customerId)?.guarantors || [],
-          salesRepId: row.salesRepId,
-          salesRepName: row.salesRepName,
-          isSued: customerMap.get(row.customerId)?.isSued || false,
-          totalInvoiceRemaining: row.remaining,
-        });
+      result.push({
+        saleId: row.saleId,
+        invoiceNumber: row.invoiceNumber,
+        customerName: row.customerName,
+        customerPhone: row.customerPhone,
+        customerAddress: row.customerAddress,
+        customerNumber: customerMap.get(row.customerId)?.customerNumber || '',
+        installmentLabel: schedule.label,
+        totalInstallments: row.schedules.length,
+        dueDate: toISODateOnly(schedule.dueDate),
+        installmentAmount: schedule.amount,
+        paidAmount: schedule.paidAmount,
+        remainingAmount: remaining,
+        status: schedule.status,
+        paidAt: schedule.paidAt,
+        lastPaymentDate: row.lastPaymentDate,
+        guarantors: customerMap.get(row.customerId)?.guarantors || [],
+        salesRepId: row.salesRepId,
+        salesRepName: row.salesRepName,
+        isSued: customerMap.get(row.customerId)?.isSued || false,
+        totalInvoiceRemaining: row.remaining,
       });
     });
+  });
 
-    let finalResult = result.sort((a, b) => (a.dueDate > b.dueDate ? 1 : -1));
-    const search = dueSearchTerm.trim().toLowerCase();
-    if (search) {
-      finalResult = finalResult.filter((row) =>
-        row.customerName.toLowerCase().includes(search) ||
-        row.invoiceNumber.toLowerCase().includes(search) ||
-        row.customerPhone.includes(search) ||
-        row.customerAddress.toLowerCase().includes(search) ||
-        row.installmentLabel.toLowerCase().includes(search),
-      );
+  let finalResult = result.sort((a, b) => (a.dueDate > b.dueDate ? 1 : -1));
+  const search = dueSearchTerm.trim().toLowerCase();
+  if (search) {
+    finalResult = finalResult.filter((row) =>
+      row.customerName.toLowerCase().includes(search) ||
+      row.invoiceNumber.toLowerCase().includes(search) ||
+      row.customerPhone.includes(search) ||
+      row.customerAddress.toLowerCase().includes(search) ||
+      row.installmentLabel.toLowerCase().includes(search),
+    );
+  }
+
+  if (selectedSalesRepId !== 'all') {
+    finalResult = finalResult.filter(r => r.salesRepId === selectedSalesRepId);
+  }
+
+  return finalResult;
+}, [apiDues, dueFromDate, dueToDate, dueSearchTerm, rows, selectedSalesRepId, customerMap, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis]);
+
+const groupedDueRows = useMemo(() => {
+  const groupsMap = new Map<string, DueCustomerRow[]>();
+  dueRows.forEach((row) => {
+    const key = row.saleId; // Group by Invoice
+    if (!groupsMap.has(key)) groupsMap.set(key, []);
+    groupsMap.get(key)!.push(row);
+  });
+  return Array.from(groupsMap.values());
+}, [dueRows]);
+
+const totalDuePages = Math.ceil(groupedDueRows.length / pageSize);
+
+const paginatedGroupedDueRows = useMemo(() => {
+  const startIndex = (dueCurrentPage - 1) * pageSize;
+  return groupedDueRows.slice(startIndex, startIndex + pageSize);
+}, [groupedDueRows, dueCurrentPage, pageSize]);
+
+// Generate pagination list with ellipses (...)
+const getPaginatedPages = () => {
+  const pages: (number | string)[] = [];
+  const range = 1; // Show current page +/- 1
+
+  for (let i = 1; i <= totalDuePages; i++) {
+    if (
+      i === 1 ||
+      i === totalDuePages ||
+      (i >= dueCurrentPage - range && i <= dueCurrentPage + range)
+    ) {
+      pages.push(i);
+    } else if (pages[pages.length - 1] !== '...') {
+      pages.push('...');
     }
+  }
+  return pages;
+};
 
-    if (selectedSalesRepId !== 'all') {
-      finalResult = finalResult.filter(r => r.salesRepId === selectedSalesRepId);
-    }
-
-    return finalResult;
-  }, [apiDues, dueFromDate, dueToDate, dueSearchTerm, rows, selectedSalesRepId, customerMap, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis]);
-
-  const groupedDueRows = useMemo(() => {
-    const groupsMap = new Map<string, DueCustomerRow[]>();
-    dueRows.forEach((row) => {
-      const key = row.saleId; // Group by Invoice
-      if (!groupsMap.has(key)) groupsMap.set(key, []);
-      groupsMap.get(key)!.push(row);
-    });
-    return Array.from(groupsMap.values());
-  }, [dueRows]);
-
-  const totalDuePages = Math.ceil(groupedDueRows.length / pageSize);
-
-  const paginatedGroupedDueRows = useMemo(() => {
-    const startIndex = (dueCurrentPage - 1) * pageSize;
-    return groupedDueRows.slice(startIndex, startIndex + pageSize);
-  }, [groupedDueRows, dueCurrentPage, pageSize]);
-
-  // Generate pagination list with ellipses (...)
-  const getPaginatedPages = () => {
-    const pages: (number | string)[] = [];
-    const range = 1; // Show current page +/- 1
-    
-    for (let i = 1; i <= totalDuePages; i++) {
-      if (
-        i === 1 ||
-        i === totalDuePages ||
-        (i >= dueCurrentPage - range && i <= dueCurrentPage + range)
-      ) {
-        pages.push(i);
-      } else if (pages[pages.length - 1] !== '...') {
-        pages.push('...');
-      }
-    }
-    return pages;
-  };
-
-  const suedCustomersList = useMemo(() => {
-    return customers.filter(c => c.isSued).map(c => {
-      const customerInvoices = rows.filter(r => r.customerId === c.id);
-      const totalDebt = customerInvoices.reduce((sum, r) => sum + r.remaining, 0);
-      return {
-        ...c,
-        totalDebt,
-        invoicesCount: customerInvoices.length
-      };
-    }).sort((a, b) => b.totalDebt - a.totalDebt);
-  }, [customers, rows]);
-
-  const totalDue = filteredRows.reduce((sum, row) => sum + row.remaining, 0);
-  const dueInvoices = filteredRows.filter((row) => row.remaining > 0).length;
-  const overdueMonths = filteredRows.reduce(
-    (sum, row) => sum + row.schedules.filter((schedule) => schedule.status !== 'paid').length,
-    0,
-  );
-
-  const { totalInstallmentsAmount, totalPaidAmount, totalRemainingAmount, collectionRate } = useMemo(() => {
-    let instTotal = 0;
-    let paidTotal = 0;
-    let remTotal = 0;
-    dueRows.forEach((r) => {
-      instTotal += r.installmentAmount || 0;
-      const paid = r.status === 'paid' ? r.installmentAmount : (r.paidAmount || Math.max(0, (r.installmentAmount || 0) - (r.remainingAmount || 0)));
-      paidTotal += paid;
-      remTotal += r.remainingAmount || 0;
-    });
-    const rate = instTotal > 0 ? Math.round((paidTotal / instTotal) * 100) : 0;
+const suedCustomersList = useMemo(() => {
+  return customers.filter(c => c.isSued).map(c => {
+    const customerInvoices = rows.filter(r => r.customerId === c.id);
+    const totalDebt = customerInvoices.reduce((sum, r) => sum + r.remaining, 0);
     return {
-      totalInstallmentsAmount: instTotal,
-      totalPaidAmount: paidTotal,
-      totalRemainingAmount: remTotal,
-      collectionRate: rate,
+      ...c,
+      totalDebt,
+      invoicesCount: customerInvoices.length
     };
-  }, [dueRows]);
+  }).sort((a, b) => b.totalDebt - a.totalDebt);
+}, [customers, rows]);
 
-  const dueTotalInPeriod = dueStatusFilter === 'paid' ? totalPaidAmount : totalRemainingAmount;
+const totalDue = filteredRows.reduce((sum, row) => sum + row.remaining, 0);
+const dueInvoices = filteredRows.filter((row) => row.remaining > 0).length;
+const overdueMonths = filteredRows.reduce(
+  (sum, row) => sum + row.schedules.filter((schedule) => schedule.status !== 'paid').length,
+  0,
+);
 
-  const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
-
-  useEffect(() => {
-    const handleAfterPrint = () => {
-      setPrintingInvoice(null);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
-    return () => window.removeEventListener('afterprint', handleAfterPrint);
-  }, []);
-
-  const handlePrint = (invoice: CollectionInvoiceView) => {
-    setPrintingInvoice(invoice);
-    setTimeout(() => window.print(), 150);
+const {
+  totalInstallmentsAmount,
+  totalPaidAmount,
+  totalRemainingAmount,
+  collectionRate,
+  paidInstallmentsCount,
+  partialInstallmentsCount,
+  unpaidInstallmentsCount,
+} = useMemo(() => {
+  let instTotal = 0;
+  let paidTotal = 0;
+  let remTotal = 0;
+  let paidCnt = 0;
+  let partialCnt = 0;
+  let unpaidCnt = 0;
+  dueRows.forEach((r) => {
+    const amt = Number(r.installmentAmount || 0);
+    const rem = Math.max(0, Number(r.remainingAmount || 0));
+    const paid = r.paidAmount != null ? Math.max(0, Number(r.paidAmount)) : (r.status === 'paid' ? amt : Math.max(0, amt - rem));
+    instTotal += amt;
+    paidTotal += paid;
+    remTotal += rem;
+    if (r.status === 'paid' || rem < 1) {
+      paidCnt += 1;
+    } else if (paid > 0.01) {
+      partialCnt += 1;
+    } else {
+      unpaidCnt += 1;
+    }
+  });
+  const rate = instTotal > 0 ? Math.round((paidTotal / instTotal) * 100) : 0;
+  return {
+    totalInstallmentsAmount: instTotal,
+    totalPaidAmount: paidTotal,
+    totalRemainingAmount: remTotal,
+    collectionRate: rate,
+    paidInstallmentsCount: paidCnt,
+    partialInstallmentsCount: partialCnt,
+    unpaidInstallmentsCount: unpaidCnt,
   };
+}, [dueRows]);
 
-  return (
-    <>
-      <style>{`
+const dueTotalInPeriod = dueStatusFilter === 'paid' ? totalPaidAmount : totalRemainingAmount;
+
+const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
+
+useEffect(() => {
+  const handleAfterPrint = () => {
+    setPrintingInvoice(null);
+  };
+  window.addEventListener('afterprint', handleAfterPrint);
+  return () => window.removeEventListener('afterprint', handleAfterPrint);
+}, []);
+
+const handlePrint = (invoice: CollectionInvoiceView) => {
+  setPrintingInvoice(invoice);
+  setTimeout(() => window.print(), 150);
+};
+
+return (
+  <>
+    <style>{`
       @media print {
         /* Completely hide dashboard UI components, navigation, buttons, cards in print mode */
         .desktop-view-container,
@@ -887,1443 +978,1584 @@ export default function CollectionStatement() {
         }
       }
     `}</style>
-      <div className={`${isFullscreen ? 'fixed inset-0 z-50 bg-slate-50 p-3 flex flex-col gap-2.5 overflow-hidden' : 'desktop-view-container'} print:hidden`}>
-        {/* Header/Tabs & Filters Bar */}
-        <div className={`bg-white border border-slate-200/90 rounded-2xl px-3.5 sm:px-4 ${filtersCollapsed ? 'py-2.5' : 'py-3 space-y-2.5'} shrink-0 print:hidden shadow-xs transition-all`}>
-          {/* Top Row: Segmented Tabs + View Controls */}
-          <div className={`flex flex-wrap items-center justify-between gap-2.5 ${filtersCollapsed ? '' : 'border-b border-slate-100 pb-2.5'}`}>
-            <div className="inline-flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 gap-0.5 overflow-x-auto max-w-full">
-              <button
-                type="button"
-                onClick={() => setActiveTab('due')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'due'
-                    ? 'bg-white text-[#1e40af] shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
+    <div className={`${isFullscreen ? 'fixed inset-0 z-50 bg-slate-50 p-3 flex flex-col gap-2.5 overflow-hidden' : 'desktop-view-container'} print:hidden`}>
+      {/* Header/Tabs & Filters Bar */}
+      <div className={`bg-white border border-slate-200/90 rounded-2xl px-3.5 sm:px-4 ${filtersCollapsed ? 'py-2.5' : 'py-3 space-y-2.5'} shrink-0 print:hidden shadow-xs transition-all`}>
+        {/* Top Row: Segmented Tabs + View Controls */}
+        <div className={`flex flex-wrap items-center justify-between gap-2.5 ${filtersCollapsed ? '' : 'border-b border-slate-100 pb-2.5'}`}>
+          <div className="inline-flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 gap-0.5 overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => setActiveTab('due')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'due'
+                  ? 'bg-white text-[#1e40af] shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
                 }`}
-              >
-                <LayoutList size={14} className={activeTab === 'due' ? 'text-blue-600' : ''} />
-                <span>العملاء المستحقون (فترة)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('invoices')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'invoices'
-                    ? 'bg-white text-[#1e40af] shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
+            >
+              <LayoutList size={14} className={activeTab === 'due' ? 'text-blue-600' : ''} />
+              <span>العملاء المستحقون (فترة)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('invoices')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'invoices'
+                  ? 'bg-white text-[#1e40af] shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
                 }`}
-              >
-                <FileText size={14} className={activeTab === 'invoices' ? 'text-blue-600' : ''} />
-                <span>سجل فواتير العملاء</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('legal')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'legal'
-                    ? 'bg-white text-rose-700 shadow-xs'
-                    : 'text-slate-500 hover:text-rose-600'
+            >
+              <FileText size={14} className={activeTab === 'invoices' ? 'text-blue-600' : ''} />
+              <span>سجل فواتير العملاء</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('legal')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'legal'
+                  ? 'bg-white text-rose-700 shadow-xs'
+                  : 'text-slate-500 hover:text-rose-600'
                 }`}
-              >
-                <Gavel size={14} />
-                <span>الشئون القانونية (النزاعات)</span>
-              </button>
-            </div>
-
-            {/* View Controls */}
-            <div className="flex items-center gap-1.5 shrink-0 mr-auto sm:mr-0">
-              {activeTab !== 'legal' && (
-                <button
-                  type="button"
-                  onClick={() => setFiltersCollapsed(!filtersCollapsed)}
-                  className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                    filtersCollapsed
-                      ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                  title={filtersCollapsed ? 'إظهار شريط الفلاتر والبحث' : 'طي شريط الفلاتر لتوسيع الجدول'}
-                >
-                  {filtersCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                  <span>{filtersCollapsed ? 'إظهار الفلاتر' : 'طي الفلاتر'}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setIsFullscreen(!isFullscreen)}
-                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                  isFullscreen
-                    ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/70'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-                title={isFullscreen ? 'تصغير والرجوع للوضع العادي (Esc)' : 'تكبير الجدول لملء الشاشة بالكامل'}
-              >
-                {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                <span>{isFullscreen ? 'تصغير (Esc)' : 'ملء الشاشة'}</span>
-              </button>
-            </div>
+            >
+              <Gavel size={14} />
+              <span>الشئون القانونية (النزاعات)</span>
+            </button>
           </div>
 
-          {/* Render filters inside this card based on activeTab */}
-          {!filtersCollapsed && activeTab === 'due' && (
-            <div className="space-y-2.5 pt-0.5">
-              {/* Row 1: Status Capsule + Wide Search + Print Action */}
-              <div className="flex flex-col md:flex-row md:items-center gap-2.5">
-                {/* Main Status Segmented Capsule */}
-                <div className="inline-flex h-9 w-full md:w-auto items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-xs font-bold shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDueStatusFilter('unpaid');
-                      setDueCurrentPage(1);
-                      setExpandedCustomerSaleId(null);
-                      setIncludeOverdue(false);
-                    }}
-                    className={`h-full flex-1 md:flex-initial justify-center px-3 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      dueStatusFilter === 'unpaid'
-                        ? 'bg-white text-rose-700 shadow-2xs font-bold'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${dueStatusFilter === 'unpaid' ? 'bg-rose-500 ring-2 ring-rose-200' : 'bg-slate-300'}`} />
-                    <span>غير محصل</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDueStatusFilter('paid');
-                      setDueCurrentPage(1);
-                      setExpandedCustomerSaleId(null);
-                      setIncludeOverdue(false);
-                    }}
-                    className={`h-full flex-1 md:flex-initial justify-center px-3 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      dueStatusFilter === 'paid'
-                        ? 'bg-white text-emerald-700 shadow-2xs font-bold'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${dueStatusFilter === 'paid' ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-slate-300'}`} />
-                    <span>تم تحصيله</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDueStatusFilter('all');
-                      setDueDateBasis('due_date');
-                      setDueCurrentPage(1);
-                      setExpandedCustomerSaleId(null);
-                      setIncludeOverdue(false);
-                    }}
-                    className={`h-full flex-1 md:flex-initial justify-center px-3 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      dueStatusFilter === 'all'
-                        ? 'bg-white text-[#1e40af] shadow-2xs font-bold'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${dueStatusFilter === 'all' ? 'bg-blue-600 ring-2 ring-blue-200' : 'bg-slate-300'}`} />
-                    <span>الكل</span>
-                  </button>
-                </div>
+          {/* View Controls */}
+          <div className="flex items-center gap-1.5 shrink-0 mr-auto sm:mr-0">
+            {activeTab !== 'legal' && (
+              <button
+                type="button"
+                onClick={() => setFiltersCollapsed(!filtersCollapsed)}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${filtersCollapsed
+                    ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                title={filtersCollapsed ? 'إظهار شريط الفلاتر والبحث' : 'طي شريط الفلاتر لتوسيع الجدول'}
+              >
+                {filtersCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                <span>{filtersCollapsed ? 'إظهار الفلاتر' : 'طي الفلاتر'}</span>
+              </button>
+            )}
 
-                {/* Search Input (fills middle space cleanly) */}
-                <div className="relative flex-1 min-w-0">
-                  <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <input
-                    value={dueSearchTerm}
-                    onChange={(e) => { setDueSearchTerm(e.target.value); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
-                    className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white focus:bg-white pr-10 pl-8 text-xs font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition placeholder:text-slate-400"
-                    placeholder="بحث سريع باسم العميل، الهاتف، أو رقم الفاتورة..."
-                  />
-                  {dueSearchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => { setDueSearchTerm(''); setDueCurrentPage(1); }}
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm font-bold w-4 h-4 flex items-center justify-center rounded-full hover:bg-slate-200 cursor-pointer"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(!isFullscreen)}
+              className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${isFullscreen
+                  ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/70'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              title={isFullscreen ? 'تصغير والرجوع للوضع العادي (Esc)' : 'تكبير الجدول لملء الشاشة بالكامل'}
+            >
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <span>{isFullscreen ? 'تصغير (Esc)' : 'ملء الشاشة'}</span>
+            </button>
+          </div>
+        </div>
 
-                {/* Print Button */}
+        {/* Render filters inside this card based on activeTab */}
+        {!filtersCollapsed && activeTab === 'due' && (
+          <div className="space-y-2.5 pt-0.5">
+            {/* Row 1: Status Capsule + Wide Search + Print Action */}
+            <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+              {/* Main Status Segmented Capsule */}
+              <div className="inline-flex h-9 w-full md:w-auto items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-xs font-bold shrink-0">
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="h-9 px-4 bg-[#1e40af] hover:bg-[#1d4ed8] text-white rounded-xl flex items-center justify-center gap-1.5 font-bold text-xs shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98]"
-                  title="طباعة كشف التحصيل الحالي"
+                  onClick={() => {
+                    setDueStatusFilter('unpaid');
+                    setDueCurrentPage(1);
+                    setExpandedCustomerSaleId(null);
+                    setIncludeOverdue(false);
+                  }}
+                  className={`h-full flex-1 md:flex-initial justify-center px-3 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${dueStatusFilter === 'unpaid'
+                      ? 'bg-white text-rose-700 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
-                  <Printer size={14} />
-                  <span>طباعة</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${dueStatusFilter === 'unpaid' ? 'bg-rose-500 ring-2 ring-rose-200' : 'bg-slate-300'}`} />
+                  <span>غير محصل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDueStatusFilter('paid');
+                    setDueCurrentPage(1);
+                    setExpandedCustomerSaleId(null);
+                    setIncludeOverdue(false);
+                  }}
+                  className={`h-full flex-1 md:flex-initial justify-center px-3 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${dueStatusFilter === 'paid'
+                      ? 'bg-white text-emerald-700 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${dueStatusFilter === 'paid' ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-slate-300'}`} />
+                  <span>تم تحصيله</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDueStatusFilter('all');
+                    setDueDateBasis('due_date');
+                    setDueCurrentPage(1);
+                    setExpandedCustomerSaleId(null);
+                    setIncludeOverdue(false);
+                  }}
+                  className={`h-full flex-1 md:flex-initial justify-center px-3 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${dueStatusFilter === 'all'
+                      ? 'bg-white text-[#1e40af] shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${dueStatusFilter === 'all' ? 'bg-blue-600 ring-2 ring-blue-200' : 'bg-slate-300'}`} />
+                  <span>الكل</span>
                 </button>
               </div>
 
-              {/* Row 2: Secondary Refinements (Date Range, Date Logic, Sales Rep, Toggles) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-                {/* Right: Date Range + Attached Date Basis (only in Paid tab) + Sales Rep */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* Date Range Group */}
-                  <div className="flex h-9 w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 bg-slate-50/70 border border-slate-200/90 rounded-xl px-2.5 text-xs">
-                    <div className="flex items-center gap-1 shrink-0">
-                      <Calendar size={13} className="text-slate-400 shrink-0" />
-                      <span className="text-[11px] text-slate-500 font-semibold hidden sm:inline">الفترة:</span>
-                    </div>
-                    <DatePicker value={dueFromDate} onChange={(d) => { setDueFromDate(d); setDueCurrentPage(1); }} className="h-7 w-[108px] sm:w-[112px] rounded-lg border border-slate-200/70 bg-white text-xs font-bold text-slate-700 text-center" />
-                    <span className="text-[11px] text-slate-400 font-bold">←</span>
-                    <DatePicker value={dueToDate} onChange={(d) => { setDueToDate(d); setDueCurrentPage(1); }} className="h-7 w-[108px] sm:w-[112px] rounded-lg border border-slate-200/70 bg-white text-xs font-bold text-slate-700 text-center" />
-                  </div>
-
-                  {/* Date Basis Switcher: Only shown in 'paid' tab */}
-                  {dueStatusFilter === 'paid' && (
-                    <div className="inline-flex h-9 items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-xs font-bold animate-in fade-in duration-200">
-                      <button
-                        type="button"
-                        onClick={() => { setDueDateBasis('actual_payment'); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
-                        className={`h-full px-2.5 rounded-lg transition-all text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                          dueDateBasis === 'actual_payment'
-                            ? 'bg-white text-emerald-700 shadow-2xs font-bold'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                        title="فلترة بحسب تاريخ السداد والتحصيل الفعلي بالخزينة"
-                      >
-                        <CheckCircle2 size={12} className={dueDateBasis === 'actual_payment' ? 'text-emerald-600' : 'text-slate-400'} />
-                        <span>تاريخ الدفع الفعلي</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setDueDateBasis('due_date'); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
-                        className={`h-full px-2.5 rounded-lg transition-all text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                          dueDateBasis === 'due_date'
-                            ? 'bg-white text-[#1e40af] shadow-2xs font-bold'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                        title="فلترة بحسب موعد استحقاق القسط الأصلي في الجدول"
-                      >
-                        <Clock3 size={12} className={dueDateBasis === 'due_date' ? 'text-blue-600' : 'text-slate-400'} />
-                        <span>موعد القسط الأصلي</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Sales Rep Selector */}
-                  <select
-                    value={selectedSalesRepId}
-                    onChange={(e) => { setSelectedSalesRepId(e.target.value); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
-                    className="h-9 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-white focus:bg-white px-3 text-xs text-slate-700 font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition min-w-[130px] cursor-pointer"
-                  >
-                    <option value="all">كل المناديب</option>
-                    {salesReps.map((rep) => (
-                      <option key={rep.id} value={rep.id}>
-                        {rep.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Left: Clean Filter Toggles */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* Include Overdue Toggle */}
-                  {dueStatusFilter === 'unpaid' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIncludeOverdue(!includeOverdue);
-                        setDueCurrentPage(1);
-                        setExpandedCustomerSaleId(null);
-                      }}
-                      className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                        includeOverdue
-                          ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
-                          : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
-                      }`}
-                      title={includeOverdue ? 'إلغاء المتأخرات والاكتفاء بأقساط الشهر المحدد فقط' : 'إدراج كافة الأقساط المتأخرة غير المسددة من الأشهر السابقة'}
-                    >
-                      <Clock3 size={13} className={includeOverdue ? 'text-blue-600' : 'text-slate-400'} />
-                      <span>شامل المتأخرات</span>
-                      <span className={`w-1.5 h-1.5 rounded-full ${includeOverdue ? 'bg-blue-600' : 'bg-slate-300'}`} />
-                    </button>
-                  )}
-
-                  {/* Hide Lawsuits Toggle */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHideSuedCustomers(!hideSuedCustomers);
-                      setDueCurrentPage(1);
-                      setExpandedCustomerSaleId(null);
-                    }}
-                    className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                      hideSuedCustomers
-                        ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/70'
-                        : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
-                    }`}
-                    title={hideSuedCustomers ? 'إلغاء إخفاء القضايا' : 'إخفاء العملاء المحالين للشئون القانونية (القضاء)'}
-                  >
-                    <AlertTriangle size={13} className={hideSuedCustomers ? 'text-rose-500' : 'text-slate-400'} />
-                    <span>إخفاء القضايا</span>
-                    <span className={`w-1.5 h-1.5 rounded-full ${hideSuedCustomers ? 'bg-rose-500' : 'bg-slate-300'}`} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!filtersCollapsed && activeTab === 'invoices' && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-0.5">
+              {/* Search Input (fills middle space cleanly) */}
               <div className="relative flex-1 min-w-0">
                 <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
-                  value={invoiceSearchTerm}
-                  onChange={(e) => {
-                    setInvoiceSearchTerm(e.target.value);
-                    setShowSuggestions(true);
-                    if (e.target.value.trim() === '') {
-                      setSelectedCustomerId('all');
-                    }
-                  }}
-                  onFocus={() => setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                  className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white focus:bg-white pr-10 pl-3 text-xs font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition placeholder:text-slate-400"
-                  placeholder="ابحث باسم العميل، الهاتف، الرقم القومي، الضامن أو رقم الفاتورة (3 أحرف على الأقل)..."
+                  value={dueSearchTerm}
+                  onChange={(e) => { setDueSearchTerm(e.target.value); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
+                  className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white focus:bg-white pr-10 pl-8 text-xs font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition placeholder:text-slate-400"
+                  placeholder="بحث سريع باسم العميل، الهاتف، أو رقم الفاتورة..."
                 />
-                {invoiceLookupTerm.length > 0 && invoiceLookupTerm.length < 3 && selectedCustomerId === 'all' && (
-                  <p className="mt-1 text-[11px] font-bold text-amber-700">اكتب 3 أحرف على الأقل أو اختر العميل من القائمة لعرض النتائج.</p>
-                )}
-                {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute right-0 left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 max-h-60 overflow-y-auto divide-y divide-slate-100 text-right">
-                    {suggestions.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setSelectedCustomerId(c.id);
-                          setInvoiceSearchTerm(c.name);
-                          setShowSuggestions(false);
-                        }}
-                        className="w-full text-right px-4 py-2 text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-bold transition-colors cursor-pointer"
-                      >
-                        <span>{c.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                {dueSearchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => { setDueSearchTerm(''); setDueCurrentPage(1); }}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm font-bold w-4 h-4 flex items-center justify-center rounded-full hover:bg-slate-200 cursor-pointer"
+                  >
+                    ×
+                  </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {/* Print Button */}
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="h-9 px-4 bg-[#1e40af] hover:bg-[#1d4ed8] text-white rounded-xl flex items-center justify-center gap-1.5 font-bold text-xs shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98]"
+                title="طباعة كشف التحصيل الحالي"
+              >
+                <Printer size={14} />
+                <span>طباعة</span>
+              </button>
+            </div>
+
+            {/* Row 2: Secondary Refinements (Date Range, Date Logic, Sales Rep, Toggles) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+              {/* Right: Date Range + Attached Date Basis (only in Paid tab) + Sales Rep */}
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* Date Range Group */}
+                <div ref={monthPickerRef} className="relative flex h-9 w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 bg-slate-50/70 border border-slate-200/90 rounded-xl px-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!showMonthPicker) {
+                        const parsedYear = Number((dueFromDate || '').slice(0, 4));
+                        if (parsedYear >= 2000 && parsedYear <= 2100) {
+                          setMonthPickerYear(parsedYear);
+                        }
+                      }
+                      setShowMonthPicker((prev) => !prev);
+                    }}
+                    className={`flex items-center gap-1 shrink-0 rounded-lg px-1.5 py-1 transition-colors cursor-pointer ${showMonthPicker
+                        ? 'bg-blue-50 text-[#1e40af]'
+                        : 'text-slate-600 hover:bg-blue-50/70 hover:text-[#1e40af]'
+                      }`}
+                    title="اضغط لاختيار شهر محدد تلقائياً"
+                  >
+                    <Calendar size={13} className="shrink-0" />
+                    <span className="text-[11px] font-bold">الفترة:</span>
+                    <ChevronDown size={11} className={`transition-transform duration-150 ${showMonthPicker ? 'rotate-180' : ''}`} />
+                  </button>
+                  <DatePicker value={dueFromDate} onChange={(d) => { setDueFromDate(d); setDueCurrentPage(1); }} className="h-7 w-[108px] sm:w-[112px] rounded-lg border border-slate-200/70 bg-white text-xs font-bold text-slate-700 text-center" />
+                  <span className="text-[11px] text-slate-400 font-bold">←</span>
+                  <DatePicker value={dueToDate} onChange={(d) => { setDueToDate(d); setDueCurrentPage(1); }} className="h-7 w-[108px] sm:w-[112px] rounded-lg border border-slate-200/70 bg-white text-xs font-bold text-slate-700 text-center" />
+
+                  {/* Month Picker Popover */}
+                  {showMonthPicker && (
+                    <div className="absolute top-full right-0 mt-1.5 z-50 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 animate-in fade-in zoom-in-95 duration-150">
+                      <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setMonthPickerYear((y) => y - 1)}
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors cursor-pointer"
+                          title="السنة السابقة"
+                        >
+                          <ChevronRight size={15} />
+                        </button>
+                        <span className="text-sm font-black text-slate-800 tabular-nums">{monthPickerYear}</span>
+                        <button
+                          type="button"
+                          onClick={() => setMonthPickerYear((y) => y + 1)}
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors cursor-pointer"
+                          title="السنة التالية"
+                        >
+                          <ChevronLeft size={15} />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'].map((monthName, idx) => {
+                          const mm = String(idx + 1).padStart(2, '0');
+                          const lastDay = String(new Date(monthPickerYear, idx + 1, 0).getDate()).padStart(2, '0');
+                          const monthStart = `${monthPickerYear}-${mm}-01`;
+                          const monthEnd = `${monthPickerYear}-${mm}-${lastDay}`;
+                          const isSelected = dueFromDate === monthStart && dueToDate === monthEnd;
+                          const isCurrent = currentMonthRange.from === monthStart && currentMonthRange.to === monthEnd;
+                          return (
+                            <button
+                              key={monthName}
+                              type="button"
+                              onClick={() => handleSelectMonth(monthPickerYear, idx)}
+                              className={`py-2 px-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center leading-tight ${isSelected
+                                  ? 'bg-[#1e40af] text-white shadow-xs'
+                                  : isCurrent
+                                    ? 'bg-blue-50 text-[#1e40af] border border-blue-200 hover:bg-blue-100'
+                                    : 'bg-slate-50/80 text-slate-700 hover:bg-slate-100 border border-transparent'
+                                }`}
+                            >
+                              <span>{monthName}</span>
+                              <span className={`text-[9px] tabular-nums mt-0.5 ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>{mm}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={handleResetCurrentMonth}
+                          className="flex-1 py-1.5 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1e40af] text-[11px] font-bold transition-colors cursor-pointer text-center"
+                        >
+                          الشهر الحالي
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowMonthPicker(false)}
+                          className="py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          إغلاق
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Date Basis Switcher: Only shown in 'paid' tab */}
+                {dueStatusFilter === 'paid' && (
+                  <div className="inline-flex h-9 items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-xs font-bold animate-in fade-in duration-200">
+                    <button
+                      type="button"
+                      onClick={() => { setDueDateBasis('actual_payment'); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
+                      className={`h-full px-2.5 rounded-lg transition-all text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${dueDateBasis === 'actual_payment'
+                          ? 'bg-white text-emerald-700 shadow-2xs font-bold'
+                          : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      title="فلترة بحسب تاريخ السداد والتحصيل الفعلي بالخزينة"
+                    >
+                      <CheckCircle2 size={12} className={dueDateBasis === 'actual_payment' ? 'text-emerald-600' : 'text-slate-400'} />
+                      <span>تاريخ الدفع الفعلي</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setDueDateBasis('due_date'); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
+                      className={`h-full px-2.5 rounded-lg transition-all text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${dueDateBasis === 'due_date'
+                          ? 'bg-white text-[#1e40af] shadow-2xs font-bold'
+                          : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      title="فلترة بحسب موعد استحقاق القسط الأصلي في الجدول"
+                    >
+                      <Clock3 size={12} className={dueDateBasis === 'due_date' ? 'text-blue-600' : 'text-slate-400'} />
+                      <span>موعد القسط الأصلي</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Sales Rep Selector */}
+                <select
+                  value={selectedSalesRepId}
+                  onChange={(e) => { setSelectedSalesRepId(e.target.value); setDueCurrentPage(1); setExpandedCustomerSaleId(null); }}
+                  className="h-9 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-white focus:bg-white px-3 text-xs text-slate-700 font-bold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition min-w-[130px] cursor-pointer"
+                >
+                  <option value="all">كل المناديب</option>
+                  {salesReps.map((rep) => (
+                    <option key={rep.id} value={rep.id}>
+                      {rep.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Left: Clean Filter Toggles */}
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* Include Overdue Toggle */}
+                {dueStatusFilter === 'unpaid' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIncludeOverdue(!includeOverdue);
+                      setDueCurrentPage(1);
+                      setExpandedCustomerSaleId(null);
+                    }}
+                    className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${includeOverdue
+                        ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
+                        : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
+                      }`}
+                    title={includeOverdue ? 'إلغاء المتأخرات والاكتفاء بأقساط الشهر المحدد فقط' : 'إدراج كافة الأقساط المتأخرة غير المسددة من الأشهر السابقة'}
+                  >
+                    <Clock3 size={13} className={includeOverdue ? 'text-blue-600' : 'text-slate-400'} />
+                    <span>شامل المتأخرات</span>
+                    <span className={`w-1.5 h-1.5 rounded-full ${includeOverdue ? 'bg-blue-600' : 'bg-slate-300'}`} />
+                  </button>
+                )}
+
+                {/* Hide Lawsuits Toggle */}
                 <button
                   type="button"
-                  onClick={() => setHideSuedCustomers(!hideSuedCustomers)}
-                  className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                    hideSuedCustomers
+                  onClick={() => {
+                    setHideSuedCustomers(!hideSuedCustomers);
+                    setDueCurrentPage(1);
+                    setExpandedCustomerSaleId(null);
+                  }}
+                  className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${hideSuedCustomers
                       ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/70'
                       : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
-                  }`}
+                    }`}
+                  title={hideSuedCustomers ? 'إلغاء إخفاء القضايا' : 'إخفاء العملاء المحالين للشئون القانونية (القضاء)'}
                 >
                   <AlertTriangle size={13} className={hideSuedCustomers ? 'text-rose-500' : 'text-slate-400'} />
                   <span>إخفاء القضايا</span>
                   <span className={`w-1.5 h-1.5 rounded-full ${hideSuedCustomers ? 'bg-rose-500' : 'bg-slate-300'}`} />
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
 
-                <button
-                  type="button"
-                  onClick={() => setShowOnlyDue(!showOnlyDue)}
-                  className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                    showOnlyDue
-                      ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
-                      : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
+        {!filtersCollapsed && activeTab === 'invoices' && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-0.5">
+            <div className="relative flex-1 min-w-0">
+              <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                value={invoiceSearchTerm}
+                onChange={(e) => {
+                  setInvoiceSearchTerm(e.target.value);
+                  setShowSuggestions(true);
+                  if (e.target.value.trim() === '') {
+                    setSelectedCustomerId('all');
+                  }
+                }}
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white focus:bg-white pr-10 pl-3 text-xs font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition placeholder:text-slate-400"
+                placeholder="ابحث باسم العميل، الهاتف، الرقم القومي، الضامن أو رقم الفاتورة (3 أحرف على الأقل)..."
+              />
+              {invoiceLookupTerm.length > 0 && invoiceLookupTerm.length < 3 && selectedCustomerId === 'all' && (
+                <p className="mt-1 text-[11px] font-bold text-amber-700">اكتب 3 أحرف على الأقل أو اختر العميل من القائمة لعرض النتائج.</p>
+              )}
+              {showSuggestions && suggestions.length > 0 && (
+                <div className="absolute right-0 left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 max-h-60 overflow-y-auto divide-y divide-slate-100 text-right">
+                  {suggestions.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSelectedCustomerId(c.id);
+                        setInvoiceSearchTerm(c.name);
+                        setShowSuggestions(false);
+                      }}
+                      className="w-full text-right px-4 py-2 text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-bold transition-colors cursor-pointer"
+                    >
+                      <span>{c.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setHideSuedCustomers(!hideSuedCustomers)}
+                className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${hideSuedCustomers
+                    ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/70'
+                    : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
                   }`}
-                >
-                  <FileText size={13} className={showOnlyDue ? 'text-blue-600' : 'text-slate-400'} />
-                  <span>إظهار المتبقي فقط</span>
-                  <span className={`w-1.5 h-1.5 rounded-full ${showOnlyDue ? 'bg-blue-600' : 'bg-slate-300'}`} />
-                </button>
+              >
+                <AlertTriangle size={13} className={hideSuedCustomers ? 'text-rose-500' : 'text-slate-400'} />
+                <span>إخفاء القضايا</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${hideSuedCustomers ? 'bg-rose-500' : 'bg-slate-300'}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowOnlyDue(!showOnlyDue)}
+                className={`flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${showOnlyDue
+                    ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100/70'
+                    : 'border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600'
+                  }`}
+              >
+                <FileText size={13} className={showOnlyDue ? 'text-blue-600' : 'text-slate-400'} />
+                <span>إظهار المتبقي فقط</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${showOnlyDue ? 'bg-blue-600' : 'bg-slate-300'}`} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* TAB CONTENT: DUE */}
+      {activeTab === 'due' && (
+        <div className="desktop-table-card animate-in fade-in slide-in-from-bottom-2 duration-300 print:hidden">
+          {dueFromDate > dueToDate && (
+            <div className="border-b border-red-200 bg-red-50 px-5 py-2.5 text-sm text-red-700 shrink-0">
+              تاريخ البداية يجب أن يكون قبل تاريخ النهاية.
+            </div>
+          )}
+
+          {/* Comprehensive Monthly Due Summary Strip (for 'all' tab by due date) */}
+          {dueStatusFilter === 'all' && (
+            <div className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-3 sm:px-5 py-2.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="rounded-xl bg-white border border-slate-200/80 px-3 py-2 shadow-2xs">
+                  <div className="text-[11px] font-bold text-slate-500">إجمالي مستحق الفترة (بتاريخ الاستحقاق)</div>
+                  <div className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-0.5">
+                    {formatCurrency(totalInstallmentsAmount)}
+                  </div>
+                  <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                    {dueRows.length} قسط • {groupedDueRows.length} عميل
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2 shadow-2xs">
+                  <div className="text-[11px] font-bold text-emerald-800">تم تحصيله من المستحق</div>
+                  <div className="text-base sm:text-lg font-black text-emerald-700 tabular-nums mt-0.5">
+                    {formatCurrency(totalPaidAmount)}
+                  </div>
+                  <div className="text-[10px] font-semibold text-emerald-700/80 mt-0.5">
+                    {paidInstallmentsCount} مسدد بالكامل{partialInstallmentsCount > 0 ? ` • ${partialInstallmentsCount} جزئي` : ''}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-rose-50/70 border border-rose-200/80 px-3 py-2 shadow-2xs">
+                  <div className="text-[11px] font-bold text-rose-800">المتبقي غير المحصّل</div>
+                  <div className="text-base sm:text-lg font-black text-rose-700 tabular-nums mt-0.5">
+                    {formatCurrency(totalRemainingAmount)}
+                  </div>
+                  <div className="text-[10px] font-semibold text-rose-700/80 mt-0.5">
+                    {unpaidInstallmentsCount} غير مسدد{partialInstallmentsCount > 0 ? ` • ${partialInstallmentsCount} متبقي جزئي` : ''}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 px-3 py-2 shadow-2xs flex flex-col justify-between">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-blue-900">نسبة تحصيل الفترة</span>
+                    <span className="text-base sm:text-lg font-black text-blue-700 tabular-nums">{collectionRate}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-blue-100 overflow-hidden mt-1.5">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.max(0, collectionRate))}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] font-semibold text-blue-700/80 mt-1">
+                    من {formatDateDisplay(dueFromDate)} إلى {formatDateDisplay(dueToDate)}
+                  </div>
+                </div>
               </div>
             </div>
           )}
-        </div>
 
-        {/* TAB CONTENT: DUE */}
-        {activeTab === 'due' && (
-          <div className="desktop-table-card animate-in fade-in slide-in-from-bottom-2 duration-300 print:hidden">
-            {dueFromDate > dueToDate && (
-              <div className="border-b border-red-200 bg-red-50 px-5 py-2.5 text-sm text-red-700 shrink-0">
-                تاريخ البداية يجب أن يكون قبل تاريخ النهاية.
+          {/* Mobile Cards View (< md) */}
+          <div className="md:hidden flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
+            {isDueLoading ? (
+              <div className="py-10 text-center text-slate-400 text-xs font-bold">جاري التحميل...</div>
+            ) : dueError ? (
+              <div className="py-8 px-4 text-center text-red-600 font-bold flex flex-col items-center gap-1">
+                <AlertTriangle size={28} className="text-red-500 mb-1" />
+                <p className="text-xs">{dueError}</p>
               </div>
-            )}
+            ) : groupedDueRows.length === 0 ? (
+              <div className="py-10 px-4 text-center text-slate-400 font-bold flex flex-col items-center">
+                <CheckCircle2 size={32} className="text-slate-300 mb-2" />
+                <p className="text-sm font-bold text-slate-600 mb-1">
+                  {dueStatusFilter === 'paid' ? 'لا توجد أقساط مسددة في هذه الفترة' : 'لا توجد أقساط مستحقة للفترة المحددة'}
+                </p>
+                <p className="text-xs text-slate-400 font-normal">
+                  {dueStatusFilter === 'paid' ? 'يمكنك تبديل خيار تاريخ الفلترة أو توسيع نطاق التاريخ.' : 'يمكنك تفعيل خيار "شامل المتأخرات" بالأعلى لعرض كافة المستحقات السابقة.'}
+                </p>
+              </div>
+            ) : (
+              paginatedGroupedDueRows.map((group) => {
+                const totalRemaining = group.reduce((sum, r) => sum + r.remainingAmount, 0);
+                const totalPaidInGroup = group.reduce((sum, r) => sum + (r.paidAmount != null ? Number(r.paidAmount) : (r.status === 'paid' ? r.installmentAmount : (r.installmentAmount - r.remainingAmount))), 0);
+                const isAllPaid = group.every((r) => r.status === 'paid' || r.remainingAmount <= 1);
+                const isPartial = !isAllPaid && group.some((r) => (r.paidAmount && r.paidAmount > 0) || r.status === 'paid');
+                const actualPaidDate = group[0].paidAt || group[0].lastPaymentDate;
 
-            {/* Mobile Cards View (< md) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
-              {isDueLoading ? (
-                <div className="py-10 text-center text-slate-400 text-xs font-bold">جاري التحميل...</div>
-              ) : dueError ? (
-                <div className="py-8 px-4 text-center text-red-600 font-bold flex flex-col items-center gap-1">
-                  <AlertTriangle size={28} className="text-red-500 mb-1" />
-                  <p className="text-xs">{dueError}</p>
-                </div>
-              ) : groupedDueRows.length === 0 ? (
-                <div className="py-10 px-4 text-center text-slate-400 font-bold flex flex-col items-center">
-                  <CheckCircle2 size={32} className="text-slate-300 mb-2" />
-                  <p className="text-sm font-bold text-slate-600 mb-1">
-                    {dueStatusFilter === 'paid' ? 'لا توجد أقساط مسددة في هذه الفترة' : 'لا توجد أقساط مستحقة للفترة المحددة'}
-                  </p>
-                  <p className="text-xs text-slate-400 font-normal">
-                    {dueStatusFilter === 'paid' ? 'يمكنك تبديل خيار تاريخ الفلترة أو توسيع نطاق التاريخ.' : 'يمكنك تفعيل خيار "شامل المتأخرات" بالأعلى لعرض كافة المستحقات السابقة.'}
-                  </p>
-                </div>
-              ) : (
-                paginatedGroupedDueRows.map((group) => {
-                  const totalRemaining = group.reduce((sum, r) => sum + r.remainingAmount, 0);
-                  const totalPaidInGroup = group.reduce((sum, r) => sum + (r.status === 'paid' ? r.installmentAmount : (r.paidAmount || (r.installmentAmount - r.remainingAmount))), 0);
-                  const isAllPaid = group.every((r) => r.status === 'paid' || r.remainingAmount <= 1);
-                  const isPartial = !isAllPaid && group.some((r) => (r.paidAmount && r.paidAmount > 0) || r.status === 'paid');
-                  const actualPaidDate = group[0].paidAt || group[0].lastPaymentDate;
-
-                  return (
-                    <div
-                      key={`mob-${group[0].saleId}`}
-                      onClick={() => setSelectedCustomerModal(group)}
-                      className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs active:scale-[0.99] transition-transform cursor-pointer space-y-2.5"
-                    >
-                      {/* Top Row: Customer Name & Amount */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${group[0].isSued ? 'bg-red-50 text-red-500' : (isAllPaid ? 'bg-emerald-50 text-emerald-600' : 'bg-sky-50 text-sky-600')}`}>
-                            {group[0].isSued ? <Gavel size={14} /> : (isAllPaid ? <CheckCircle2 size={15} /> : <User size={14} />)}
-                          </div>
-                          <div className="min-w-0">
-                            <p className={`font-black text-slate-900 text-sm leading-snug break-words ${group[0].isSued ? 'text-red-500 line-through' : ''}`}>
-                              {group[0].customerName}
-                            </p>
-                            {group[0].isSued && (
-                              <span className="text-[11px] text-red-500 font-bold inline-flex items-center gap-0.5 mt-0.5">
-                                <AlertTriangle size={10} /> محال للقضاء
-                              </span>
-                            )}
-                          </div>
+                return (
+                  <div
+                    key={`mob-${group[0].saleId}`}
+                    onClick={() => setSelectedCustomerModal(group)}
+                    className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs active:scale-[0.99] transition-transform cursor-pointer space-y-2.5"
+                  >
+                    {/* Top Row: Customer Name & Amount */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${group[0].isSued ? 'bg-red-50 text-red-500' : (isAllPaid ? 'bg-emerald-50 text-emerald-600' : 'bg-sky-50 text-sky-600')}`}>
+                          {group[0].isSued ? <Gavel size={14} /> : (isAllPaid ? <CheckCircle2 size={15} /> : <User size={14} />)}
                         </div>
+                        <div className="min-w-0">
+                          <p className={`font-black text-slate-900 text-sm leading-snug break-words ${group[0].isSued ? 'text-red-500 line-through' : ''}`}>
+                            {group[0].customerName}
+                          </p>
+                          {group[0].isSued && (
+                            <span className="text-[11px] text-red-500 font-bold inline-flex items-center gap-0.5 mt-0.5">
+                              <AlertTriangle size={10} /> محال للقضاء
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                        <div className="text-left shrink-0">
-                          {isAllPaid ? (
+                      <div className="text-left shrink-0">
+                        {isAllPaid ? (
+                          <>
+                            <p className="text-emerald-700 text-sm font-black">{formatCurrency(totalPaidInGroup)}</p>
+                            <p className="text-[10px] text-emerald-600 font-bold">تم السداد</p>
+                          </>
+                        ) : isPartial ? (
+                          dueStatusFilter === 'paid' ? (
                             <>
-                              <p className="text-emerald-700 text-sm font-black">{formatCurrency(totalPaidInGroup)}</p>
-                              <p className="text-[10px] text-emerald-600 font-bold">تم السداد</p>
+                              <p className="text-amber-700 text-sm font-black">{formatCurrency(totalPaidInGroup)}</p>
+                              <p className="text-[10px] text-amber-600 font-bold">سداد جزئي (متبقي: {formatCurrency(totalRemaining)})</p>
                             </>
-                          ) : isPartial ? (
+                          ) : (
                             <>
                               <p className="text-amber-700 text-sm font-black">{formatCurrency(totalRemaining)}</p>
                               <p className="text-[10px] text-amber-600 font-bold">سُدد: {formatCurrency(totalPaidInGroup)}</p>
                             </>
-                          ) : (
-                            <>
-                              <p className="text-red-600 text-sm font-black">{formatCurrency(totalRemaining)}</p>
-                              {group[0].totalInvoiceRemaining !== undefined && group[0].totalInvoiceRemaining > totalRemaining && (
-                                <p className="text-[10px] text-slate-400 font-bold">العقد: {formatCurrency(group[0].totalInvoiceRemaining)}</p>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Middle Row: Direct Phone Call, Sales Rep, Date */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {group[0].customerPhone && (
-                            <a
-                              href={`tel:${group[0].customerPhone}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-mono font-bold text-xs transition-colors"
-                              title="اتصال مباشر بالعميل"
-                            >
-                              <Phone size={12} className="text-emerald-600 shrink-0" />
-                              <span dir="ltr">{group[0].customerPhone}</span>
-                            </a>
-                          )}
-                          <span className="inline-flex items-center gap-1 text-slate-600 font-semibold text-xs">
-                            <Briefcase size={12} className="text-slate-400 shrink-0" />
-                            <span>{group[0].salesRepName || '---'}</span>
-                          </span>
-                        </div>
-
-                        {isAllPaid ? (
-                          <span className="font-bold text-emerald-800 text-[11px] bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
-                            <CheckCircle2 size={11} className="text-emerald-600" />
-                            {actualPaidDate ? formatDateDisplay(actualPaidDate) : 'تم التحصيل'}
-                          </span>
+                          )
                         ) : (
-                          <span className="font-bold text-slate-700 text-[11px] bg-slate-100 border border-slate-200/70 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
-                            <Calendar size={11} className="text-slate-500" />
-                            {formatDateDisplay(group[0].dueDate)}
-                          </span>
+                          <>
+                            <p className="text-red-600 text-sm font-black">{formatCurrency(totalRemaining)}</p>
+                            {group[0].totalInvoiceRemaining !== undefined && group[0].totalInvoiceRemaining > totalRemaining && (
+                              <p className="text-[10px] text-slate-400 font-bold">العقد: {formatCurrency(group[0].totalInvoiceRemaining)}</p>
+                            )}
+                          </>
                         )}
                       </div>
-
-                      {/* Bottom Row: Notes (if unpaid) */}
-                      {!isAllPaid && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          {group[0].invoiceNote && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenNoteModal(e, group[0], 'invoice')}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200/80 text-xs font-bold max-w-full"
-                            >
-                              <Pin size={11} className="text-blue-600 shrink-0" />
-                              <span className="truncate">{group[0].invoiceNote}</span>
-                            </button>
-                          )}
-                          {group[0].notes && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenNoteModal(e, group[0], 'installment')}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-bold max-w-full"
-                            >
-                              <MessageSquare size={11} className="text-amber-600 shrink-0" />
-                              <span className="truncate">{group[0].notes}</span>
-                            </button>
-                          )}
-                          {hasPermission(user, 'sales:write') && !group[0].notes && !group[0].invoiceNote && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenNoteModal(e, group[0])}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold"
-                            >
-                              <MessageSquare size={11} />
-                              <span>+ إضافة ملاحظة</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Scrollable Desktop Table Body (>= md) */}
-            <div
-              ref={tableContainerRef}
-              className={`hidden md:block desktop-table-scroll ${userPageSizePreference === 'auto' ? 'overflow-y-hidden overflow-x-auto' : 'overflow-auto'}`}
-            >
-              <table className="w-full text-right text-xs border-collapse">
-                <thead className="desktop-sticky-header">
-                  <tr>
-                    <th className="px-5 py-2.5 text-right">العميل</th>
-                    <th className="px-4 py-2.5 text-right">الهاتف</th>
-                    <th className="px-4 py-2.5 text-right">المندوب</th>
-                    <th className="px-4 py-2.5 text-center">
-                      {dueStatusFilter === 'paid' ? 'تاريخ التحصيل' : (dueStatusFilter === 'all' ? 'تاريخ الاستحقاق / السداد' : 'تاريخ الاستحقاق')}
-                    </th>
-                    <th className="px-4 py-2.5 text-center">
-                      {dueStatusFilter === 'paid' ? 'المبلغ المحصل' : (dueStatusFilter === 'all' ? 'القسط / المحصل' : 'القسط الشهري المستحق')}
-                    </th>
-                  </tr>
-                </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {isDueLoading ? (
-                      <LoadingState variant="table" colSpan={5} />
-                    ) : dueError ? (
-                      <tr>
-                        <td colSpan={5} className="px-5 py-8 text-center text-red-600 font-bold">
-                          <div className="flex flex-col items-center justify-center gap-1">
-                            <AlertTriangle size={28} className="text-red-500 mb-1" />
-                            <p>{dueError}</p>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : groupedDueRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="px-5 py-12 text-center text-slate-400 font-bold">
-                          <div className="flex flex-col items-center justify-center">
-                            <CheckCircle2 size={36} className="text-slate-300 mb-2" />
-                            <p className="text-sm font-bold text-slate-600 mb-1">
-                              {dueStatusFilter === 'paid' ? 'لا توجد أقساط مسددة في هذه الفترة' : 'لا توجد أقساط مستحقة للفترة المحددة'}
-                            </p>
-                            <p className="text-xs text-slate-400 font-normal">
-                              {dueStatusFilter === 'paid' ? 'يمكنك تبديل خيار تاريخ الفلترة أو توسيع نطاق التاريخ.' : 'يمكنك تفعيل خيار "شامل المتأخرات" بالأعلى لعرض كافة المستحقات السابقة، أو تعديل نطاق التاريخ.'}
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedGroupedDueRows.map((group) => {
-                        const totalRemaining = group.reduce((sum, r) => sum + r.remainingAmount, 0);
-                        const totalPaidInGroup = group.reduce((sum, r) => sum + (r.status === 'paid' ? r.installmentAmount : (r.paidAmount || (r.installmentAmount - r.remainingAmount))), 0);
-                        const isAllPaid = group.every((r) => r.status === 'paid' || r.remainingAmount <= 1);
-                        const isPartial = !isAllPaid && group.some((r) => (r.paidAmount && r.paidAmount > 0) || r.status === 'paid');
-                        const actualPaidDate = group[0].paidAt || group[0].lastPaymentDate;
-
-                        return (
-                          <tr
-                            key={group[0].saleId}
-                            onClick={() => setSelectedCustomerModal(group)}
-                            className="hover:bg-sky-50/70 transition-colors cursor-pointer select-none group"
-                            title="اضغط على أي عميل لعرض كافة بياناته والضامنين وجدول الأقساط"
-                          >
-                            <td className="px-4 py-2.5 sm:py-3">
-                              <div className="flex items-center gap-2.5">
-                                <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${group[0].isSued ? 'bg-red-50 text-red-500' : (isAllPaid ? 'bg-emerald-50 text-emerald-600' : 'bg-sky-50 text-sky-500 group-hover:bg-sky-100 group-hover:text-sky-600')}`}>
-                                  {group[0].isSued ? <Gavel size={14} /> : (isAllPaid ? <CheckCircle2 size={15} /> : <User size={14} />)}
-                                </div>
-                                <div className="flex flex-col min-w-0">
-                                  <div className="flex items-center gap-2 flex-nowrap">
-                                    <span className={`font-bold text-slate-800 text-sm sm:text-[15px] group-hover:text-sky-600 transition-colors whitespace-nowrap ${group[0].isSued ? 'text-red-500 line-through' : ''}`}>
-                                      {group[0].customerName}
-                                    </span>
-                                    {!isAllPaid && group[0].invoiceNote && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => handleOpenNoteModal(e, group[0], 'invoice')}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/80 text-xs font-bold transition-colors cursor-pointer max-w-[210px] shrink-0"
-                                        title={`ملاحظة مثبتة على الفاتورة: ${group[0].invoiceNote}`}
-                                      >
-                                        <Pin size={11} className="text-blue-600 shrink-0" />
-                                        <span className="truncate">{group[0].invoiceNote}</span>
-                                      </button>
-                                    )}
-                                    {!isAllPaid && group[0].notes && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => handleOpenNoteModal(e, group[0], 'installment')}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-bold transition-colors cursor-pointer max-w-[210px] shrink-0"
-                                        title={`ملاحظة القسط: ${group[0].notes}`}
-                                      >
-                                        <MessageSquare size={11} className="text-amber-600 shrink-0" />
-                                        <span className="truncate">{group[0].notes}</span>
-                                      </button>
-                                    )}
-                                    {!isAllPaid && !group[0].notes && !group[0].invoiceNote && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => handleOpenNoteModal(e, group[0])}
-                                        className="opacity-70 group-hover:opacity-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-amber-50 text-slate-500 hover:text-amber-700 border border-slate-200 hover:border-amber-200 text-[11px] font-bold transition-all cursor-pointer shrink-0"
-                                        title="إضافة ملاحظة متابعة لهذا القسط أو الفاتورة"
-                                      >
-                                        <MessageSquare size={11} />
-                                        <span>+ ملاحظة</span>
-                                      </button>
-                                    )}
-                                  </div>
-                                  {group[0].isSued && (
-                                    <span className="text-[11px] text-red-500 font-bold flex items-center gap-0.5 mt-0.5">
-                                      <AlertTriangle size={10} /> محال للقضاء
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 sm:py-3 text-slate-700 font-semibold font-mono text-sm">{group[0].customerPhone}</td>
-                            <td className="px-4 py-2.5 sm:py-3">
-                              <div className="flex items-center gap-1.5 text-slate-700">
-                                <Briefcase size={13} className="text-slate-400 shrink-0" />
-                                <span className="font-semibold text-sm">{group[0].salesRepName || '---'}</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 sm:py-3 text-center">
-                              {isAllPaid ? (
-                                <span className="font-bold text-emerald-800 text-xs sm:text-[13px] bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-2xs">
-                                  <CheckCircle2 size={12} className="text-emerald-600" />
-                                  {actualPaidDate ? formatDateDisplay(actualPaidDate) : 'تم التحصيل'}
-                                </span>
-                              ) : (
-                                <span className="font-bold text-slate-800 text-xs sm:text-[13px] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200/70 inline-flex items-center gap-1 shadow-2xs">
-                                  <Calendar size={12} className="text-slate-500" />
-                                  {formatDateDisplay(group[0].dueDate)}
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-2.5 sm:py-3 text-center">
-                              <div className="flex flex-col items-center">
-                                {isAllPaid ? (
-                                  <>
-                                    <span className="text-emerald-700 text-sm sm:text-base font-black flex items-center gap-1.5">
-                                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">تم السداد</span>
-                                      {formatCurrency(totalPaidInGroup)}
-                                    </span>
-                                    <span className="text-[11px] text-emerald-600 font-medium whitespace-nowrap">
-                                      مسدد بالكامل
-                                    </span>
-                                  </>
-                                ) : isPartial ? (
-                                  <>
-                                    <span className="text-amber-700 text-sm sm:text-base font-black">
-                                      {formatCurrency(totalRemaining)}
-                                    </span>
-                                    <span className="text-[11px] text-amber-600 font-medium whitespace-nowrap">
-                                      متبقي (سُدد: {formatCurrency(totalPaidInGroup)})
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="text-red-600 text-sm sm:text-base font-black">{formatCurrency(totalRemaining)}</span>
-                                    {group[0].totalInvoiceRemaining !== undefined && group[0].totalInvoiceRemaining > totalRemaining && (
-                                      <span className="text-[11px] text-slate-400 font-medium whitespace-nowrap">
-                                        متبقي العقد: {formatCurrency(group[0].totalInvoiceRemaining)}
-                                      </span>
-                                    )}
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Locked Bottom Footer — responsive on mobile, rigid 3-column grid on desktop */}
-            <div className="bg-white border-t border-slate-200 px-3 sm:px-5 py-2.5 sm:py-3 shrink-0 z-10 relative select-none print:hidden">
-              <div className="flex flex-col gap-2 md:grid md:grid-cols-3 md:items-center md:gap-4">
-                {/* Right: Statistics */}
-                <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1 text-xs font-bold text-slate-600">
-                  {dueStatusFilter === 'unpaid' && (
-                    <>
-                      <span>أقساط مستحقة: <span className="text-slate-900 font-black">{dueRows.length}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span>عملاء: <span className="text-slate-900 font-black">{groupedDueRows.length}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span>إجمالي المستحق: <span className="text-red-600 font-black">{formatCurrency(dueTotalInPeriod)}</span></span>
-                    </>
-                  )}
-                  {dueStatusFilter === 'paid' && (
-                    <>
-                      <span>أقساط محصلة: <span className="text-slate-900 font-black">{dueRows.length}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span>عملاء: <span className="text-slate-900 font-black">{groupedDueRows.length}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span>إجمالي المحصل: <span className="text-emerald-600 font-black">{formatCurrency(totalPaidAmount)}</span></span>
-                    </>
-                  )}
-                  {dueStatusFilter === 'all' && (
-                    <>
-                      <span>الأقساط: <span className="text-slate-900 font-black">{dueRows.length}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span>محصل: <span className="text-emerald-600 font-black">{formatCurrency(totalPaidAmount)}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span>متبقي: <span className="text-red-600 font-black">{formatCurrency(totalRemainingAmount)}</span></span>
-                      <span className="w-px h-4 bg-slate-200"></span>
-                      <span className="inline-flex items-center gap-1">
-                        التحصيل:
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-black border border-emerald-200 text-[11px]">
-                          {collectionRate}%
-                        </span>
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                {/* Center: Pagination — fixed-width so Prev/Next buttons never shift */}
-                <div className="flex items-center justify-center">
-                  {totalDuePages > 1 ? (
-                    <nav className="inline-flex items-center gap-1.5" aria-label="Pagination">
-                      <button
-                        type="button"
-                        disabled={dueCurrentPage === 1}
-                        onClick={() => setDueCurrentPage((prev) => Math.max(prev - 1, 1))}
-                        className="h-7 w-14 shrink-0 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        السابق
-                      </button>
-                      <div className="w-auto sm:w-[232px] flex items-center justify-center gap-1 shrink-0">
-                        {getPaginatedPages().map((page, idx) => {
-                          if (page === '...') {
-                            return (
-                              <span key={`dots-${idx}`} className="h-7 w-7 flex items-center justify-center text-slate-400 text-[11px] font-bold">
-                                ...
-                              </span>
-                            );
-                          }
-                          return (
-                            <button
-                              type="button"
-                              key={`page-${page}`}
-                              onClick={() => setDueCurrentPage(page as number)}
-                              className={`h-7 w-7 shrink-0 rounded-md text-[11px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                                dueCurrentPage === page
-                                  ? 'bg-[#1e40af] text-white shadow-2xs'
-                                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {page}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={dueCurrentPage === totalDuePages}
-                        onClick={() => setDueCurrentPage((prev) => Math.min(prev + 1, totalDuePages))}
-                        className="h-7 w-14 shrink-0 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        التالي
-                      </button>
-                    </nav>
-                  ) : (
-                    <span></span>
-                  )}
-                </div>
-
-                {/* Left: Range indicator & Page size selector */}
-                <div className="flex items-center justify-between md:justify-end gap-2.5">
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-slate-400 font-bold">العدد:</span>
-                    <select
-                      value={userPageSizePreference}
-                      onChange={(e) => {
-                        const val = e.target.value === 'auto' ? 'auto' : Number(e.target.value);
-                        setUserPageSizePreference(val);
-                        setDueCurrentPage(1);
-                      }}
-                      className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10px] font-bold text-slate-700 outline-none cursor-pointer hover:border-slate-300 shadow-2xs"
-                      title="تحديد عدد العملاء المعروضين بالصفحة ليناسب شاشتك"
-                    >
-                      <option value="auto">ملء الشاشة تلقائياً</option>
-                      <option value="6">6 عملاء</option>
-                      <option value="8">8 عملاء</option>
-                      <option value="10">10 عملاء</option>
-                      <option value="12">12 عميل</option>
-                      <option value="15">15 عميل</option>
-                      <option value="20">20 عميل</option>
-                    </select>
-                  </div>
-                  <p className="text-[11px] text-slate-500 font-bold whitespace-nowrap">
-                    عرض <span className="text-slate-900">{(dueCurrentPage - 1) * pageSize + 1}</span> - <span className="text-slate-900">{Math.min(groupedDueRows.length, dueCurrentPage * pageSize)}</span> من <span className="text-slate-900">{groupedDueRows.length}</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB CONTENT: INVOICES */}
-        {activeTab === 'invoices' && (
-          <div className="desktop-table-card p-3 flex flex-col flex-1 min-h-0 overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-300 print:hidden">
-            {/* Invoice Cards Container */}
-            <div className={`flex-1 min-h-0 ${filteredRows.length > 1 ? 'overflow-y-auto space-y-4 pr-1 block' : 'flex flex-col'}`}>
-              {!hasInvoiceLookup ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-gradient-to-b from-slate-50 to-white p-16 text-center shadow-sm">
-                  <div className="w-16 h-16 rounded-2xl bg-sky-50 flex items-center justify-center mx-auto mb-5">
-                    <Search size={32} className="text-sky-400" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-800 mb-2">ابحث عن عميل لعرض فواتيره</h3>
-                  <p className="text-slate-500 text-sm max-w-md mx-auto">اكتب اسم العميل أو رقم الفاتورة في خانة البحث بالأعلى، أو اختر عميل من القائمة لعرض كشف حسابه وحالة أقساطه.</p>
-                </div>
-              ) : isInvoiceLoading ? (
-                <LoadingState size="md" minHeight="200px" />
-              ) : filteredRows.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 bg-white p-16 text-center shadow-sm">
-                  <Search size={40} className="text-slate-300 mx-auto mb-4" />
-                  <p className="text-slate-500 font-medium">لا توجد نتائج مطابقة للبحث الحالي.</p>
-                </div>
-              ) : filteredRows.map((row) => {
-                  const isSingle = filteredRows.length === 1;
-                  // Calculate installment metrics with 1 EGP rounding tolerance
-                  const isSettledEarly = row.status === 'settled_early';
-                  const settlementDiscount = isSettledEarly ? Math.max(Number(row.discount || 0), Math.max(row.total - row.paid - row.remaining, 0)) : 0;
-                  const totalInstallments = row.schedules.length;
-                  const paidInstallments = isSettledEarly
-                    ? totalInstallments
-                    : row.schedules.filter((s) => s.status === 'paid' || (s.status as string) === 'settled_early' || Math.max(s.amount - s.paidAmount, 0) <= 1).length;
-                  const partialInstallments = isSettledEarly
-                    ? 0
-                    : row.schedules.filter((s) => s.status === 'partial' && Math.max(s.amount - s.paidAmount, 0) > 1).length;
-                  const unpaidInstallments = isSettledEarly
-                    ? 0
-                    : row.schedules.filter((s) => (s.status === 'unpaid' || s.paidAmount <= 0) && (s.status as string) !== 'settled_early' && Math.max(s.amount - s.paidAmount, 0) > 1).length;
-                  const downPayment = Number(row.downPayment || 0);
-                  const installmentsTotalAmount = row.schedules.reduce((sum, s) => sum + Number(s.amount || 0), 0);
-                  const installmentsPaidAmount = row.schedules.reduce(
-                    (sum, s) => sum + (Math.max(s.amount - s.paidAmount, 0) <= 1 ? Number(s.amount || 0) : Number(s.paidAmount || 0)),
-                    0,
-                  );
-                  const financedTotal = row.paymentMethod === 'installment'
-                    ? (installmentsTotalAmount > 0 ? installmentsTotalAmount : Math.max(row.total - downPayment, 0))
-                    : row.total;
-                  const financedPaid = row.paymentMethod === 'installment'
-                    ? (installmentsTotalAmount > 0 ? installmentsPaidAmount : Math.max(row.paid - downPayment, 0))
-                    : row.paid;
-                  const paymentProgress = isSettledEarly
-                    ? 100
-                    : (financedTotal > 0 ? Math.min((financedPaid / financedTotal) * 100, 100) : 0);
-
-                  return (
-                  <section
-                    key={row.saleId}
-                    className={`${isSingle ? 'flex-1 min-h-0' : 'shrink-0'} flex flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-2xs overflow-hidden`}
-                  >
-                    {/* Compact Top Header Bar */}
-                    <div className="shrink-0 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 pb-2.5">
-                      {/* Right side: Customer Name & Meta */}
-                      <div className="flex items-center gap-2.5">
-                        <div className={`rounded-lg p-2 shrink-0 ${row.isSued ? 'bg-red-50 text-red-600' : 'bg-sky-50 text-sky-600'}`}>
-                          {row.isSued ? <Gavel size={16} /> : <UserRound size={16} />}
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className={`font-black text-base md:text-lg ${row.isSued ? 'text-red-600 line-through' : 'text-slate-900'}`}>
-                              {row.customerName}
-                            </h3>
-                            {row.isSued && (
-                              <span className="text-[10px] bg-red-50 text-red-600 border border-red-200 px-1.5 py-0.5 rounded font-bold flex items-center gap-1">
-                                <AlertTriangle size={10} /> محال للقضاء
-                              </span>
-                            )}
-                            <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
-                              {row.invoiceNumber}
-                            </span>
-                            <span className="text-[11px] text-slate-500 font-bold">
-                              {formatDateDisplay(row.saleDate)}
-                            </span>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                              {row.paymentMethod === 'installment' ? 'دفع بالتقسيط' : 'نقداً'}
-                            </span>
-                            {isSettledEarly && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                تصفية مبكرة (تكييش)
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
-                            {row.customerPhone && (
-                              <a
-                                href={`tel:${row.customerPhone}`}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-mono font-bold text-xs transition-colors"
-                                title="اتصال مباشر بالعميل"
-                              >
-                                <Phone size={11} className="text-emerald-600 shrink-0" />
-                                <span dir="ltr">{row.customerPhone}</span>
-                              </a>
-                            )}
-                            {row.customerAddress && row.customerAddress !== '-' && (
-                              <>
-                                <span className="w-1 h-1 bg-slate-300 rounded-full hidden sm:inline-block"></span>
-                                <span className="truncate max-w-full sm:max-w-sm">{row.customerAddress}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Left side: Stats & Action Buttons */}
-                      <div className="flex items-center gap-2.5 flex-wrap lg:justify-end">
-                        {/* Mini Financial Summary Pills */}
-                        <div className={`w-full sm:w-auto grid ${downPayment > 0 ? 'grid-cols-2 sm:flex' : 'grid-cols-3 sm:flex'} items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 text-xs`}>
-                          <div className="px-2 py-0.5 text-center">
-                            <span className="text-[10px] text-slate-400 block font-bold leading-tight">الإجمالي</span>
-                            <span className="font-black text-slate-800 text-xs">{formatCurrency(row.total)}</span>
-                          </div>
-                          {downPayment > 0 && (
-                            <>
-                              <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
-                              <div className="px-2 py-0.5 text-center">
-                                <span className="text-[10px] text-indigo-500 block font-bold leading-tight">المقدم</span>
-                                <span className="font-black text-indigo-700 text-xs">{formatCurrency(downPayment)}</span>
-                              </div>
-                            </>
-                          )}
-                          <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
-                          <div className="px-2 py-0.5 text-center border-x sm:border-x-0 border-slate-200">
-                            <span className="text-[10px] text-slate-400 block font-bold leading-tight">المدفوع</span>
-                            <span className="font-black text-emerald-700 text-xs">{formatCurrency(row.paid)}</span>
-                          </div>
-                          {settlementDiscount > 0 && (
-                            <>
-                              <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
-                              <div className="px-2 py-0.5 text-center">
-                                <span className="text-[10px] text-amber-600 block font-bold leading-tight">خصم التصفية</span>
-                                <span className="font-black text-amber-700 text-xs">{formatCurrency(settlementDiscount)}</span>
-                              </div>
-                            </>
-                          )}
-                          <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
-                          <div className="px-2 py-0.5 text-center">
-                            <span className="text-[10px] text-slate-400 block font-bold leading-tight">المتبقي</span>
-                            <span className={`font-black text-xs ${row.remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                              {formatCurrency(row.remaining)}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Action Buttons */}
-                        <div className="flex items-center gap-1.5">
-                          {hasPermission(user, 'sales:write') && (
-                            <button
-                              onClick={() => handleToggleLegalCustomer(row.customerId, !row.isSued)}
-                              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                                row.isSued
-                                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
-                              }`}
-                              title={row.isSued ? 'إلغاء النزاع والتحويل للقضاء' : 'تحويل العميل للشئون القانونية والنزاعات'}
-                            >
-                              <Gavel size={13} />
-                              <span>{row.isSued ? 'إلغاء النزاع' : 'تحويل للقضاء'}</span>
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => handlePrint(row)}
-                            className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200 transition-colors cursor-pointer"
-                          >
-                            <Printer size={13} />
-                            <span>طباعة</span>
-                          </button>
-                        </div>
-                      </div>
                     </div>
 
-                    {/* Compact Single-Row Installments Summary Strip */}
-                    {row.paymentMethod === 'installment' && (
-                      <div className="shrink-0 mt-2 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 px-3 py-1.5 rounded-lg border border-slate-200/60 text-xs">
-                        <div className="flex items-center gap-3">
-                          <span className="text-slate-600 font-bold">
-                            المدفوع: <span className="text-emerald-700 font-black">{paidInstallments}</span> من {totalInstallments} قسط
-                          </span>
-                          {partialInstallments > 0 && (
-                            <span className="text-amber-700 font-bold">
-                              جزئي: <span className="font-black">{partialInstallments}</span>
-                            </span>
-                          )}
-                          <span className="text-slate-600 font-bold">
-                            المتبقي: <span className={`font-black ${unpaidInstallments > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{unpaidInstallments}</span> قسط
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 min-w-[210px]">
-                          <span className="text-[11px] text-slate-500 font-bold shrink-0">نسبة تحصيل الأقساط: <span className="font-black text-emerald-700">{paymentProgress.toFixed(1)}%</span></span>
-                          <div className="flex-1 bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                            <div
-                              className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-                              style={{ width: `${paymentProgress}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Compact Scrollable Installments Table (Desktop) & Cards (Mobile) */}
-                    <div className={`mt-2.5 ${isSingle ? 'flex-1 min-h-0' : 'min-h-[200px]'} flex flex-col rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden`}>
-                      {/* Mobile Installment Cards (< md) */}
-                      <div className={`md:hidden ${isSingle ? 'flex-1 min-h-0' : 'max-h-[380px]'} overflow-y-auto p-2 space-y-2 custom-scrollbar`}>
-                        {row.schedules.map((schedule) => {
-                          const rawRemaining = Math.max(schedule.amount - schedule.paidAmount, 0);
-                          const isEffectivelyPaid = schedule.status === 'paid' || rawRemaining <= 1;
-                          const isSettledSchedule = !isEffectivelyPaid && (isSettledEarly || (schedule.status as string) === 'settled_early');
-                          const remaining = isEffectivelyPaid || isSettledSchedule ? 0 : rawRemaining;
-                          const effectiveStatus: InstallmentSchedule['status'] | 'settled_early' = isEffectivelyPaid
-                            ? 'paid'
-                            : isSettledSchedule
-                              ? 'settled_early'
-                              : (schedule.status === 'partial' || schedule.paidAmount > 0 ? 'partial' : 'unpaid');
-                          const isPaid = effectiveStatus === 'paid' || effectiveStatus === 'settled_early';
-                          const isPartial = effectiveStatus === 'partial';
-
-                          return (
-                            <div
-                              key={`mob-sch-${schedule.id}`}
-                              className={`rounded-xl border p-2.5 space-y-2 ${
-                                isPaid
-                                  ? 'bg-emerald-50/40 border-emerald-200/70'
-                                  : isPartial
-                                    ? 'bg-amber-50/40 border-amber-200/70'
-                                    : 'bg-rose-50/25 border-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="inline-block px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-800 font-black text-xs">
-                                    {schedule.label}
-                                  </span>
-                                  <span className="text-xs font-bold text-slate-600 inline-flex items-center gap-1">
-                                    <Calendar size={11} className="text-slate-400" />
-                                    {formatDateDisplay(schedule.dueDate)}
-                                  </span>
-                                </div>
-                                <MonthBadge status={effectiveStatus} />
-                              </div>
-
-                              <div className="grid grid-cols-3 gap-1.5 bg-white/80 rounded-lg border border-slate-100 p-1.5 text-center text-xs">
-                                <div>
-                                  <span className="text-[10px] text-slate-400 block font-bold">قيمة الشهر</span>
-                                  <span className="font-bold text-slate-800">{formatCurrency(schedule.amount)}</span>
-                                </div>
-                                <div className="border-x border-slate-100">
-                                  <span className="text-[10px] text-slate-400 block font-bold">المدفوع</span>
-                                  <span className="font-bold text-emerald-700">{formatCurrency(isEffectivelyPaid ? schedule.amount : schedule.paidAmount)}</span>
-                                </div>
-                                <div>
-                                  <span className="text-[10px] text-slate-400 block font-bold">المتبقي</span>
-                                  <span className={`font-black ${remaining > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{formatCurrency(remaining)}</span>
-                                </div>
-                              </div>
-
-                              {schedule.paidAt && (
-                                <div className="text-[11px] text-slate-500 font-semibold flex items-center justify-end gap-1">
-                                  <CheckCircle2 size={11} className="text-emerald-600" />
-                                  <span>تاريخ السداد: {formatDateDisplay(schedule.paidAt)}</span>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* Desktop Installments Table (>= md) */}
-                      <div className={`hidden md:block ${isSingle ? 'flex-1 min-h-0' : 'max-h-[380px]'} overflow-auto desktop-table-scroll`}>
-                        <table className="w-full text-right border-collapse text-xs">
-                          <thead className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-sm border-b border-slate-200 text-xs font-black text-slate-700 shadow-2xs">
-                            <tr>
-                              <th className="py-2.5 px-3.5 text-center w-24">القسط</th>
-                              <th className="py-2.5 px-3.5 text-right">تاريخ الاستحقاق</th>
-                              <th className="py-2.5 px-3.5 text-right">قيمة الشهر</th>
-                              <th className="py-2.5 px-3.5 text-right">المدفوع</th>
-                              <th className="py-2.5 px-3.5 text-right">المتبقي</th>
-                              <th className="py-2.5 px-3.5 text-center w-28">الحالة</th>
-                              <th className="py-2.5 px-3.5 text-right">تاريخ السداد</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {row.schedules.map((schedule) => {
-                              const rawRemaining = Math.max(schedule.amount - schedule.paidAmount, 0);
-                              const isEffectivelyPaid = schedule.status === 'paid' || rawRemaining <= 1;
-                              const isSettledSchedule = !isEffectivelyPaid && (isSettledEarly || (schedule.status as string) === 'settled_early');
-                              const remaining = isEffectivelyPaid || isSettledSchedule ? 0 : rawRemaining;
-                              const effectiveStatus: InstallmentSchedule['status'] | 'settled_early' = isEffectivelyPaid
-                                ? 'paid'
-                                : isSettledSchedule
-                                  ? 'settled_early'
-                                  : (schedule.status === 'partial' || schedule.paidAmount > 0 ? 'partial' : 'unpaid');
-                              const isPaid = effectiveStatus === 'paid' || effectiveStatus === 'settled_early';
-                              const isPartial = effectiveStatus === 'partial';
-
-                              return (
-                                <tr
-                                  key={schedule.id}
-                                  className={`transition-colors hover:bg-slate-50 ${
-                                    isPaid
-                                      ? 'bg-emerald-50/20'
-                                      : isPartial
-                                        ? 'bg-amber-50/20'
-                                        : 'bg-rose-50/15'
-                                  }`}
-                                >
-                                  <td className="py-2 px-3.5 text-center">
-                                    <span className="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 font-bold text-xs">
-                                      {schedule.label}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3.5 font-bold text-slate-700">
-                                    {formatDateDisplay(schedule.dueDate)}
-                                  </td>
-                                  <td className="py-2 px-3.5 font-bold text-slate-800">
-                                    {formatCurrency(schedule.amount)}
-                                  </td>
-                                  <td className="py-2 px-3.5 font-bold text-emerald-700">
-                                    {formatCurrency(isEffectivelyPaid ? schedule.amount : schedule.paidAmount)}
-                                  </td>
-                                  <td className={`py-2 px-3.5 font-black ${remaining > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
-                                    {formatCurrency(remaining)}
-                                  </td>
-                                  <td className="py-2 px-3.5 text-center">
-                                    <MonthBadge status={effectiveStatus} />
-                                  </td>
-                                  <td className="py-2 px-3.5 text-slate-500 font-medium">
-                                    {schedule.paidAt ? formatDateDisplay(schedule.paidAt) : '---'}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                      {/* Summary footer bar */}
-                      <div className="shrink-0 bg-slate-50/90 border-t border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600">
-                        <span>عدد الأقساط: <span className="text-slate-900 font-extrabold">{row.schedules.length} قسط</span></span>
-                        {downPayment > 0 && (
-                          <span>المقدم: <span className="text-indigo-700 font-extrabold">{formatCurrency(downPayment)}</span></span>
-                        )}
-                        <span>مسدد الأقساط: <span className="text-emerald-700 font-extrabold">{formatCurrency(financedPaid)}</span></span>
-                        <span>إجمالي المسدد: <span className="text-emerald-800 font-extrabold">{formatCurrency(row.paid)}</span></span>
-                        <span>إجمالي المتبقي: <span className="text-rose-700 font-extrabold">{formatCurrency(row.remaining)}</span></span>
-                      </div>
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* TAB CONTENT: LEGAL */}
-        {activeTab === 'legal' && (
-          <div className="desktop-table-card animate-in fade-in slide-in-from-bottom-2 duration-300 print:hidden">
-            <div className="bg-red-50/80 border-b border-red-100 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 print:hidden">
-              <div>
-                <h3 className="text-red-800 font-bold text-base flex items-center gap-2"><Gavel size={18} /> سجل القضايا والنزاعات القانونية</h3>
-                <p className="text-red-600 text-xs mt-0.5">هذه القائمة مخصصة للمتابعة القانونية وللمحامي، وتعرض جميع العملاء الذين تم إحالتهم للقضاء.</p>
-              </div>
-              <button onClick={() => {
-                setPrintingInvoice(null);
-                setPrintingLegalReport(true);
-                setTimeout(async () => {
-                  const electronApi = (window as unknown as {
-                    electronAPI?: { printPreviewCurrent?: (payload?: { title?: string }) => Promise<unknown> };
-                  }).electronAPI;
-                  if (electronApi?.printPreviewCurrent) {
-                    await electronApi.printPreviewCurrent({ title: 'كشف المحامي - شركة المتحدة' });
-                  } else {
-                    window.print();
-                  }
-                  setPrintingLegalReport(false);
-                }, 300);
-              }} className="h-9 px-4 bg-red-700 text-white rounded-xl hover:bg-red-800 flex items-center justify-center gap-2 font-bold text-xs shadow-sm transition-all whitespace-nowrap w-full sm:w-auto">
-                <Printer size={15} />
-                طباعة كشف المحامي
-              </button>
-            </div>
-
-            {/* Mobile Cards View (< md) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
-              {suedCustomersList.length === 0 ? (
-                <div className="py-12 px-4 text-center text-slate-400 flex flex-col items-center justify-center">
-                  <CheckCircle2 size={36} className="text-slate-300 mb-3" />
-                  <p className="font-bold text-sm text-slate-700">لا يوجد أي عملاء في الشئون القانونية حالياً</p>
-                </div>
-              ) : (
-                suedCustomersList.map((customer) => {
-                  const rawDate = (customer as any).suedDate || (customer as any).sued_date || (customer as any).createdAt;
-                  const formatted = formatDateDisplay(rawDate);
-
-                  return (
-                    <div key={`mob-legal-${customer.id}`} className="bg-white border border-red-200/80 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center text-red-600 shrink-0 mt-0.5">
-                            <Gavel size={14} />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-black text-slate-900 text-sm leading-snug break-words">{customer.name}</p>
-                            <span className="text-[11px] text-slate-500 font-bold">
-                              الفواتير: <span className="text-slate-800 font-black">{customer.invoicesCount}</span>
-                              {formatted && formatted !== '-' && ` • الإحالة: ${formatted}`}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="text-left shrink-0">
-                          <p className="font-black text-red-600 text-sm">{formatCurrency(customer.totalDebt)}</p>
-                          <p className="text-[10px] text-red-500 font-bold">المديونية</p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                        {customer.phone && (
+                    {/* Middle Row: Direct Phone Call, Sales Rep, Date */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {group[0].customerPhone && (
                           <a
-                            href={`tel:${customer.phone}`}
+                            href={`tel:${group[0].customerPhone}`}
+                            onClick={(e) => e.stopPropagation()}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-mono font-bold text-xs transition-colors"
                             title="اتصال مباشر بالعميل"
                           >
                             <Phone size={12} className="text-emerald-600 shrink-0" />
-                            <span dir="ltr">{customer.phone}</span>
+                            <span dir="ltr">{group[0].customerPhone}</span>
                           </a>
                         )}
+                        <span className="inline-flex items-center gap-1 text-slate-600 font-semibold text-xs">
+                          <Briefcase size={12} className="text-slate-400 shrink-0" />
+                          <span>{group[0].salesRepName || '---'}</span>
+                        </span>
+                      </div>
 
-                        {hasPermission(user, 'sales:write') && (
+                      {isAllPaid ? (
+                        <span className="font-bold text-emerald-800 text-[11px] bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                          <CheckCircle2 size={11} className="text-emerald-600" />
+                          {actualPaidDate ? formatDateDisplay(actualPaidDate) : 'تم التحصيل'}
+                        </span>
+                      ) : (
+                        <span className="font-bold text-slate-700 text-[11px] bg-slate-100 border border-slate-200/70 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                          <Calendar size={11} className="text-slate-500" />
+                          {formatDateDisplay(group[0].dueDate)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Bottom Row: Notes (if unpaid) */}
+                    {!isAllPaid && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {group[0].invoiceNote && (
                           <button
                             type="button"
+                            onClick={(e) => handleOpenNoteModal(e, group[0], 'invoice')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200/80 text-xs font-bold max-w-full"
+                          >
+                            <Pin size={11} className="text-blue-600 shrink-0" />
+                            <span className="truncate">{group[0].invoiceNote}</span>
+                          </button>
+                        )}
+                        {group[0].notes && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenNoteModal(e, group[0], 'installment')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-bold max-w-full"
+                          >
+                            <MessageSquare size={11} className="text-amber-600 shrink-0" />
+                            <span className="truncate">{group[0].notes}</span>
+                          </button>
+                        )}
+                        {hasPermission(user, 'sales:write') && !group[0].notes && !group[0].invoiceNote && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenNoteModal(e, group[0])}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold"
+                          >
+                            <MessageSquare size={11} />
+                            <span>+ إضافة ملاحظة</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Scrollable Desktop Table Body (>= md) */}
+          <div
+            ref={tableContainerRef}
+            className={`hidden md:block desktop-table-scroll ${userPageSizePreference === 'auto' ? 'overflow-y-hidden overflow-x-auto' : 'overflow-auto'}`}
+          >
+            <table className="w-full text-right text-xs border-collapse">
+              <thead className="desktop-sticky-header">
+                <tr>
+                  <th className="px-5 py-2.5 text-right">العميل</th>
+                  <th className="px-4 py-2.5 text-right">الهاتف</th>
+                  <th className="px-4 py-2.5 text-right">المندوب</th>
+                  <th className="px-4 py-2.5 text-center">
+                    {dueStatusFilter === 'paid' ? 'تاريخ التحصيل' : (dueStatusFilter === 'all' ? 'تاريخ الاستحقاق / السداد' : 'تاريخ الاستحقاق')}
+                  </th>
+                  <th className="px-4 py-2.5 text-center">
+                    {dueStatusFilter === 'paid' ? 'المبلغ المحصل' : (dueStatusFilter === 'all' ? 'القسط / المحصل' : 'القسط الشهري المستحق')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {isDueLoading ? (
+                  <LoadingState variant="table" colSpan={5} />
+                ) : dueError ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-8 text-center text-red-600 font-bold">
+                      <div className="flex flex-col items-center justify-center gap-1">
+                        <AlertTriangle size={28} className="text-red-500 mb-1" />
+                        <p>{dueError}</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : groupedDueRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-12 text-center text-slate-400 font-bold">
+                      <div className="flex flex-col items-center justify-center">
+                        <CheckCircle2 size={36} className="text-slate-300 mb-2" />
+                        <p className="text-sm font-bold text-slate-600 mb-1">
+                          {dueStatusFilter === 'paid' ? 'لا توجد أقساط مسددة في هذه الفترة' : 'لا توجد أقساط مستحقة للفترة المحددة'}
+                        </p>
+                        <p className="text-xs text-slate-400 font-normal">
+                          {dueStatusFilter === 'paid' ? 'يمكنك تبديل خيار تاريخ الفلترة أو توسيع نطاق التاريخ.' : 'يمكنك تفعيل خيار "شامل المتأخرات" بالأعلى لعرض كافة المستحقات السابقة، أو تعديل نطاق التاريخ.'}
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedGroupedDueRows.map((group) => {
+                    const totalRemaining = group.reduce((sum, r) => sum + r.remainingAmount, 0);
+                    const totalPaidInGroup = group.reduce((sum, r) => sum + (r.paidAmount != null ? Number(r.paidAmount) : (r.status === 'paid' ? r.installmentAmount : (r.installmentAmount - r.remainingAmount))), 0);
+                    const isAllPaid = group.every((r) => r.status === 'paid' || r.remainingAmount <= 1);
+                    const isPartial = !isAllPaid && group.some((r) => (r.paidAmount && r.paidAmount > 0) || r.status === 'paid');
+                    const actualPaidDate = group[0].paidAt || group[0].lastPaymentDate;
+
+                    return (
+                      <tr
+                        key={group[0].saleId}
+                        onClick={() => setSelectedCustomerModal(group)}
+                        className="hover:bg-sky-50/70 transition-colors cursor-pointer select-none group"
+                        title="اضغط على أي عميل لعرض كافة بياناته والضامنين وجدول الأقساط"
+                      >
+                        <td className="px-4 py-2.5 sm:py-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${group[0].isSued ? 'bg-red-50 text-red-500' : (isAllPaid ? 'bg-emerald-50 text-emerald-600' : 'bg-sky-50 text-sky-500 group-hover:bg-sky-100 group-hover:text-sky-600')}`}>
+                              {group[0].isSued ? <Gavel size={14} /> : (isAllPaid ? <CheckCircle2 size={15} /> : <User size={14} />)}
+                            </div>
+                            <div className="flex flex-col min-w-0">
+                              <div className="flex items-center gap-2 flex-nowrap">
+                                <span className={`font-bold text-slate-800 text-sm sm:text-[15px] group-hover:text-sky-600 transition-colors whitespace-nowrap ${group[0].isSued ? 'text-red-500 line-through' : ''}`}>
+                                  {group[0].customerName}
+                                </span>
+                                {!isAllPaid && group[0].invoiceNote && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenNoteModal(e, group[0], 'invoice')}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/80 text-xs font-bold transition-colors cursor-pointer max-w-[210px] shrink-0"
+                                    title={`ملاحظة مثبتة على الفاتورة: ${group[0].invoiceNote}`}
+                                  >
+                                    <Pin size={11} className="text-blue-600 shrink-0" />
+                                    <span className="truncate">{group[0].invoiceNote}</span>
+                                  </button>
+                                )}
+                                {!isAllPaid && group[0].notes && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenNoteModal(e, group[0], 'installment')}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-bold transition-colors cursor-pointer max-w-[210px] shrink-0"
+                                    title={`ملاحظة القسط: ${group[0].notes}`}
+                                  >
+                                    <MessageSquare size={11} className="text-amber-600 shrink-0" />
+                                    <span className="truncate">{group[0].notes}</span>
+                                  </button>
+                                )}
+                                {!isAllPaid && !group[0].notes && !group[0].invoiceNote && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenNoteModal(e, group[0])}
+                                    className="opacity-70 group-hover:opacity-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-amber-50 text-slate-500 hover:text-amber-700 border border-slate-200 hover:border-amber-200 text-[11px] font-bold transition-all cursor-pointer shrink-0"
+                                    title="إضافة ملاحظة متابعة لهذا القسط أو الفاتورة"
+                                  >
+                                    <MessageSquare size={11} />
+                                    <span>+ ملاحظة</span>
+                                  </button>
+                                )}
+                              </div>
+                              {group[0].isSued && (
+                                <span className="text-[11px] text-red-500 font-bold flex items-center gap-0.5 mt-0.5">
+                                  <AlertTriangle size={10} /> محال للقضاء
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 sm:py-3 text-slate-700 font-semibold font-mono text-sm">{group[0].customerPhone}</td>
+                        <td className="px-4 py-2.5 sm:py-3">
+                          <div className="flex items-center gap-1.5 text-slate-700">
+                            <Briefcase size={13} className="text-slate-400 shrink-0" />
+                            <span className="font-semibold text-sm">{group[0].salesRepName || '---'}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 sm:py-3 text-center">
+                          {dueStatusFilter === 'all' ? (
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span className="font-bold text-slate-800 text-xs sm:text-[13px] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200/70 inline-flex items-center gap-1 shadow-2xs">
+                                <Calendar size={12} className="text-slate-500" />
+                                {formatDateDisplay(group[0].dueDate)}
+                              </span>
+                              {(isAllPaid || isPartial) && actualPaidDate && (
+                                <span className="text-[10px] font-bold text-emerald-700">
+                                  سُدد: {formatDateDisplay(actualPaidDate)}
+                                </span>
+                              )}
+                            </div>
+                          ) : isAllPaid ? (
+                            <span className="font-bold text-emerald-800 text-xs sm:text-[13px] bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-2xs">
+                              <CheckCircle2 size={12} className="text-emerald-600" />
+                              {actualPaidDate ? formatDateDisplay(actualPaidDate) : 'تم التحصيل'}
+                            </span>
+                          ) : (
+                            <span className="font-bold text-slate-800 text-xs sm:text-[13px] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200/70 inline-flex items-center gap-1 shadow-2xs">
+                              <Calendar size={12} className="text-slate-500" />
+                              {formatDateDisplay(group[0].dueDate)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 sm:py-3 text-center">
+                          <div className="flex flex-col items-center">
+                            {isAllPaid ? (
+                              <>
+                                <span className="text-emerald-700 text-sm sm:text-base font-black flex items-center gap-1.5">
+                                  <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">تم السداد</span>
+                                  {formatCurrency(totalPaidInGroup)}
+                                </span>
+                                <span className="text-[11px] text-emerald-600 font-medium whitespace-nowrap">
+                                  مسدد بالكامل
+                                </span>
+                              </>
+                            ) : isPartial ? (
+                              dueStatusFilter === 'paid' ? (
+                                <>
+                                  <span className="text-amber-700 text-sm sm:text-base font-black flex items-center gap-1.5">
+                                    <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">سداد جزئي</span>
+                                    {formatCurrency(totalPaidInGroup)}
+                                  </span>
+                                  <span className="text-[11px] text-amber-600 font-medium whitespace-nowrap">
+                                    متبقي: {formatCurrency(totalRemaining)}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="text-amber-700 text-sm sm:text-base font-black">
+                                    {formatCurrency(totalRemaining)}
+                                  </span>
+                                  <span className="text-[11px] text-amber-600 font-medium whitespace-nowrap">
+                                    متبقي (سُدد: {formatCurrency(totalPaidInGroup)})
+                                  </span>
+                                </>
+                              )
+                            ) : (
+                              <>
+                                <span className="text-red-600 text-sm sm:text-base font-black">{formatCurrency(totalRemaining)}</span>
+                                {group[0].totalInvoiceRemaining !== undefined && group[0].totalInvoiceRemaining > totalRemaining && (
+                                  <span className="text-[11px] text-slate-400 font-medium whitespace-nowrap">
+                                    متبقي العقد: {formatCurrency(group[0].totalInvoiceRemaining)}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Locked Bottom Footer — responsive on mobile, rigid 3-column grid on desktop */}
+          <div className="bg-white border-t border-slate-200 px-3 sm:px-5 py-2.5 sm:py-3 shrink-0 z-10 relative select-none print:hidden">
+            <div className="flex flex-col gap-2 md:grid md:grid-cols-3 md:items-center md:gap-4">
+              {/* Right: Statistics */}
+              <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1 text-xs font-bold text-slate-600">
+                {dueStatusFilter === 'unpaid' && (
+                  <>
+                    <span>أقساط مستحقة: <span className="text-slate-900 font-black">{dueRows.length}</span></span>
+                    <span className="w-px h-4 bg-slate-200"></span>
+                    <span>عملاء: <span className="text-slate-900 font-black">{groupedDueRows.length}</span></span>
+                    <span className="w-px h-4 bg-slate-200"></span>
+                    <span>إجمالي المستحق: <span className="text-red-600 font-black">{formatCurrency(dueTotalInPeriod)}</span></span>
+                  </>
+                )}
+                {dueStatusFilter === 'paid' && (
+                  <>
+                    <span>أقساط محصلة: <span className="text-slate-900 font-black">{dueRows.length}</span></span>
+                    <span className="w-px h-4 bg-slate-200"></span>
+                    <span>عملاء: <span className="text-slate-900 font-black">{groupedDueRows.length}</span></span>
+                    <span className="w-px h-4 bg-slate-200"></span>
+                    <span>إجمالي المحصل: <span className="text-emerald-600 font-black">{formatCurrency(totalPaidAmount)}</span></span>
+                  </>
+                )}
+                {dueStatusFilter === 'all' && (
+                  <span className="text-slate-500">
+                    إجمالي العملاء في الفترة: <span className="text-slate-900 font-black">{groupedDueRows.length}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Center: Pagination — fixed-width so Prev/Next buttons never shift */}
+              <div className="flex items-center justify-center">
+                {totalDuePages > 1 ? (
+                  <nav className="inline-flex items-center gap-1.5" aria-label="Pagination">
+                    <button
+                      type="button"
+                      disabled={dueCurrentPage === 1}
+                      onClick={() => setDueCurrentPage((prev) => Math.max(prev - 1, 1))}
+                      className="h-7 w-14 shrink-0 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      السابق
+                    </button>
+                    <div className="w-auto sm:w-[232px] flex items-center justify-center gap-1 shrink-0">
+                      {getPaginatedPages().map((page, idx) => {
+                        if (page === '...') {
+                          return (
+                            <span key={`dots-${idx}`} className="h-7 w-7 flex items-center justify-center text-slate-400 text-[11px] font-bold">
+                              ...
+                            </span>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            key={`page-${page}`}
+                            onClick={() => setDueCurrentPage(page as number)}
+                            className={`h-7 w-7 shrink-0 rounded-md text-[11px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${dueCurrentPage === page
+                                ? 'bg-[#1e40af] text-white shadow-2xs'
+                                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                          >
+                            {page}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={dueCurrentPage === totalDuePages}
+                      onClick={() => setDueCurrentPage((prev) => Math.min(prev + 1, totalDuePages))}
+                      className="h-7 w-14 shrink-0 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      التالي
+                    </button>
+                  </nav>
+                ) : (
+                  <span></span>
+                )}
+              </div>
+
+              {/* Left: Range indicator & Page size selector */}
+              <div className="flex items-center justify-between md:justify-end gap-2.5">
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-slate-400 font-bold">العدد:</span>
+                  <select
+                    value={userPageSizePreference}
+                    onChange={(e) => {
+                      const val = e.target.value === 'auto' ? 'auto' : Number(e.target.value);
+                      setUserPageSizePreference(val);
+                      setDueCurrentPage(1);
+                    }}
+                    className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10px] font-bold text-slate-700 outline-none cursor-pointer hover:border-slate-300 shadow-2xs"
+                    title="تحديد عدد العملاء المعروضين بالصفحة ليناسب شاشتك"
+                  >
+                    <option value="auto">ملء الشاشة تلقائياً</option>
+                    <option value="6">6 عملاء</option>
+                    <option value="8">8 عملاء</option>
+                    <option value="10">10 عملاء</option>
+                    <option value="12">12 عميل</option>
+                    <option value="15">15 عميل</option>
+                    <option value="20">20 عميل</option>
+                  </select>
+                </div>
+                <p className="text-[11px] text-slate-500 font-bold whitespace-nowrap">
+                  عرض <span className="text-slate-900">{(dueCurrentPage - 1) * pageSize + 1}</span> - <span className="text-slate-900">{Math.min(groupedDueRows.length, dueCurrentPage * pageSize)}</span> من <span className="text-slate-900">{groupedDueRows.length}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: INVOICES */}
+      {activeTab === 'invoices' && (
+        <div className="desktop-table-card p-3 flex flex-col flex-1 min-h-0 overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-300 print:hidden">
+          {/* Invoice Cards Container */}
+          <div className={`flex-1 min-h-0 ${filteredRows.length > 1 ? 'overflow-y-auto space-y-4 pr-1 block' : 'flex flex-col'}`}>
+            {!hasInvoiceLookup ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-gradient-to-b from-slate-50 to-white p-16 text-center shadow-sm">
+                <div className="w-16 h-16 rounded-2xl bg-sky-50 flex items-center justify-center mx-auto mb-5">
+                  <Search size={32} className="text-sky-400" />
+                </div>
+                <h3 className="text-lg font-bold text-slate-800 mb-2">ابحث عن عميل لعرض فواتيره</h3>
+                <p className="text-slate-500 text-sm max-w-md mx-auto">اكتب اسم العميل أو رقم الفاتورة في خانة البحث بالأعلى، أو اختر عميل من القائمة لعرض كشف حسابه وحالة أقساطه.</p>
+              </div>
+            ) : isInvoiceLoading ? (
+              <LoadingState size="md" minHeight="200px" />
+            ) : filteredRows.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-16 text-center shadow-sm">
+                <Search size={40} className="text-slate-300 mx-auto mb-4" />
+                <p className="text-slate-500 font-medium">لا توجد نتائج مطابقة للبحث الحالي.</p>
+              </div>
+            ) : filteredRows.map((row) => {
+              const isSingle = filteredRows.length === 1;
+              // Calculate installment metrics with 1 EGP rounding tolerance
+              const isSettledEarly = row.status === 'settled_early';
+              const settlementDiscount = isSettledEarly ? Math.max(Number(row.discount || 0), Math.max(row.total - row.paid - row.remaining, 0)) : 0;
+              const totalInstallments = row.schedules.length;
+              const paidInstallments = isSettledEarly
+                ? totalInstallments
+                : row.schedules.filter((s) => s.status === 'paid' || (s.status as string) === 'settled_early' || Math.max(s.amount - s.paidAmount, 0) <= 1).length;
+              const partialInstallments = isSettledEarly
+                ? 0
+                : row.schedules.filter((s) => s.status === 'partial' && Math.max(s.amount - s.paidAmount, 0) > 1).length;
+              const unpaidInstallments = isSettledEarly
+                ? 0
+                : row.schedules.filter((s) => (s.status === 'unpaid' || s.paidAmount <= 0) && (s.status as string) !== 'settled_early' && Math.max(s.amount - s.paidAmount, 0) > 1).length;
+              const downPayment = Number(row.downPayment || 0);
+              const installmentsTotalAmount = row.schedules.reduce((sum, s) => sum + Number(s.amount || 0), 0);
+              const installmentsPaidAmount = row.schedules.reduce(
+                (sum, s) => sum + (Math.max(s.amount - s.paidAmount, 0) <= 1 ? Number(s.amount || 0) : Number(s.paidAmount || 0)),
+                0,
+              );
+              const financedTotal = row.paymentMethod === 'installment'
+                ? (installmentsTotalAmount > 0 ? installmentsTotalAmount : Math.max(row.total - downPayment, 0))
+                : row.total;
+              const financedPaid = row.paymentMethod === 'installment'
+                ? (installmentsTotalAmount > 0 ? installmentsPaidAmount : Math.max(row.paid - downPayment, 0))
+                : row.paid;
+              const paymentProgress = isSettledEarly
+                ? 100
+                : (financedTotal > 0 ? Math.min((financedPaid / financedTotal) * 100, 100) : 0);
+
+              return (
+                <section
+                  key={row.saleId}
+                  className={`${isSingle ? 'flex-1 min-h-0' : 'shrink-0'} flex flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-2xs overflow-hidden`}
+                >
+                  {/* Compact Top Header Bar */}
+                  <div className="shrink-0 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 pb-2.5">
+                    {/* Right side: Customer Name & Meta */}
+                    <div className="flex items-center gap-2.5">
+                      <div className={`rounded-lg p-2 shrink-0 ${row.isSued ? 'bg-red-50 text-red-600' : 'bg-sky-50 text-sky-600'}`}>
+                        {row.isSued ? <Gavel size={16} /> : <UserRound size={16} />}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className={`font-black text-base md:text-lg ${row.isSued ? 'text-red-600 line-through' : 'text-slate-900'}`}>
+                            {row.customerName}
+                          </h3>
+                          {row.isSued && (
+                            <span className="text-[10px] bg-red-50 text-red-600 border border-red-200 px-1.5 py-0.5 rounded font-bold flex items-center gap-1">
+                              <AlertTriangle size={10} /> محال للقضاء
+                            </span>
+                          )}
+                          <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                            {row.invoiceNumber}
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-bold">
+                            {formatDateDisplay(row.saleDate)}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                            {row.paymentMethod === 'installment' ? 'دفع بالتقسيط' : 'نقداً'}
+                          </span>
+                          {isSettledEarly && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              تصفية مبكرة (تكييش)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
+                          {row.customerPhone && (
+                            <a
+                              href={`tel:${row.customerPhone}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-mono font-bold text-xs transition-colors"
+                              title="اتصال مباشر بالعميل"
+                            >
+                              <Phone size={11} className="text-emerald-600 shrink-0" />
+                              <span dir="ltr">{row.customerPhone}</span>
+                            </a>
+                          )}
+                          {row.customerAddress && row.customerAddress !== '-' && (
+                            <>
+                              <span className="w-1 h-1 bg-slate-300 rounded-full hidden sm:inline-block"></span>
+                              <span className="truncate max-w-full sm:max-w-sm">{row.customerAddress}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Left side: Stats & Action Buttons */}
+                    <div className="flex items-center gap-2.5 flex-wrap lg:justify-end">
+                      {/* Mini Financial Summary Pills */}
+                      <div className={`w-full sm:w-auto grid ${downPayment > 0 ? 'grid-cols-2 sm:flex' : 'grid-cols-3 sm:flex'} items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 text-xs`}>
+                        <div className="px-2 py-0.5 text-center">
+                          <span className="text-[10px] text-slate-400 block font-bold leading-tight">الإجمالي</span>
+                          <span className="font-black text-slate-800 text-xs">{formatCurrency(row.total)}</span>
+                        </div>
+                        {downPayment > 0 && (
+                          <>
+                            <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
+                            <div className="px-2 py-0.5 text-center">
+                              <span className="text-[10px] text-indigo-500 block font-bold leading-tight">المقدم</span>
+                              <span className="font-black text-indigo-700 text-xs">{formatCurrency(downPayment)}</span>
+                            </div>
+                          </>
+                        )}
+                        <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
+                        <div className="px-2 py-0.5 text-center border-x sm:border-x-0 border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-bold leading-tight">المدفوع</span>
+                          <span className="font-black text-emerald-700 text-xs">{formatCurrency(row.paid)}</span>
+                        </div>
+                        {settlementDiscount > 0 && (
+                          <>
+                            <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
+                            <div className="px-2 py-0.5 text-center">
+                              <span className="text-[10px] text-amber-600 block font-bold leading-tight">خصم التصفية</span>
+                              <span className="font-black text-amber-700 text-xs">{formatCurrency(settlementDiscount)}</span>
+                            </div>
+                          </>
+                        )}
+                        <div className="hidden sm:block w-px h-5 bg-slate-200"></div>
+                        <div className="px-2 py-0.5 text-center">
+                          <span className="text-[10px] text-slate-400 block font-bold leading-tight">المتبقي</span>
+                          <span className={`font-black text-xs ${row.remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {formatCurrency(row.remaining)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex items-center gap-1.5">
+                        {hasPermission(user, 'sales:write') && (
+                          <button
+                            onClick={() => handleToggleLegalCustomer(row.customerId, !row.isSued)}
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${row.isSued
+                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
+                              }`}
+                            title={row.isSued ? 'إلغاء النزاع والتحويل للقضاء' : 'تحويل العميل للشئون القانونية والنزاعات'}
+                          >
+                            <Gavel size={13} />
+                            <span>{row.isSued ? 'إلغاء النزاع' : 'تحويل للقضاء'}</span>
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => handlePrint(row)}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200 transition-colors cursor-pointer"
+                        >
+                          <Printer size={13} />
+                          <span>طباعة</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Compact Single-Row Installments Summary Strip */}
+                  {row.paymentMethod === 'installment' && (
+                    <div className="shrink-0 mt-2 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 px-3 py-1.5 rounded-lg border border-slate-200/60 text-xs">
+                      <div className="flex items-center gap-3">
+                        <span className="text-slate-600 font-bold">
+                          المدفوع: <span className="text-emerald-700 font-black">{paidInstallments}</span> من {totalInstallments} قسط
+                        </span>
+                        {partialInstallments > 0 && (
+                          <span className="text-amber-700 font-bold">
+                            جزئي: <span className="font-black">{partialInstallments}</span>
+                          </span>
+                        )}
+                        <span className="text-slate-600 font-bold">
+                          المتبقي: <span className={`font-black ${unpaidInstallments > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{unpaidInstallments}</span> قسط
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 min-w-[210px]">
+                        <span className="text-[11px] text-slate-500 font-bold shrink-0">نسبة تحصيل الأقساط: <span className="font-black text-emerald-700">{paymentProgress.toFixed(1)}%</span></span>
+                        <div className="flex-1 bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+                            style={{ width: `${paymentProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Compact Scrollable Installments Table (Desktop) & Cards (Mobile) */}
+                  <div className={`mt-2.5 ${isSingle ? 'flex-1 min-h-0' : 'min-h-[200px]'} flex flex-col rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden`}>
+                    {/* Mobile Installment Cards (< md) */}
+                    <div className={`md:hidden ${isSingle ? 'flex-1 min-h-0' : 'max-h-[380px]'} overflow-y-auto p-2 space-y-2 custom-scrollbar`}>
+                      {row.schedules.map((schedule) => {
+                        const rawRemaining = Math.max(schedule.amount - schedule.paidAmount, 0);
+                        const isEffectivelyPaid = schedule.status === 'paid' || rawRemaining <= 1;
+                        const isSettledSchedule = !isEffectivelyPaid && (isSettledEarly || (schedule.status as string) === 'settled_early');
+                        const remaining = isEffectivelyPaid || isSettledSchedule ? 0 : rawRemaining;
+                        const effectiveStatus: InstallmentSchedule['status'] | 'settled_early' = isEffectivelyPaid
+                          ? 'paid'
+                          : isSettledSchedule
+                            ? 'settled_early'
+                            : (schedule.status === 'partial' || schedule.paidAmount > 0 ? 'partial' : 'unpaid');
+                        const isPaid = effectiveStatus === 'paid' || effectiveStatus === 'settled_early';
+                        const isPartial = effectiveStatus === 'partial';
+
+                        return (
+                          <div
+                            key={`mob-sch-${schedule.id}`}
+                            className={`rounded-xl border p-2.5 space-y-2 ${isPaid
+                                ? 'bg-emerald-50/40 border-emerald-200/70'
+                                : isPartial
+                                  ? 'bg-amber-50/40 border-amber-200/70'
+                                  : 'bg-rose-50/25 border-slate-200'
+                              }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-800 font-black text-xs">
+                                  {schedule.label}
+                                </span>
+                                <span className="text-xs font-bold text-slate-600 inline-flex items-center gap-1">
+                                  <Calendar size={11} className="text-slate-400" />
+                                  {formatDateDisplay(schedule.dueDate)}
+                                </span>
+                              </div>
+                              <MonthBadge status={effectiveStatus} />
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1.5 bg-white/80 rounded-lg border border-slate-100 p-1.5 text-center text-xs">
+                              <div>
+                                <span className="text-[10px] text-slate-400 block font-bold">قيمة الشهر</span>
+                                <span className="font-bold text-slate-800">{formatCurrency(schedule.amount)}</span>
+                              </div>
+                              <div className="border-x border-slate-100">
+                                <span className="text-[10px] text-slate-400 block font-bold">المدفوع</span>
+                                <span className="font-bold text-emerald-700">{formatCurrency(isEffectivelyPaid ? schedule.amount : schedule.paidAmount)}</span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-400 block font-bold">المتبقي</span>
+                                <span className={`font-black ${remaining > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{formatCurrency(remaining)}</span>
+                              </div>
+                            </div>
+
+                            {schedule.paidAt && (
+                              <div className="text-[11px] text-slate-500 font-semibold flex items-center justify-end gap-1">
+                                <CheckCircle2 size={11} className="text-emerald-600" />
+                                <span>تاريخ السداد: {formatDateDisplay(schedule.paidAt)}</span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Installments Table (>= md) */}
+                    <div className={`hidden md:block ${isSingle ? 'flex-1 min-h-0' : 'max-h-[380px]'} overflow-auto desktop-table-scroll`}>
+                      <table className="w-full text-right border-collapse text-xs">
+                        <thead className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-sm border-b border-slate-200 text-xs font-black text-slate-700 shadow-2xs">
+                          <tr>
+                            <th className="py-2.5 px-3.5 text-center w-24">القسط</th>
+                            <th className="py-2.5 px-3.5 text-right">تاريخ الاستحقاق</th>
+                            <th className="py-2.5 px-3.5 text-right">قيمة الشهر</th>
+                            <th className="py-2.5 px-3.5 text-right">المدفوع</th>
+                            <th className="py-2.5 px-3.5 text-right">المتبقي</th>
+                            <th className="py-2.5 px-3.5 text-center w-28">الحالة</th>
+                            <th className="py-2.5 px-3.5 text-right">تاريخ السداد</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {row.schedules.map((schedule) => {
+                            const rawRemaining = Math.max(schedule.amount - schedule.paidAmount, 0);
+                            const isEffectivelyPaid = schedule.status === 'paid' || rawRemaining <= 1;
+                            const isSettledSchedule = !isEffectivelyPaid && (isSettledEarly || (schedule.status as string) === 'settled_early');
+                            const remaining = isEffectivelyPaid || isSettledSchedule ? 0 : rawRemaining;
+                            const effectiveStatus: InstallmentSchedule['status'] | 'settled_early' = isEffectivelyPaid
+                              ? 'paid'
+                              : isSettledSchedule
+                                ? 'settled_early'
+                                : (schedule.status === 'partial' || schedule.paidAmount > 0 ? 'partial' : 'unpaid');
+                            const isPaid = effectiveStatus === 'paid' || effectiveStatus === 'settled_early';
+                            const isPartial = effectiveStatus === 'partial';
+
+                            return (
+                              <tr
+                                key={schedule.id}
+                                className={`transition-colors hover:bg-slate-50 ${isPaid
+                                    ? 'bg-emerald-50/20'
+                                    : isPartial
+                                      ? 'bg-amber-50/20'
+                                      : 'bg-rose-50/15'
+                                  }`}
+                              >
+                                <td className="py-2 px-3.5 text-center">
+                                  <span className="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 font-bold text-xs">
+                                    {schedule.label}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3.5 font-bold text-slate-700">
+                                  {formatDateDisplay(schedule.dueDate)}
+                                </td>
+                                <td className="py-2 px-3.5 font-bold text-slate-800">
+                                  {formatCurrency(schedule.amount)}
+                                </td>
+                                <td className="py-2 px-3.5 font-bold text-emerald-700">
+                                  {formatCurrency(isEffectivelyPaid ? schedule.amount : schedule.paidAmount)}
+                                </td>
+                                <td className={`py-2 px-3.5 font-black ${remaining > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                                  {formatCurrency(remaining)}
+                                </td>
+                                <td className="py-2 px-3.5 text-center">
+                                  <MonthBadge status={effectiveStatus} />
+                                </td>
+                                <td className="py-2 px-3.5 text-slate-500 font-medium">
+                                  {schedule.paidAt ? formatDateDisplay(schedule.paidAt) : '---'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    {/* Summary footer bar */}
+                    <div className="shrink-0 bg-slate-50/90 border-t border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600">
+                      <span>عدد الأقساط: <span className="text-slate-900 font-extrabold">{row.schedules.length} قسط</span></span>
+                      {downPayment > 0 && (
+                        <span>المقدم: <span className="text-indigo-700 font-extrabold">{formatCurrency(downPayment)}</span></span>
+                      )}
+                      <span>مسدد الأقساط: <span className="text-emerald-700 font-extrabold">{formatCurrency(financedPaid)}</span></span>
+                      <span>إجمالي المسدد: <span className="text-emerald-800 font-extrabold">{formatCurrency(row.paid)}</span></span>
+                      <span>إجمالي المتبقي: <span className="text-rose-700 font-extrabold">{formatCurrency(row.remaining)}</span></span>
+                    </div>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: LEGAL */}
+      {activeTab === 'legal' && (
+        <div className="desktop-table-card animate-in fade-in slide-in-from-bottom-2 duration-300 print:hidden">
+          <div className="bg-red-50/80 border-b border-red-100 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 print:hidden">
+            <div>
+              <h3 className="text-red-800 font-bold text-base flex items-center gap-2"><Gavel size={18} /> سجل القضايا والنزاعات القانونية</h3>
+              <p className="text-red-600 text-xs mt-0.5">هذه القائمة مخصصة للمتابعة القانونية وللمحامي، وتعرض جميع العملاء الذين تم إحالتهم للقضاء.</p>
+            </div>
+            <button onClick={() => {
+              setPrintingInvoice(null);
+              setPrintingLegalReport(true);
+              setTimeout(async () => {
+                const electronApi = (window as unknown as {
+                  electronAPI?: { printPreviewCurrent?: (payload?: { title?: string }) => Promise<unknown> };
+                }).electronAPI;
+                if (electronApi?.printPreviewCurrent) {
+                  await electronApi.printPreviewCurrent({ title: 'كشف المحامي - شركة المتحدة' });
+                } else {
+                  window.print();
+                }
+                setPrintingLegalReport(false);
+              }, 300);
+            }} className="h-9 px-4 bg-red-700 text-white rounded-xl hover:bg-red-800 flex items-center justify-center gap-2 font-bold text-xs shadow-sm transition-all whitespace-nowrap w-full sm:w-auto">
+              <Printer size={15} />
+              طباعة كشف المحامي
+            </button>
+          </div>
+
+          {/* Mobile Cards View (< md) */}
+          <div className="md:hidden flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
+            {suedCustomersList.length === 0 ? (
+              <div className="py-12 px-4 text-center text-slate-400 flex flex-col items-center justify-center">
+                <CheckCircle2 size={36} className="text-slate-300 mb-3" />
+                <p className="font-bold text-sm text-slate-700">لا يوجد أي عملاء في الشئون القانونية حالياً</p>
+              </div>
+            ) : (
+              suedCustomersList.map((customer) => {
+                const rawDate = (customer as any).suedDate || (customer as any).sued_date || (customer as any).createdAt;
+                const formatted = formatDateDisplay(rawDate);
+
+                return (
+                  <div key={`mob-legal-${customer.id}`} className="bg-white border border-red-200/80 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center text-red-600 shrink-0 mt-0.5">
+                          <Gavel size={14} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-black text-slate-900 text-sm leading-snug break-words">{customer.name}</p>
+                          <span className="text-[11px] text-slate-500 font-bold">
+                            الفواتير: <span className="text-slate-800 font-black">{customer.invoicesCount}</span>
+                            {formatted && formatted !== '-' && ` • الإحالة: ${formatted}`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-left shrink-0">
+                        <p className="font-black text-red-600 text-sm">{formatCurrency(customer.totalDebt)}</p>
+                        <p className="text-[10px] text-red-500 font-bold">المديونية</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                      {customer.phone && (
+                        <a
+                          href={`tel:${customer.phone}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-mono font-bold text-xs transition-colors"
+                          title="اتصال مباشر بالعميل"
+                        >
+                          <Phone size={12} className="text-emerald-600 shrink-0" />
+                          <span dir="ltr">{customer.phone}</span>
+                        </a>
+                      )}
+
+                      {hasPermission(user, 'sales:write') && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleLegalCustomer(customer.id, false)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200 transition-colors inline-flex items-center gap-1 mr-auto"
+                        >
+                          <CheckCircle2 size={13} />
+                          إلغاء النزاع
+                        </button>
+                      )}
+                    </div>
+
+                    {customer.address && customer.address !== '-' && (
+                      <div className="flex items-start gap-1.5 text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5">
+                        <MapPin size={13} className="text-slate-400 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed break-words">{customer.address}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block desktop-table-scroll">
+            <table className="w-full bg-white border-collapse">
+              <thead className="desktop-sticky-header">
+                <tr>
+                  <th className="px-4 py-3 text-right">اسم العميل</th>
+                  <th className="px-4 py-3 text-right">رقم الهاتف</th>
+                  <th className="px-4 py-3 text-right">العنوان</th>
+                  <th className="px-4 py-3 text-center">الفواتير</th>
+                  <th className="px-4 py-3 text-center">تاريخ الإحالة</th>
+                  <th className="px-4 py-3 text-center">المديونية</th>
+                  <th className="px-4 py-3 text-center">الإجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {suedCustomersList.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-5 py-16 text-center text-slate-400">
+                      <div className="flex flex-col items-center justify-center min-h-[220px]">
+                        <CheckCircle2 size={40} className="text-slate-300 mb-3" />
+                        <p className="font-bold text-sm text-slate-700">لا يوجد أي عملاء في الشئون القانونية حالياً</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  suedCustomersList.map((customer) => (
+                    <tr key={customer.id} className="hover:bg-red-50/50 transition-colors">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center text-red-600 shrink-0">
+                            <Gavel size={13} />
+                          </div>
+                          <span className="font-bold text-slate-900 text-xs md:text-sm">{customer.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs md:text-sm font-semibold text-slate-700">{customer.phone}</td>
+                      <td className="px-4 py-3 text-xs md:text-sm text-slate-600 truncate max-w-[200px]">{customer.address}</td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="bg-slate-100 text-slate-700 font-bold px-2.5 py-0.5 rounded-lg text-xs">{customer.invoicesCount}</span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {(() => {
+                          const rawDate = (customer as any).suedDate || (customer as any).sued_date
+                            || (customer as any).createdAt;
+                          const formatted = formatDateDisplay(rawDate);
+                          return formatted && formatted !== '-' ? (
+                            <span className="font-bold text-slate-800 text-xs">{formatted}</span>
+                          ) : <span className="text-slate-400">-</span>;
+                        })()}
+                      </td>
+                      <td className="px-4 py-3 text-center font-black text-red-600 text-sm md:text-base">
+                        {formatCurrency(customer.totalDebt)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {hasPermission(user, 'sales:write') && (
+                          <button
                             onClick={() => handleToggleLegalCustomer(customer.id, false)}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200 transition-colors inline-flex items-center gap-1 mr-auto"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200 transition-colors inline-flex items-center gap-1"
+                            title="إلغاء التحويل من الشئون القانونية"
                           >
                             <CheckCircle2 size={13} />
                             إلغاء النزاع
                           </button>
                         )}
-                      </div>
-
-                      {customer.address && customer.address !== '-' && (
-                        <div className="flex items-start gap-1.5 text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5">
-                          <MapPin size={13} className="text-slate-400 shrink-0 mt-0.5" />
-                          <span className="leading-relaxed break-words">{customer.address}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Desktop Table (>= md) */}
-            <div className="hidden md:block desktop-table-scroll">
-              <table className="w-full bg-white border-collapse">
-                <thead className="desktop-sticky-header">
-                  <tr>
-                    <th className="px-4 py-3 text-right">اسم العميل</th>
-                    <th className="px-4 py-3 text-right">رقم الهاتف</th>
-                    <th className="px-4 py-3 text-right">العنوان</th>
-                    <th className="px-4 py-3 text-center">الفواتير</th>
-                    <th className="px-4 py-3 text-center">تاريخ الإحالة</th>
-                    <th className="px-4 py-3 text-center">المديونية</th>
-                    <th className="px-4 py-3 text-center">الإجراءات</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {suedCustomersList.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-5 py-16 text-center text-slate-400">
-                        <div className="flex flex-col items-center justify-center min-h-[220px]">
-                          <CheckCircle2 size={40} className="text-slate-300 mb-3" />
-                          <p className="font-bold text-sm text-slate-700">لا يوجد أي عملاء في الشئون القانونية حالياً</p>
-                        </div>
                       </td>
                     </tr>
-                  ) : (
-                    suedCustomersList.map((customer) => (
-                      <tr key={customer.id} className="hover:bg-red-50/50 transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center text-red-600 shrink-0">
-                              <Gavel size={13} />
-                            </div>
-                            <span className="font-bold text-slate-900 text-xs md:text-sm">{customer.name}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-xs md:text-sm font-semibold text-slate-700">{customer.phone}</td>
-                        <td className="px-4 py-3 text-xs md:text-sm text-slate-600 truncate max-w-[200px]">{customer.address}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span className="bg-slate-100 text-slate-700 font-bold px-2.5 py-0.5 rounded-lg text-xs">{customer.invoicesCount}</span>
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          {(() => {
-                            const rawDate = (customer as any).suedDate || (customer as any).sued_date
-                              || (customer as any).createdAt;
-                            const formatted = formatDateDisplay(rawDate);
-                            return formatted && formatted !== '-' ? (
-                              <span className="font-bold text-slate-800 text-xs">{formatted}</span>
-                            ) : <span className="text-slate-400">-</span>;
-                          })()}
-                        </td>
-                        <td className="px-4 py-3 text-center font-black text-red-600 text-sm md:text-base">
-                          {formatCurrency(customer.totalDebt)}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          {hasPermission(user, 'sales:write') && (
-                            <button
-                              onClick={() => handleToggleLegalCustomer(customer.id, false)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200 transition-colors inline-flex items-center gap-1"
-                              title="إلغاء التحويل من الشئون القانونية"
-                            >
-                              <CheckCircle2 size={13} />
-                              إلغاء النزاع
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {suedCustomersList.length > 0 && (
-              <div className="erp-status-bar shrink-0">
-                <div className="font-bold text-slate-700">
-                  إجمالي عملاء الشئون القانونية: <span className="text-slate-900 font-black mx-1">{suedCustomersList.length}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-bold text-slate-500">إجمالي الديون المعلقة بالنزاعات:</span>
-                  <span className="text-sm md:text-base font-black text-red-700">{formatCurrency(suedCustomersList.reduce((s, c) => s + c.totalDebt, 0))}</span>
-                </div>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          {suedCustomersList.length > 0 && (
+            <div className="erp-status-bar shrink-0">
+              <div className="font-bold text-slate-700">
+                إجمالي عملاء الشئون القانونية: <span className="text-slate-900 font-black mx-1">{suedCustomersList.length}</span>
               </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Small Customer Details Modal ("صفحة صغيرة") */}
-      <CustomerDetailsModal
-        isOpen={Boolean(selectedCustomerModal)}
-        onClose={() => setSelectedCustomerModal(null)}
-        customerGroup={selectedCustomerModal}
-        sales={sales}
-        customerMap={customerMap}
-        settings={settings}
-        dueStatusFilter={dueStatusFilter}
-        onPrint={handlePrint}
-      />
-
-      {/* PRINTABLE INVOICE STATEMENT */}
-      {printingInvoice ? (
-        <div className="invoice-page">
-          <PrintableView invoice={printingInvoice} settings={settings} />
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-bold text-slate-500">إجمالي الديون المعلقة بالنزاعات:</span>
+                <span className="text-sm md:text-base font-black text-red-700">{formatCurrency(suedCustomersList.reduce((s, c) => s + c.totalDebt, 0))}</span>
+              </div>
+            </div>
+          )}
         </div>
-      ) : printingLegalReport || activeTab === 'legal' ? (
-        /* PRINTABLE LEGAL AFFAIRS / LAWYER REPORT */
-        <div className="hidden print:block bg-white text-slate-900 w-full text-right" dir="rtl">
-          <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 mb-4">
-            <div>
-              <h1 className="text-2xl font-black text-slate-900 mb-0.5">{settings.companyName}</h1>
-              <p className="text-slate-600 text-xs">{settings.companyAddress} | {settings.companyPhone}</p>
-            </div>
-            <div className="text-left">
-              <h2 className="text-xl font-bold text-red-800 border-b-2 border-red-700 pb-0.5 mb-1 inline-block">كشف قضايا العملاء المحالين للشئون القانونية (كشف المحامي)</h2>
-              <p className="text-slate-500 font-semibold text-[10px]">تاريخ الاستخراج والطباعة: {formatDateDisplay(new Date())}</p>
-            </div>
-          </div>
+      )}
+    </div>
 
-          <table className="w-full text-right border-collapse text-xs">
-            <thead>
-              <tr className="border-b-2 border-slate-800 bg-slate-100 text-slate-900 font-bold">
-                <th className="p-2 w-8 text-center">#</th>
-                <th className="p-2 text-right">اسم العميل</th>
-                <th className="p-2 text-right">رقم الهاتف</th>
-                <th className="p-2 text-right">العنوان</th>
-                <th className="p-2 text-center w-20">عدد الفواتير</th>
-                <th className="p-2 text-center w-28">تاريخ الإحالة</th>
-                <th className="p-2 text-center w-36">إجمالي المديونية المعلقة</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-300">
-              {suedCustomersList.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-6 text-center text-slate-500 font-bold">
-                    لا يوجد أي عملاء محالين للشئون القانونية حالياً.
-                  </td>
-                </tr>
-              ) : (
-                suedCustomersList.map((customer, idx) => (
-                  <tr key={customer.id} className="border-b border-slate-200">
-                    <td className="p-2 text-center font-bold text-slate-700">{idx + 1}</td>
-                    <td className="p-2 font-bold text-slate-900">{customer.name}</td>
-                    <td className="p-2 text-slate-700 text-xs font-semibold">{customer.phone}</td>
-                    <td className="p-2 text-slate-600 text-xs">{customer.address || '-'}</td>
-                    <td className="p-2 text-center font-bold text-slate-800">{customer.invoicesCount}</td>
-                    <td className="p-2 text-center text-xs text-slate-600">
-                      {formatDateDisplay((customer as any).suedDate || (customer as any).sued_date || (customer as any).createdAt)}
-                    </td>
-                    <td className="p-2 text-center font-black text-red-700">{formatCurrency(customer.totalDebt)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-slate-900 bg-slate-50 font-bold">
-                <td colSpan={4} className="p-2 text-right">إجمالي عدد العملاء المحالين للقضاء: {suedCustomersList.length} عميل</td>
-                <td colSpan={3} className="p-2 text-center text-sm font-black text-red-800">
-                  إجمالي المديونية المعلقة: {formatCurrency(suedCustomersList.reduce((s, c) => s + c.totalDebt, 0))}
+    {/* Small Customer Details Modal ("صفحة صغيرة") */}
+    <CustomerDetailsModal
+      isOpen={Boolean(selectedCustomerModal)}
+      onClose={() => setSelectedCustomerModal(null)}
+      customerGroup={selectedCustomerModal}
+      sales={sales}
+      customerMap={customerMap}
+      settings={settings}
+      dueStatusFilter={dueStatusFilter}
+      onPrint={handlePrint}
+    />
+
+    {/* PRINTABLE INVOICE STATEMENT */}
+    {printingInvoice ? (
+      <div className="invoice-page">
+        <PrintableView invoice={printingInvoice} settings={settings} />
+      </div>
+    ) : printingLegalReport || activeTab === 'legal' ? (
+      /* PRINTABLE LEGAL AFFAIRS / LAWYER REPORT */
+      <div className="hidden print:block bg-white text-slate-900 w-full text-right" dir="rtl">
+        <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 mb-4">
+          <div>
+            <h1 className="text-2xl font-black text-slate-900 mb-0.5">{settings.companyName}</h1>
+            <p className="text-slate-600 text-xs">{settings.companyAddress} | {settings.companyPhone}</p>
+          </div>
+          <div className="text-left">
+            <h2 className="text-xl font-bold text-red-800 border-b-2 border-red-700 pb-0.5 mb-1 inline-block">كشف قضايا العملاء المحالين للشئون القانونية (كشف المحامي)</h2>
+            <p className="text-slate-500 font-semibold text-[10px]">تاريخ الاستخراج والطباعة: {formatDateDisplay(new Date())}</p>
+          </div>
+        </div>
+
+        <table className="w-full text-right border-collapse text-xs">
+          <thead>
+            <tr className="border-b-2 border-slate-800 bg-slate-100 text-slate-900 font-bold">
+              <th className="p-2 w-8 text-center">#</th>
+              <th className="p-2 text-right">اسم العميل</th>
+              <th className="p-2 text-right">رقم الهاتف</th>
+              <th className="p-2 text-right">العنوان</th>
+              <th className="p-2 text-center w-20">عدد الفواتير</th>
+              <th className="p-2 text-center w-28">تاريخ الإحالة</th>
+              <th className="p-2 text-center w-36">إجمالي المديونية المعلقة</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-300">
+            {suedCustomersList.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="p-6 text-center text-slate-500 font-bold">
+                  لا يوجد أي عملاء محالين للشئون القانونية حالياً.
                 </td>
               </tr>
-            </tfoot>
-          </table>
+            ) : (
+              suedCustomersList.map((customer, idx) => (
+                <tr key={customer.id} className="border-b border-slate-200">
+                  <td className="p-2 text-center font-bold text-slate-700">{idx + 1}</td>
+                  <td className="p-2 font-bold text-slate-900">{customer.name}</td>
+                  <td className="p-2 text-slate-700 text-xs font-semibold">{customer.phone}</td>
+                  <td className="p-2 text-slate-600 text-xs">{customer.address || '-'}</td>
+                  <td className="p-2 text-center font-bold text-slate-800">{customer.invoicesCount}</td>
+                  <td className="p-2 text-center text-xs text-slate-600">
+                    {formatDateDisplay((customer as any).suedDate || (customer as any).sued_date || (customer as any).createdAt)}
+                  </td>
+                  <td className="p-2 text-center font-black text-red-700">{formatCurrency(customer.totalDebt)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-slate-900 bg-slate-50 font-bold">
+              <td colSpan={4} className="p-2 text-right">إجمالي عدد العملاء المحالين للقضاء: {suedCustomersList.length} عميل</td>
+              <td colSpan={3} className="p-2 text-center text-sm font-black text-red-800">
+                إجمالي المديونية المعلقة: {formatCurrency(suedCustomersList.reduce((s, c) => s + c.totalDebt, 0))}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
 
-          <div className="mt-8 pt-4 border-t border-slate-300 flex justify-between items-center text-xs text-slate-600">
-            <div>توقيع واستلام المحامي: ................................................</div>
-            <div>اعتماد الإدارة: ................................................</div>
-          </div>
+        <div className="mt-8 pt-4 border-t border-slate-300 flex justify-between items-center text-xs text-slate-600">
+          <div>توقيع واستلام المحامي: ................................................</div>
+          <div>اعتماد الإدارة: ................................................</div>
         </div>
-      ) : (
-        /* PRINTABLE ALL DUE CUSTOMERS (MULTIPLE PAGES) */
-        <div className="due-print-page hidden print:block bg-white text-slate-900 w-full text-right" dir="rtl">
-          <style>{`
+      </div>
+    ) : (
+      /* PRINTABLE ALL DUE CUSTOMERS (MULTIPLE PAGES) */
+      <div className="due-print-page hidden print:block bg-white text-slate-900 w-full text-right" dir="rtl">
+        <style>{`
             @page {
               size: A4 portrait;
               margin: 7mm 6mm;
@@ -2492,264 +2724,262 @@ export default function CollectionStatement() {
               }
             }
           `}</style>
-          
-          {/* Header of the full report */}
-          <div className="flex justify-between items-start border-b-2 border-slate-800 pb-3 mb-4">
-            <div>
-              <h1 className="text-3xl font-black text-slate-900 mb-0.5">{settings.companyName}</h1>
-              <p className="text-slate-600 text-xs">{settings.companyAddress} | {settings.companyPhone}</p>
-            </div>
-            <div className="text-left">
-              <h2 className="text-2xl font-bold text-slate-800 border-b border-slate-300 pb-0.5 mb-0.5 inline-block">
-                {dueStatusFilter === 'paid' ? 'كشف الأقساط المحصلة (المسددة)' : dueStatusFilter === 'all' ? 'كشف التحصيل والمتابعة الشامل' : 'كشف التحصيل والمتابعة (المستحق)'}
-              </h2>
-              <p className="text-slate-500 font-semibold text-[10px]">من {formatDateDisplay(dueFromDate)} إلى {formatDateDisplay(dueToDate)} | تاريخ الطباعة: {formatDateDisplay(new Date())}</p>
-            </div>
+
+        {/* Header of the full report */}
+        <div className="flex justify-between items-start border-b-2 border-slate-800 pb-3 mb-4">
+          <div>
+            <h1 className="text-3xl font-black text-slate-900 mb-0.5">{settings.companyName}</h1>
+            <p className="text-slate-600 text-xs">{settings.companyAddress} | {settings.companyPhone}</p>
           </div>
-
-          {groupedDueRows.length === 0 ? (
-            <div className="p-12 text-center text-slate-500">لا توجد أقساط مطابقة للفترة المحددة.</div>
-          ) : (
-            <div className="due-print-grid">
-              {groupedDueRows.map((group, idx) => {
-                const totalRemaining = group.reduce((sum, r) => sum + r.remainingAmount, 0);
-                const totalPaid = group.reduce((sum, r) => sum + (r.paidAmount || 0), 0);
-                const isPaidMode = dueStatusFilter === 'paid' || (dueStatusFilter === 'all' && totalRemaining === 0);
-                const firstRow = group[0];
-                const activeGuarantors = firstRow.guarantors.filter(g => g && g.name);
-                const lastPayment = firstRow.lastPaymentDate ? formatDateDisplay(firstRow.lastPaymentDate) : 'لا يوجد سداد سابق';
-                const dueDateStr = group
-                  .map((r) => {
-                    const totalInst =
-                      r.totalInstallments ||
-                      rows.find((row) => row.saleId === r.saleId)?.schedules.length ||
-                      0;
-                    return `${r.installmentLabel}${totalInst > 0 ? ` من ${totalInst}` : ''} (${formatDateDisplay(r.dueDate)})`;
-                  })
-                  .join(' ، ');
-
-                return (
-                  <div key={idx} className="due-card">
-                    {/* Header: Customer Name and Phone */}
-                    <div className="due-card-header">
-                      <span className="due-card-title">{idx + 1}. {firstRow.customerName}</span>
-                      <span className="due-card-phone">{firstRow.customerPhone || '---'}</span>
-                    </div>
-
-                    <div className="due-card-body">
-                      {/* Highlight Banner: Due Amount & Contract Remaining */}
-                      <div className={`due-amount-banner ${isPaidMode ? 'due-amount-banner-paid' : 'due-amount-banner-unpaid'}`}>
-                        <div className="due-amount-main">
-                          <span className="due-amount-label">
-                            {isPaidMode ? 'المبلغ المحصل:' : 'القسط المستحق:'}
-                          </span>
-                          <span className={`due-amount-value ${isPaidMode ? 'text-emerald-700' : 'text-red-700'}`}>
-                            {formatCurrency(isPaidMode ? (totalPaid > 0 ? totalPaid : group.reduce((sum, r) => sum + r.installmentAmount, 0)) : totalRemaining)}
-                          </span>
-                        </div>
-                        <div className="due-amount-side">
-                          {firstRow.totalInvoiceRemaining !== undefined && firstRow.totalInvoiceRemaining > totalRemaining ? (
-                            <span>متبقي العقد: <span className="due-contract-rem">{formatCurrency(firstRow.totalInvoiceRemaining)}</span></span>
-                          ) : (
-                            <span>فاتورة: <b>{firstRow.invoiceNumber || '---'}</b></span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Prominent Guarantors */}
-                      <div className="due-info-line">
-                        <span className="due-info-tag">الضامن:</span>
-                        <span className="due-info-val">
-                          {activeGuarantors.length > 0 ? (
-                            activeGuarantors.map((g, gIdx) => (
-                              <span key={gIdx} className="inline-block ml-2">
-                                <span className="due-guarantor-strong">{g!.name}</span>
-                                {g!.phone && <span className="due-guarantor-phone"> ({g!.phone})</span>}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-slate-400">لا يوجد ضامن مسجل</span>
-                          )}
-                        </span>
-                      </div>
-
-                      {/* Customer Address */}
-                      <div className="due-info-line">
-                        <span className="due-info-tag">العنوان:</span>
-                        <span className="due-info-val">{firstRow.customerAddress || '---'}</span>
-                      </div>
-
-                      {/* Installments strip */}
-                      <div className="due-installments-strip">
-                        <span>{dueDateStr}</span>
-                        <span>المندوب: <b>{firstRow.salesRepName || 'غير محدد'}</b></span>
-                      </div>
-                    </div>
-
-                    {/* Footer: Notes on Right (no box, no line, open space), Last Payment on Left */}
-                    <div className="due-card-footer">
-                      <div className="due-notes-area">
-                        <span className="due-notes-label">ملاحظات:</span>
-                      </div>
-                      <div className="due-lastpay-area">
-                        <span>آخر سداد: <b>{lastPayment}</b></span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Overall Report Footer */}
-          <div className="mt-6 pt-3 border-t border-slate-400 flex justify-between items-center text-xs font-bold">
-            <div>
-              <p>عدد العملاء المستحقين: <span className="text-slate-900 font-black">{groupedDueRows.length} عميل</span></p>
-              <p className="mt-0.5">إجمالي الأقساط المطلوبة: <span className="text-red-700 font-black text-sm">{formatCurrency(dueTotalInPeriod)}</span></p>
-            </div>
-            {settings.invoiceFooter && (
-              <div className="text-left text-[10px] text-slate-500 font-normal">
-                <p>{settings.invoiceFooter}</p>
-                <p className="mt-0.5">تم الاستخراج من نظام {settings.companyName}</p>
-              </div>
-            )}
+          <div className="text-left">
+            <h2 className="text-2xl font-bold text-slate-800 border-b border-slate-300 pb-0.5 mb-0.5 inline-block">
+              {dueStatusFilter === 'paid' ? 'كشف الأقساط المحصلة (المسددة)' : dueStatusFilter === 'all' ? 'كشف التحصيل والمتابعة الشامل' : 'كشف التحصيل والمتابعة (المستحق)'}
+            </h2>
+            <p className="text-slate-500 font-semibold text-[10px]">من {formatDateDisplay(dueFromDate)} إلى {formatDateDisplay(dueToDate)} | تاريخ الطباعة: {formatDateDisplay(new Date())}</p>
           </div>
         </div>
-      )}
 
-      {/* Quick Installment Note Modal */}
-      {noteModalRow && (
-        <div
-          className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
-          onClick={() => !isSavingNote && setNoteModalRow(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bg-slate-50 border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                  <MessageSquare size={16} />
+        {groupedDueRows.length === 0 ? (
+          <div className="p-12 text-center text-slate-500">لا توجد أقساط مطابقة للفترة المحددة.</div>
+        ) : (
+          <div className="due-print-grid">
+            {groupedDueRows.map((group, idx) => {
+              const totalRemaining = group.reduce((sum, r) => sum + r.remainingAmount, 0);
+              const totalPaid = group.reduce((sum, r) => sum + (r.paidAmount || 0), 0);
+              const isPaidMode = dueStatusFilter === 'paid' || (dueStatusFilter === 'all' && totalRemaining === 0);
+              const firstRow = group[0];
+              const activeGuarantors = firstRow.guarantors.filter(g => g && g.name);
+              const lastPayment = firstRow.lastPaymentDate ? formatDateDisplay(firstRow.lastPaymentDate) : 'لا يوجد سداد سابق';
+              const dueDateStr = group
+                .map((r) => {
+                  const totalInst =
+                    r.totalInstallments ||
+                    rows.find((row) => row.saleId === r.saleId)?.schedules.length ||
+                    0;
+                  return `${r.installmentLabel}${totalInst > 0 ? ` من ${totalInst}` : ''} (${formatDateDisplay(r.dueDate)})`;
+                })
+                .join(' ، ');
+
+              return (
+                <div key={idx} className="due-card">
+                  {/* Header: Customer Name and Phone */}
+                  <div className="due-card-header">
+                    <span className="due-card-title">{idx + 1}. {firstRow.customerName}</span>
+                    <span className="due-card-phone">{firstRow.customerPhone || '---'}</span>
+                  </div>
+
+                  <div className="due-card-body">
+                    {/* Highlight Banner: Due Amount & Contract Remaining */}
+                    <div className={`due-amount-banner ${isPaidMode ? 'due-amount-banner-paid' : 'due-amount-banner-unpaid'}`}>
+                      <div className="due-amount-main">
+                        <span className="due-amount-label">
+                          {isPaidMode ? 'المبلغ المحصل:' : 'القسط المستحق:'}
+                        </span>
+                        <span className={`due-amount-value ${isPaidMode ? 'text-emerald-700' : 'text-red-700'}`}>
+                          {formatCurrency(isPaidMode ? (totalPaid > 0 ? totalPaid : group.reduce((sum, r) => sum + r.installmentAmount, 0)) : totalRemaining)}
+                        </span>
+                      </div>
+                      <div className="due-amount-side">
+                        {firstRow.totalInvoiceRemaining !== undefined && firstRow.totalInvoiceRemaining > totalRemaining ? (
+                          <span>متبقي العقد: <span className="due-contract-rem">{formatCurrency(firstRow.totalInvoiceRemaining)}</span></span>
+                        ) : (
+                          <span>فاتورة: <b>{firstRow.invoiceNumber || '---'}</b></span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Prominent Guarantors */}
+                    <div className="due-info-line">
+                      <span className="due-info-tag">الضامن:</span>
+                      <span className="due-info-val">
+                        {activeGuarantors.length > 0 ? (
+                          activeGuarantors.map((g, gIdx) => (
+                            <span key={gIdx} className="inline-block ml-2">
+                              <span className="due-guarantor-strong">{g!.name}</span>
+                              {g!.phone && <span className="due-guarantor-phone"> ({g!.phone})</span>}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-slate-400">لا يوجد ضامن مسجل</span>
+                        )}
+                      </span>
+                    </div>
+
+                    {/* Customer Address */}
+                    <div className="due-info-line">
+                      <span className="due-info-tag">العنوان:</span>
+                      <span className="due-info-val">{firstRow.customerAddress || '---'}</span>
+                    </div>
+
+                    {/* Installments strip */}
+                    <div className="due-installments-strip">
+                      <span>{dueDateStr}</span>
+                      <span>المندوب: <b>{firstRow.salesRepName || 'غير محدد'}</b></span>
+                    </div>
+                  </div>
+
+                  {/* Footer: Notes on Right (no box, no line, open space), Last Payment on Left */}
+                  <div className="due-card-footer">
+                    <div className="due-notes-area">
+                      <span className="due-notes-label">ملاحظات:</span>
+                    </div>
+                    <div className="due-lastpay-area">
+                      <span>آخر سداد: <b>{lastPayment}</b></span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800">ملاحظة متابعة القسط</h3>
-                  <p className="text-xs text-slate-500 font-semibold">
-                    {noteModalRow.customerName} — {noteModalRow.installmentLabel} ({formatDateDisplay(noteModalRow.dueDate)})
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNoteModalRow(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition-colors"
-              >
-                <X size={16} />
-              </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Overall Report Footer */}
+        <div className="mt-6 pt-3 border-t border-slate-400 flex justify-between items-center text-xs font-bold">
+          <div>
+            <p>عدد العملاء المستحقين: <span className="text-slate-900 font-black">{groupedDueRows.length} عميل</span></p>
+            <p className="mt-0.5">إجمالي الأقساط المطلوبة: <span className="text-red-700 font-black text-sm">{formatCurrency(dueTotalInPeriod)}</span></p>
+          </div>
+          {settings.invoiceFooter && (
+            <div className="text-left text-[10px] text-slate-500 font-normal">
+              <p>{settings.invoiceFooter}</p>
+              <p className="mt-0.5">تم الاستخراج من نظام {settings.companyName}</p>
             </div>
+          )}
+        </div>
+      </div>
+    )}
 
-            <div className="p-5 space-y-4">
-              {/* Scope Toggle */}
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNoteScope('installment');
-                    if (noteModalRow.notes !== undefined) {
-                      setNoteDraft(noteModalRow.notes || '');
-                    }
-                  }}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    noteScope === 'installment'
-                      ? 'bg-white text-amber-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <MessageSquare size={13} className={noteScope === 'installment' ? 'text-amber-600' : 'text-slate-400'} />
-                  <span>هذا القسط فقط</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNoteScope('invoice');
-                    if (noteModalRow.invoiceNote !== undefined) {
-                      setNoteDraft(noteModalRow.invoiceNote || '');
-                    }
-                  }}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    noteScope === 'invoice'
-                      ? 'bg-white text-blue-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Pin size={13} className={noteScope === 'invoice' ? 'text-blue-600' : 'text-slate-400'} />
-                  <span>تثبيت على الفاتورة</span>
-                </button>
+    {/* Quick Installment Note Modal */}
+    {noteModalRow && (
+      <div
+        className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+        onClick={() => !isSavingNote && setNoteModalRow(null)}
+      >
+        <div
+          className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="bg-slate-50 border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <MessageSquare size={16} />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">نص الملاحظة:</label>
-                <textarea
-                  rows={3}
-                  maxLength={250}
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  placeholder={
-                    noteScope === 'invoice'
-                      ? 'مثال: بيقبض يوم 10 من كل شهر أو هيدفع 3 شهور مع بعض...'
-                      : 'مثال: العميل هيتأخر ليوم 8...'
-                  }
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none"
-                  autoFocus
-                />
-                <p className={`text-[11px] mt-1 font-medium ${noteScope === 'invoice' ? 'text-blue-600' : 'text-slate-400'}`}>
-                  {noteScope === 'invoice'
-                    ? '📌 ستظل هذه الملاحظة مثبتة على الفاتورة في كل الشهور حتى انتهاء سداد الفاتورة بالكامل.'
-                    : '💬 تُحذف هذه الملاحظة تلقائياً بمجرد سداد هذا القسط بالكامل.'}
+                <h3 className="text-sm font-black text-slate-800">ملاحظة متابعة القسط</h3>
+                <p className="text-xs text-slate-500 font-semibold">
+                  {noteModalRow.customerName} — {noteModalRow.installmentLabel} ({formatDateDisplay(noteModalRow.dueDate)})
                 </p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setNoteModalRow(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
 
-            <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-2">
-              {(noteScope === 'invoice' ? noteModalRow.invoiceNote : noteModalRow.notes) ? (
-                <button
-                  type="button"
-                  disabled={isSavingNote}
-                  onClick={() => handleSaveInstallmentNote('')}
-                  className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  <Trash2 size={14} />
-                  <span>مسح الملاحظة</span>
-                </button>
-              ) : (
-                <div />
-              )}
+          <div className="p-5 space-y-4">
+            {/* Scope Toggle */}
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setNoteScope('installment');
+                  if (noteModalRow.notes !== undefined) {
+                    setNoteDraft(noteModalRow.notes || '');
+                  }
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${noteScope === 'installment'
+                    ? 'bg-white text-amber-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                <MessageSquare size={13} className={noteScope === 'installment' ? 'text-amber-600' : 'text-slate-400'} />
+                <span>هذا القسط فقط</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNoteScope('invoice');
+                  if (noteModalRow.invoiceNote !== undefined) {
+                    setNoteDraft(noteModalRow.invoiceNote || '');
+                  }
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${noteScope === 'invoice'
+                    ? 'bg-white text-blue-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                <Pin size={13} className={noteScope === 'invoice' ? 'text-blue-600' : 'text-slate-400'} />
+                <span>تثبيت على الفاتورة</span>
+              </button>
+            </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isSavingNote}
-                  onClick={() => setNoteModalRow(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold transition-colors"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingNote}
-                  onClick={() => handleSaveInstallmentNote(noteDraft)}
-                  className="px-4 py-2 rounded-xl bg-[#1e40af] hover:bg-[#1d4ed8] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
-                >
-                  <Save size={14} />
-                  <span>{isSavingNote ? 'جاري الحفظ...' : 'حفظ الملاحظة'}</span>
-                </button>
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">نص الملاحظة:</label>
+              <textarea
+                rows={3}
+                maxLength={250}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder={
+                  noteScope === 'invoice'
+                    ? 'مثال: بيقبض يوم 10 من كل شهر أو هيدفع 3 شهور مع بعض...'
+                    : 'مثال: العميل هيتأخر ليوم 8...'
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none"
+                autoFocus
+              />
+              <p className={`text-[11px] mt-1 font-medium ${noteScope === 'invoice' ? 'text-blue-600' : 'text-slate-400'}`}>
+                {noteScope === 'invoice'
+                  ? '📌 ستظل هذه الملاحظة مثبتة على الفاتورة في كل الشهور حتى انتهاء سداد الفاتورة بالكامل.'
+                  : '💬 تُحذف هذه الملاحظة تلقائياً بمجرد سداد هذا القسط بالكامل.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-2">
+            {(noteScope === 'invoice' ? noteModalRow.invoiceNote : noteModalRow.notes) ? (
+              <button
+                type="button"
+                disabled={isSavingNote}
+                onClick={() => handleSaveInstallmentNote('')}
+                className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                <span>مسح الملاحظة</span>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isSavingNote}
+                onClick={() => setNoteModalRow(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold transition-colors"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={isSavingNote}
+                onClick={() => handleSaveInstallmentNote(noteDraft)}
+                className="px-4 py-2 rounded-xl bg-[#1e40af] hover:bg-[#1d4ed8] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
+              >
+                <Save size={14} />
+                <span>{isSavingNote ? 'جاري الحفظ...' : 'حفظ الملاحظة'}</span>
+              </button>
             </div>
           </div>
         </div>
-      )}
-    </>
-  );
+      </div>
+    )}
+  </>
+);
 }
 
 function StatCard({ label, value, tone }: { label: string; value: string; tone: 'red' | 'amber' | 'slate' }) {
@@ -3044,7 +3274,7 @@ function CustomerDetailsModal({
           setLoadedFullSale(fullSale);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -3134,15 +3364,15 @@ function CustomerDetailsModal({
       schedules: (matchedSale?.financing?.schedules && matchedSale.financing.schedules.length > 0
         ? matchedSale.financing.schedules
         : customerGroup.map((r, idx) => ({
-            id: `${r.saleId}-${idx}`,
-            monthIndex: idx + 1,
-            dueDate: r.dueDate,
-            amount: r.installmentAmount,
-            paidAmount: r.paidAmount || (r.status === 'paid' ? r.installmentAmount : 0),
-            status: r.status,
-            paidAt: r.paidAt || r.lastPaymentDate,
-            label: r.installmentLabel,
-          }))) as InstallmentSchedule[],
+          id: `${r.saleId}-${idx}`,
+          monthIndex: idx + 1,
+          dueDate: r.dueDate,
+          amount: r.installmentAmount,
+          paidAmount: r.paidAmount || (r.status === 'paid' ? r.installmentAmount : 0),
+          status: r.status,
+          paidAt: r.paidAt || r.lastPaymentDate,
+          label: r.installmentLabel,
+        }))) as InstallmentSchedule[],
       guarantors: guarantors as (Guarantor | null)[],
       isSued: primaryRow.isSued,
       lastPaymentDate: primaryRow.lastPaymentDate,
@@ -3170,7 +3400,7 @@ function CustomerDetailsModal({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base sm:text-lg font-black text-white">{primaryRow.customerName}</h3>
-                
+
                 {/* Regularity Badge: عميل منتظم vs عميل غير منتظم */}
                 {hasOldOverdue ? (
                   <span className="text-[10px] bg-amber-500/25 text-amber-100 border border-amber-400/40 font-black px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs">
@@ -3372,18 +3602,16 @@ function CustomerDetailsModal({
                   <button
                     type="button"
                     onClick={() => setActiveTab('period')}
-                    className={`h-full px-2.5 rounded-md transition-all ${
-                      activeTab === 'period' ? 'bg-white text-sky-700 font-black shadow-2xs' : 'text-slate-500 hover:text-slate-800'
-                    }`}
+                    className={`h-full px-2.5 rounded-md transition-all ${activeTab === 'period' ? 'bg-white text-sky-700 font-black shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
                   >
                     أقساط الفترة الحالية ({periodInstallments.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('all')}
-                    className={`h-full px-2.5 rounded-md transition-all ${
-                      activeTab === 'all' ? 'bg-white text-sky-700 font-black shadow-2xs' : 'text-slate-500 hover:text-slate-800'
-                    }`}
+                    className={`h-full px-2.5 rounded-md transition-all ${activeTab === 'all' ? 'bg-white text-sky-700 font-black shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
                   >
                     كامل أقساط العقد ({matchedSale.financing.schedules.length})
                   </button>

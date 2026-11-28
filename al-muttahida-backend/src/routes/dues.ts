@@ -72,7 +72,7 @@ export async function getCollectionDues(params: {
     whereParts.push("status NOT IN ('paid', 'settled_early')");
     whereParts.push('remaining_amount >= 1.0');
   } else if (statusFilter === 'paid') {
-    whereParts.push("(status IN ('paid', 'settled_early') OR remaining_amount < 1.0)");
+    whereParts.push("(paid_amount > 0.01 OR status IN ('paid', 'partial', 'settled_early') OR remaining_amount < 1.0)");
   }
   // If 'all', do not constrain status
 
@@ -185,6 +185,60 @@ export async function getCollectionDues(params: {
     }
   }
 
+  const useActualPeriodPayments = statusFilter === 'paid' && dateBasis === 'actual_payment' && Boolean(from || to);
+  const cteArgs: any[] = [];
+  const periodPayConds: string[] = [];
+  if (useActualPeriodPayments) {
+    if (from) {
+      periodPayConds.push('TRY_CONVERT(date, date) >= ?');
+      cteArgs.push(from);
+    }
+    if (to) {
+      periodPayConds.push('TRY_CONVERT(date, date) <= ?');
+      cteArgs.push(to);
+    }
+  }
+  const periodPayWhereSql = periodPayConds.length > 0 ? ` AND ${periodPayConds.join(' AND ')}` : '';
+
+  const paidAmountExpr = useActualPeriodPayments
+    ? 'CASE WHEN p_inst_any.installment_id IS NOT NULL THEN COALESCE(p_inst_period.period_paid_amount, 0) ELSE sch.paid_amount END'
+    : 'sch.paid_amount';
+  const paidAtExpr = useActualPeriodPayments
+    ? 'CASE WHEN p_inst_any.installment_id IS NOT NULL THEN CONVERT(varchar(10), p_inst_period.period_last_paid_date, 23) ELSE sch.paid_at END'
+    : 'sch.paid_at';
+  const effectivePayDateExpr = useActualPeriodPayments
+    ? `CASE WHEN p_inst_any.installment_id IS NOT NULL THEN p_inst_period.period_last_paid_date ELSE COALESCE(
+          TRY_CONVERT(date, sch.paid_at),
+          TRY_CONVERT(date, p_sale.last_payment_by_sale),
+          TRY_CONVERT(date, p_cust.last_payment_by_customer),
+          TRY_CONVERT(date, sch_paid.last_sch_paid_at),
+          TRY_CONVERT(date, s.installment_start_date),
+          TRY_CONVERT(date, s.date)
+        ) END`
+    : `COALESCE(
+          TRY_CONVERT(date, sch.paid_at),
+          TRY_CONVERT(date, p_sale.last_payment_by_sale),
+          TRY_CONVERT(date, p_cust.last_payment_by_customer),
+          TRY_CONVERT(date, sch_paid.last_sch_paid_at),
+          TRY_CONVERT(date, s.installment_start_date),
+          TRY_CONVERT(date, s.date)
+        )`;
+  const periodPaymentJoins = useActualPeriodPayments
+    ? `
+      LEFT JOIN (
+        SELECT installment_id
+        FROM payments WITH (NOLOCK)
+        WHERE status = 'posted' AND type = 'in' AND COALESCE(affects_customer_balance, 1) = 1 AND installment_id IS NOT NULL
+        GROUP BY installment_id
+      ) p_inst_any ON p_inst_any.installment_id = sch.id
+      LEFT JOIN (
+        SELECT installment_id, SUM(amount) AS period_paid_amount, MAX(TRY_CONVERT(date, date)) AS period_last_paid_date
+        FROM payments WITH (NOLOCK)
+        WHERE status = 'posted' AND type = 'in' AND COALESCE(affects_customer_balance, 1) = 1 AND installment_id IS NOT NULL${periodPayWhereSql}
+        GROUP BY installment_id
+      ) p_inst_period ON p_inst_period.installment_id = sch.id`
+    : '';
+
   const query = `
     WITH AllDues AS (
       -- 1. Explicit installment schedules
@@ -208,20 +262,13 @@ export async function getCollectionDues(params: {
         sch.due_date,
         TRY_CONVERT(date, sch.due_date) AS parsed_due_date,
         sch.amount AS installment_amount,
-        sch.paid_amount AS paid_amount,
+        ${paidAmountExpr} AS paid_amount,
         (sch.amount - sch.paid_amount) AS remaining_amount,
         sch.status,
-        sch.paid_at,
+        ${paidAtExpr} AS paid_at,
         sch.notes AS notes,
         s.collection_note AS invoice_note,
-        COALESCE(
-          TRY_CONVERT(date, sch.paid_at),
-          TRY_CONVERT(date, p_sale.last_payment_by_sale),
-          TRY_CONVERT(date, p_cust.last_payment_by_customer),
-          TRY_CONVERT(date, sch_paid.last_sch_paid_at),
-          TRY_CONVERT(date, s.installment_start_date),
-          TRY_CONVERT(date, s.date)
-        ) AS effective_payment_date,
+        ${effectivePayDateExpr} AS effective_payment_date,
         COALESCE(
           p_sale.last_payment_by_sale,
           p_cust.last_payment_by_customer,
@@ -239,7 +286,7 @@ export async function getCollectionDues(params: {
         s.remaining AS total_invoice_remaining
       FROM installment_schedules sch WITH (NOLOCK)
       INNER JOIN sales s WITH (NOLOCK) ON s.id = sch.sale_id
-      LEFT JOIN customers c WITH (NOLOCK) ON c.id = s.customer_id
+      LEFT JOIN customers c WITH (NOLOCK) ON c.id = s.customer_id${periodPaymentJoins}
       LEFT JOIN (
         SELECT sale_id, MAX(paid_at) AS last_sch_paid_at
         FROM installment_schedules WITH (NOLOCK)
@@ -342,7 +389,7 @@ export async function getCollectionDues(params: {
     ORDER BY parsed_due_date ASC, customer_name ASC, month_index ASC
   `;
 
-  const rows = await db.all<DueCollectionRow>(query, ...args);
+  const rows = await db.all<DueCollectionRow>(query, ...cteArgs, ...args);
 
   return rows.map((row) => {
     let parsedGuarantors: any[] = [null, null, null];

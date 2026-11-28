@@ -77,8 +77,13 @@ export default function Suppliers() {
     setIsSavingSupplier(true);
     try {
       if (editingSupplier) {
-        const { balance: _ignoredBalance, ...editableFields } = formData;
-        await updateSupplier(editingSupplier.id, editableFields);
+        const balanceChanged = Math.abs(Number(formData.balance || 0) - Number(editingSupplier.balance || 0)) > 0.005;
+        if (balanceChanged) {
+          await updateSupplier(editingSupplier.id, formData);
+        } else {
+          const { balance: _ignoredBalance, ...editableFields } = formData;
+          await updateSupplier(editingSupplier.id, editableFields);
+        }
         showToast('تم تحديث بيانات المورد بنجاح', 'success');
       } else {
         await createSupplier(formData);
@@ -371,21 +376,19 @@ export default function Suppliers() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {editingSupplier ? 'الرصيد الحالي للمورد (للقراءة فقط)' : 'الرصيد الافتتاحي (المستحق للمورد حالياً إن وُجد)'}
+                  {editingSupplier ? 'الرصيد الافتتاحي / الحالي للمورد' : 'الرصيد الافتتاحي (المستحق للمورد حالياً إن وُجد)'}
                 </label>
                 <input
                   type="number"
-                  min={editingSupplier ? undefined : 0}
                   step="any"
-                  value={editingSupplier ? formData.balance : (formData.balance || '')}
-                  disabled={Boolean(editingSupplier)}
+                  value={formData.balance === 0 ? '' : formData.balance}
                   onChange={(e) => setFormData({ ...formData, balance: Number(e.target.value) || 0 })}
-                  className="input-ui text-xs h-9 w-full font-bold disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                  className="input-ui text-xs h-9 w-full font-bold"
                   placeholder="0.00"
                 />
                 <p className="text-[10px] text-slate-400 mt-0.5">
                   {editingSupplier
-                    ? 'لتعديل رصيد المورد استخدم دفعة مورد أو فاتورة شراء لضمان تطابق السجلات.'
+                    ? 'يمكنك إدخال أو تعديل الرصيد الافتتاحي للمورد طالما لم تُسجَّل عليه فواتير شراء أو مدفوعات بعد.'
                     : 'المبلغ المستحق لهذا المورد من حسابات الفترة السابقة'}
                 </p>
               </div>
