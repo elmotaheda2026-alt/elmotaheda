@@ -386,7 +386,11 @@ export async function getCollectionDues(params: {
     SELECT *
     FROM AllDues
     ${whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : ''}
-    ORDER BY parsed_due_date ASC, customer_name ASC, month_index ASC
+    ORDER BY ${
+      statusFilter === 'paid' && dateBasis === 'actual_payment'
+        ? 'effective_payment_date DESC, customer_name ASC, month_index ASC'
+        : 'parsed_due_date ASC, customer_name ASC, month_index ASC'
+    }
   `;
 
   const rows = await db.all<DueCollectionRow>(query, ...cteArgs, ...args);

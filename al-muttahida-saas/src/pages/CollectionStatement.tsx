@@ -171,6 +171,7 @@ export default function CollectionStatement() {
   // Status & Date Basis filters: 'unpaid' | 'paid' | 'all'
   const [dueStatusFilter, setDueStatusFilter] = useState<'unpaid' | 'paid' | 'all'>('unpaid');
   const [dueDateBasis, setDueDateBasis] = useState<'actual_payment' | 'due_date'>('actual_payment');
+  const [paidSortBy, setPaidSortBy] = useState<'payment_date' | 'due_date'>('payment_date');
   // Modal & pagination states for "due" tab
   const [selectedCustomerModal, setSelectedCustomerModal] = useState<DueCustomerRow[] | null>(null);
   const [expandedCustomerSaleId, setExpandedCustomerSaleId] = useState<string | null>(null);
@@ -802,8 +803,34 @@ const groupedDueRows = useMemo(() => {
     if (!groupsMap.has(key)) groupsMap.set(key, []);
     groupsMap.get(key)!.push(row);
   });
-  return Array.from(groupsMap.values());
-}, [dueRows]);
+  const groups = Array.from(groupsMap.values());
+
+  if (dueStatusFilter === 'paid') {
+    const getPayDate = (r: DueCustomerRow) => toISODateOnly(r.paidAt || r.lastPaymentDate || '') || '';
+    const getDueDate = (r: DueCustomerRow) => toISODateOnly(r.dueDate || '') || '';
+
+    groups.forEach((g) => {
+      if (paidSortBy === 'payment_date') {
+        g.sort((a, b) => getPayDate(b).localeCompare(getPayDate(a)) || getDueDate(a).localeCompare(getDueDate(b)));
+      } else {
+        g.sort((a, b) => getDueDate(a).localeCompare(getDueDate(b)) || getPayDate(b).localeCompare(getPayDate(a)));
+      }
+    });
+
+    groups.sort((ga, gb) => {
+      if (paidSortBy === 'payment_date') {
+        const cmp = getPayDate(gb[0]).localeCompare(getPayDate(ga[0]));
+        if (cmp !== 0) return cmp;
+        return (ga[0].customerName || '').localeCompare(gb[0].customerName || '', 'ar');
+      }
+      const cmp = getDueDate(ga[0]).localeCompare(getDueDate(gb[0]));
+      if (cmp !== 0) return cmp;
+      return (ga[0].customerName || '').localeCompare(gb[0].customerName || '', 'ar');
+    });
+  }
+
+  return groups;
+}, [dueRows, dueStatusFilter, paidSortBy]);
 
 const totalDuePages = Math.ceil(groupedDueRows.length / pageSize);
 
@@ -1268,6 +1295,37 @@ return (
                     >
                       <Clock3 size={12} className={dueDateBasis === 'due_date' ? 'text-blue-600' : 'text-slate-400'} />
                       <span>موعد القسط الأصلي</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Paid Tab Sort Switcher (Default: Payment Date) */}
+                {dueStatusFilter === 'paid' && (
+                  <div className="inline-flex h-9 items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-xs font-bold animate-in fade-in duration-200">
+                    <span className="px-2 text-[10px] text-slate-400 font-bold whitespace-nowrap">الترتيب:</span>
+                    <button
+                      type="button"
+                      onClick={() => { setPaidSortBy('payment_date'); setDueCurrentPage(1); }}
+                      className={`h-full px-2.5 rounded-lg transition-all text-[11px] flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                        paidSortBy === 'payment_date'
+                          ? 'bg-white text-emerald-700 shadow-2xs font-bold'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                      title="ترتيب حسب تاريخ الدفع (الأحدث أولاً)"
+                    >
+                      <span>تاريخ الدفع</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setPaidSortBy('due_date'); setDueCurrentPage(1); }}
+                      className={`h-full px-2.5 rounded-lg transition-all text-[11px] flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                        paidSortBy === 'due_date'
+                          ? 'bg-white text-[#1e40af] shadow-2xs font-bold'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                      title="ترتيب حسب تاريخ الاستحقاق"
+                    >
+                      <span>تاريخ الاستحقاق</span>
                     </button>
                   </div>
                 )}
@@ -1754,6 +1812,36 @@ return (
                                 </span>
                               )}
                             </div>
+                          ) : dueStatusFilter === 'paid' ? (
+                            paidSortBy === 'due_date' ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className="font-bold text-slate-800 text-xs sm:text-[13px] bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200/70 inline-flex items-center gap-1 shadow-2xs">
+                                  <Calendar size={12} className="text-slate-500" />
+                                  {formatDateDisplay(group[0].dueDate)}
+                                </span>
+                                {actualPaidDate && (
+                                  <span className="text-[10px] font-bold text-emerald-700">
+                                    دفع: {formatDateDisplay(actualPaidDate)}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className={`font-bold text-xs sm:text-[13px] px-2.5 py-1 rounded-md border inline-flex items-center gap-1 shadow-2xs ${
+                                  isAllPaid
+                                    ? 'text-emerald-800 bg-emerald-50 border-emerald-200/80'
+                                    : 'text-amber-800 bg-amber-50 border-amber-200/80'
+                                }`}>
+                                  <CheckCircle2 size={12} className={isAllPaid ? 'text-emerald-600' : 'text-amber-600'} />
+                                  {actualPaidDate ? formatDateDisplay(actualPaidDate) : 'تم التحصيل'}
+                                </span>
+                                {group[0].dueDate && (
+                                  <span className="text-[10px] font-semibold text-slate-400">
+                                    استحقاق: {formatDateDisplay(group[0].dueDate)}
+                                  </span>
+                                )}
+                              </div>
+                            )
                           ) : isAllPaid ? (
                             <span className="font-bold text-emerald-800 text-xs sm:text-[13px] bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-2xs">
                               <CheckCircle2 size={12} className="text-emerald-600" />
