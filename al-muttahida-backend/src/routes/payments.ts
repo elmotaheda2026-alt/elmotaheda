@@ -26,6 +26,13 @@ async function nextReceiptNumber(txDb?: any) {
 }
 
 const roundMoney = (value: number) => Number(Number(value || 0).toFixed(2));
+const cairoToday = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
 const NORMALIZED_CHANNEL_SQL = `CASE
   WHEN channel IS NULL OR LTRIM(RTRIM(channel)) = '' OR channel = 'other' THEN 'cash'
@@ -34,7 +41,7 @@ END`;
 
 const paymentSchema = z.object({
   type: z.enum(['in', 'out']),
-  amount: z.number().positive(),
+  amount: z.number().nonnegative(),
   saleId: z.string().optional().nullable(),
   installmentId: z.string().optional().nullable(),
   customerId: z.string().optional().nullable(),
@@ -50,6 +57,9 @@ const paymentSchema = z.object({
   settlementDiscount: z.number().nonnegative().optional().default(0),
   adminUsername: z.string().optional(),
   adminPassword: z.string().optional(),
+}).refine((d) => d.amount > 0 || Boolean(d.isEarlySettlement), {
+  message: 'يجب أن يكون مبلغ الدفع أكبر من الصفر',
+  path: ['amount'],
 });
 
 // GET /payments/summary — daily breakdown + admin-only cumulative totals
@@ -70,11 +80,11 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
     const payRow = await db.get<any>(
       `SELECT
          COUNT(*) AS totalCount,
-         COUNT(CASE WHEN (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND CONVERT(date, date) = CONVERT(date, ?) THEN 1 END) AS todayCount,
+         COUNT(CASE WHEN (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN 1 END) AS todayCount,
          COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' THEN amount ELSE 0 END), 0) AS totalIn,
          COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' THEN amount ELSE 0 END), 0) AS totalOut,
-         COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND CONVERT(date, date) = CONVERT(date, ?) THEN amount ELSE 0 END), 0) AS todayIn,
-         COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND CONVERT(date, date) = CONVERT(date, ?) THEN amount ELSE 0 END), 0) AS todayOut
+         COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayIn,
+         COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayOut
        FROM payments
        WHERE COALESCE(created_by, '') != 'import'`,
       todayDate,
@@ -84,7 +94,7 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
     const expRow = await db.get<any>(
       `SELECT
          COALESCE(SUM(e.amount), 0) AS totalExpenses,
-         COALESCE(SUM(CASE WHEN CONVERT(date, e.date) = CONVERT(date, ?) THEN e.amount ELSE 0 END), 0) AS todayExpenses
+         COALESCE(SUM(CASE WHEN COALESCE(TRY_CONVERT(date, e.date), TRY_CONVERT(date, e.date, 103)) = TRY_CONVERT(date, ?, 23) THEN e.amount ELSE 0 END), 0) AS todayExpenses
        FROM expenses e
        WHERE COALESCE(e.created_by, '') != 'import'
          AND NOT EXISTS (
@@ -101,8 +111,8 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
          ${NORMALIZED_CHANNEL_SQL} AS normChannel,
          COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) AS totalIn,
          COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) AS totalOut,
-         COALESCE(SUM(CASE WHEN type = 'in' AND CONVERT(date, date) = CONVERT(date, ?) THEN amount ELSE 0 END), 0) AS todayIn,
-         COALESCE(SUM(CASE WHEN type = 'out' AND CONVERT(date, date) = CONVERT(date, ?) THEN amount ELSE 0 END), 0) AS todayOut
+         COALESCE(SUM(CASE WHEN type = 'in' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayIn,
+         COALESCE(SUM(CASE WHEN type = 'out' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayOut
        FROM payments
        WHERE (status IS NULL OR status != 'voided')
          AND COALESCE(created_by, '') != 'import'
@@ -197,8 +207,8 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
            WHERE (status IS NULL OR status != 'voided')
              AND COALESCE(created_by, '') != 'import'
              AND COALESCE(reference_type, '') != 'internal_transfer'
-             AND CONVERT(date, date) >= CONVERT(date, ?)
-             AND CONVERT(date, date) <= CONVERT(date, ?)`,
+             AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) >= TRY_CONVERT(date, ?, 23)
+             AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) <= TRY_CONVERT(date, ?, 23)`,
           rawStartDate,
           rawEndDate,
         ),
@@ -206,8 +216,8 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
           `SELECT COALESCE(SUM(e.amount), 0) AS pExp
            FROM expenses e
            WHERE COALESCE(e.created_by, '') != 'import'
-             AND CONVERT(date, e.date) >= CONVERT(date, ?)
-             AND CONVERT(date, e.date) <= CONVERT(date, ?)
+             AND COALESCE(TRY_CONVERT(date, e.date), TRY_CONVERT(date, e.date, 103)) >= TRY_CONVERT(date, ?, 23)
+             AND COALESCE(TRY_CONVERT(date, e.date), TRY_CONVERT(date, e.date, 103)) <= TRY_CONVERT(date, ?, 23)
              AND NOT EXISTS (
                SELECT 1 FROM payments p
                WHERE p.reference_type = 'expense' AND p.reference_id = e.id
@@ -224,14 +234,14 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
            WHERE (status IS NULL OR status != 'voided')
              AND COALESCE(created_by, '') != 'import'
              AND COALESCE(reference_type, '') != 'internal_transfer'
-             AND CONVERT(date, date) <= CONVERT(date, ?)`,
+             AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) <= TRY_CONVERT(date, ?, 23)`,
           rawEndDate,
         ),
         db.get<any>(
           `SELECT COALESCE(SUM(e.amount), 0) AS cumExp
            FROM expenses e
            WHERE COALESCE(e.created_by, '') != 'import'
-             AND CONVERT(date, e.date) <= CONVERT(date, ?)
+             AND COALESCE(TRY_CONVERT(date, e.date), TRY_CONVERT(date, e.date, 103)) <= TRY_CONVERT(date, ?, 23)
              AND NOT EXISTS (
                SELECT 1 FROM payments p
                WHERE p.reference_type = 'expense' AND p.reference_id = e.id
@@ -301,7 +311,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
     const params: any[] = [];
 
     if (date) {
-      where.push('CONVERT(date, p.date) = CONVERT(date, ?)');
+      where.push('COALESCE(TRY_CONVERT(date, p.date), TRY_CONVERT(date, p.date, 103)) = TRY_CONVERT(date, ?, 23)');
       params.push(date);
     }
 
@@ -446,29 +456,45 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
 
     // Validate sale exists and amount before transaction
     let finalCustomerId = data.customerId || null;
-    let finalSupplierId = data.supplierId || null;
+    let finalSupplierId = data.supplierId || (data.referenceType === 'supplier' ? data.referenceId || null : null);
     let resolvedInvoiceNumber = data.invoiceNumber || null;
     let saleRemainingBeforeSettlement = 0;
     const isDownPayment = data.type === 'in' && Boolean(data.saleId) && data.affectsCustomerBalance === false;
 
     if (data.type === 'in' && data.saleId) {
-      const sale = await db.get<{ id: string; customer_id: string; paid: number; remaining: number; total: number; invoice_number: string }>(
-        'SELECT id, customer_id, paid, remaining, total, invoice_number FROM sales WHERE id = ?',
+      const sale = await db.get<{ id: string; customer_id: string; paid: number; remaining: number; total: number; invoice_number: string; status: string; notes?: string | null }>(
+        'SELECT id, customer_id, paid, remaining, total, invoice_number, status, notes FROM sales WHERE id = ?',
         data.saleId,
       );
       if (!sale) return res.status(404).json({ message: 'Sale invoice not found' });
+      if (sale.status === 'cancelled') {
+        return res.status(409).json({ message: 'لا يمكن تسجيل دفعة أو تكييش على فاتورة ملغاة أو مرتجعة.' });
+      }
+      if (String(sale.notes || '').includes('تم التنازل عن المتبقي')) {
+        return res.status(409).json({ message: 'لا يمكن تسجيل دفعة أو تكييش على عقد تم التنازل عنه لعميل آخر.' });
+      }
       saleRemainingBeforeSettlement = Number(sale.remaining || 0);
       if (!resolvedInvoiceNumber) resolvedInvoiceNumber = sale.invoice_number || null;
 
       if (!isDownPayment) {
         if (data.isEarlySettlement) {
+          if (sale.status === 'settled_early' || saleRemainingBeforeSettlement <= 0.01) {
+            return res.status(409).json({ message: 'هذه الفاتورة مسددة أو مكيّشة بالكامل بالفعل.' });
+          }
           const discount = Number(data.settlementDiscount || 0);
-          if (discount > saleRemainingBeforeSettlement) {
+          if (discount > saleRemainingBeforeSettlement + 0.01) {
             return res.status(400).json({ message: 'قيمة خصم التعجيل لا يمكن أن تتجاوز المبلغ المتبقي' });
           }
           const expectedNet = Math.max(0, Number((saleRemainingBeforeSettlement - discount).toFixed(2)));
-          if (roundMoney(data.amount) > roundMoney(expectedNet)) {
-            return res.status(400).json({ message: 'مبلغ السداد لا يمكن أن يتجاوز صافي التسوية المطلوب' });
+          if (Math.abs(roundMoney(data.amount) - roundMoney(expectedNet)) > 0.01) {
+            return res.status(400).json({
+              message: `مبلغ السداد يجب أن يساوي صافي التسوية المطلوب بالضبط (${expectedNet}). عدّل قيمة الخصم أولاً لتغيير المبلغ المدفوع.`,
+            });
+          }
+          // Guarantee early-settlement marker in description so reversal always detects it even if user edited description
+          const desc = String(data.description || '').trim();
+          if (!desc.includes('تكييش') && !desc.includes('تصفية') && !desc.includes('سداد مبكر')) {
+            data.description = `تكييش وتصفية - ${desc}`;
           }
         } else {
           if (roundMoney(data.amount) > roundMoney(sale.remaining)) {
@@ -483,10 +509,11 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
     await db.withTransaction(async (tx) => {
       receiptNumber = await nextReceiptNumber(tx);
       let liveRemainingForSettlement = saleRemainingBeforeSettlement;
+      const paymentSplits: Array<{ installmentId: string; amount: number; description: string }> = [];
       // 1. If paying installments/balance for a sale (not a down-payment treasury record), lock sale row & update installments
       if (data.type === 'in' && data.saleId && !isDownPayment) {
         const lockedSale = await tx.get(
-          'SELECT id, paid, remaining, total, status FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
+          'SELECT id, paid, remaining, total, status, notes FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
           data.saleId,
         );
         if (!lockedSale) {
@@ -494,12 +521,17 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
           err.statusCode = 404;
           throw err;
         }
+        if (lockedSale.status === 'cancelled' || String(lockedSale.notes || '').includes('تم التنازل عن المتبقي')) {
+          const err: any = new Error('لا يمكن تسجيل دفعة على فاتورة ملغاة أو تم التنازل عنها.');
+          err.statusCode = 409;
+          throw err;
+        }
         const liveRemaining = Number(lockedSale.remaining || 0);
         liveRemainingForSettlement = liveRemaining;
         if (data.isEarlySettlement) {
           const discount = Number(data.settlementDiscount || 0);
           const expectedNet = Math.max(0, Number((liveRemaining - discount).toFixed(2)));
-          if (liveRemaining <= 0 || lockedSale.status === 'settled_early' || roundMoney(data.amount) > roundMoney(expectedNet)) {
+          if (liveRemaining <= 0.01 || lockedSale.status === 'settled_early' || Math.abs(roundMoney(data.amount) - roundMoney(expectedNet)) > 0.01) {
             const err: any = new Error('تم سداد هذه الفاتورة أو تغير رصيدها من جهاز آخر، يرجى تحديث الصفحة.');
             err.statusCode = 409;
             throw err;
@@ -580,8 +612,13 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
               // If payment exceeds current installment, cascade surplus to subsequent installments
               let surplus = Number((data.amount - applied).toFixed(2));
               if (surplus > 0) {
+                paymentSplits.push({
+                  installmentId: schedule.id,
+                  amount: applied,
+                  description: data.description,
+                });
                 const subsequentSchedules = await tx.all(
-                  `SELECT id, amount, paid_amount FROM installment_schedules
+                  `SELECT id, month_index, amount, paid_amount FROM installment_schedules
                    WHERE sale_id = ? AND status <> 'paid' AND id <> ? AND month_index > ?
                    ORDER BY month_index ASC`,
                   schedule.sale_id,
@@ -592,6 +629,7 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
                   if (surplus <= 0) break;
                   const nextRemaining = Math.max(0, Number((nextSch.amount - nextSch.paid_amount).toFixed(2)));
                   const nextApplied = Math.min(nextRemaining, surplus);
+                  if (nextApplied <= 0) continue;
                   const nextSchPaid = Number((nextSch.paid_amount + nextApplied).toFixed(2));
                   surplus = Number((surplus - nextApplied).toFixed(2));
                   const isNextPaid = (nextSch.amount - nextSchPaid) <= 0.01;
@@ -604,6 +642,16 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
                     data.date,
                     nextSchStatus,
                     nextSch.id,
+                  );
+                  paymentSplits.push({
+                    installmentId: nextSch.id,
+                    amount: nextApplied,
+                    description: `سداد القسط ${nextSch.month_index} (مرحل من القسط ${schedule.month_index}) من الفاتورة ${resolvedInvoiceNumber || ''}`.trim(),
+                  });
+                }
+                if (surplus > 0.01 && paymentSplits.length > 0) {
+                  paymentSplits[paymentSplits.length - 1].amount = Number(
+                    (paymentSplits[paymentSplits.length - 1].amount + surplus).toFixed(2),
                   );
                 }
               }
@@ -663,41 +711,82 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
         }
       }
 
-      // 3. Update Supplier Balance (allow negative balance = advance credit with supplier)
-      if (data.type === 'out' && finalSupplierId) {
-        await tx.run(
-          `UPDATE suppliers
-           SET balance = ROUND(balance - ?, 2), updated_at = ?
-           WHERE id = ?`,
-          data.amount, now, finalSupplierId,
-        );
+      // 3. Update Supplier Balance (allow negative balance = advance credit with supplier; handle both outflow payments & inflow refunds)
+      if (finalSupplierId) {
+        if (data.type === 'out') {
+          await tx.run(
+            `UPDATE suppliers
+             SET balance = ROUND(balance - ?, 2), updated_at = ?
+             WHERE id = ?`,
+            data.amount, now, finalSupplierId,
+          );
+        } else if (data.type === 'in') {
+          await tx.run(
+            `UPDATE suppliers
+             SET balance = ROUND(balance + ?, 2), updated_at = ?
+             WHERE id = ?`,
+            data.amount, now, finalSupplierId,
+          );
+        }
       }
 
-      // 4. Insert payment record
-      await tx.run(
-        `INSERT INTO payments (
-          id, type, amount, sale_id, installment_id, description, date, receipt_number, status, channel,
-          reference_id, reference_type, customer_id, supplier_id, invoice_number, affects_customer_balance,
-          created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        data.type,
-        data.amount,
-        data.saleId || null,
-        data.installmentId || null,
-        data.description,
-        data.date,
-        receiptNumber,
-        data.channel,
-        data.referenceId || null,
-        data.referenceType,
-        finalCustomerId,
-        finalSupplierId,
-        resolvedInvoiceNumber,
-        data.affectsCustomerBalance ? 1 : 0,
-        req.user?.name || 'system',
-        now,
-      );
+      // 4. Insert payment record(s) — split per installment when surplus cascades so every installment can be edited/reversed independently
+      if (paymentSplits.length > 1) {
+        for (let idx = 0; idx < paymentSplits.length; idx++) {
+          const split = paymentSplits[idx];
+          const splitId = idx === 0 ? id : crypto.randomUUID();
+          const splitReceipt = idx === 0 ? receiptNumber : `${receiptNumber}-${idx + 1}`;
+          await tx.run(
+            `INSERT INTO payments (
+              id, type, amount, sale_id, installment_id, description, date, receipt_number, status, channel,
+              reference_id, reference_type, customer_id, supplier_id, invoice_number, affects_customer_balance,
+              created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            splitId,
+            data.type,
+            split.amount,
+            data.saleId || null,
+            split.installmentId,
+            split.description,
+            data.date,
+            splitReceipt,
+            data.channel,
+            data.referenceId || null,
+            data.referenceType,
+            finalCustomerId,
+            finalSupplierId,
+            resolvedInvoiceNumber,
+            data.affectsCustomerBalance ? 1 : 0,
+            req.user?.name || 'system',
+            now,
+          );
+        }
+      } else {
+        await tx.run(
+          `INSERT INTO payments (
+            id, type, amount, sale_id, installment_id, description, date, receipt_number, status, channel,
+            reference_id, reference_type, customer_id, supplier_id, invoice_number, affects_customer_balance,
+            created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id,
+          data.type,
+          data.amount,
+          data.saleId || null,
+          data.installmentId || null,
+          data.description,
+          data.date,
+          receiptNumber,
+          data.channel,
+          data.referenceId || null,
+          data.referenceType,
+          finalCustomerId,
+          finalSupplierId,
+          resolvedInvoiceNumber,
+          data.affectsCustomerBalance ? 1 : 0,
+          req.user?.name || 'system',
+          now,
+        );
+      }
     });
 
     // Build client info
@@ -774,14 +863,20 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
   if (original.void_ref || String(original.description || '').startsWith('Reverse of ')) {
     return res.status(409).json({ message: 'لا يمكن عكس حركة عكسية مرة أخرى.' });
   }
+  if (original.reference_type === 'purchase_downpayment') {
+    return res.status(409).json({
+      message: 'لا يمكن عكس دفعة مقدمة لفاتورة شراء مباشرة من الخزينة حتى لا يختل رصيد المورد؛ يرجى تعديل أو حذف فاتورة الشراء نفسها.',
+    });
+  }
 
   const now = new Date().toISOString();
+  const todayCairo = cairoToday();
   const reverseId = uid();
   let receiptNumber = '';
   const reverseType = original.type === 'in' ? 'out' : 'in';
 
   try {
-    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, original.date) || await isPeriodClosed(db, now.slice(0, 10)))) {
+    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, original.date) || await isPeriodClosed(db, todayCairo))) {
       return res.status(400).json({ message: 'لا يمكن عكس حركة مالية في تاريخ مغلق مالياً' });
     }
     await db.withTransaction(async (tx) => {
@@ -820,7 +915,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
             legReverseType,
             leg.amount,
             `Reverse of ${leg.description}`,
-            now.slice(0, 10),
+            todayCairo,
             contraReceipt,
             leg.id,
             req.user?.name || 'system',
@@ -855,8 +950,17 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
           throw Object.assign(new Error('لا يمكن عكس دفعة على عقد تم التنازل عنه لعميل آخر حفاظاً على سلامة الأرصدة.'), { statusCode: 409 });
         }
 
+        const descStr = String(original.description || '');
         const isActualEarlySettlementPayment =
-          !original.installment_id && String(original.description || '').includes('سداد مبكر');
+          !original.installment_id &&
+          (descStr.includes('سداد مبكر') || descStr.includes('تكييش') || descStr.includes('تصفية'));
+
+        if (linkedSale && linkedSale.status === 'settled_early' && !isActualEarlySettlementPayment) {
+          throw Object.assign(
+            new Error('لا يمكن عكس قسط عادي لفاتورة تم تكييشها وتصفيتها بالفعل؛ يرجى عكس إيصال التكييش والتصفية أولاً.'),
+            { statusCode: 409 },
+          );
+        }
 
         if (linkedSale && linkedSale.status === 'settled_early' && isActualEarlySettlementPayment) {
           isEarlySettlementReversal = true;
@@ -1027,17 +1131,30 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
         );
       }
 
-      // 3. Revert Supplier Balance (incoming reverse payment increases creditor balance we owe them)
-      if (original.type === 'out' && original.supplier_id) {
-        await tx.run(
-          `UPDATE suppliers
-           SET balance = balance + ?,
-               updated_at = ?
-           WHERE id = ?`,
-          original.amount,
-          now,
-          original.supplier_id,
-        );
+      // 3. Revert Supplier Balance (both outflow payments and inflow supplier refunds)
+      const revSupplierId = original.supplier_id || (original.reference_type === 'supplier' ? original.reference_id : null);
+      if (revSupplierId) {
+        if (original.type === 'out') {
+          await tx.run(
+            `UPDATE suppliers
+             SET balance = ROUND(balance + ?, 2),
+                 updated_at = ?
+             WHERE id = ?`,
+            original.amount,
+            now,
+            revSupplierId,
+          );
+        } else if (original.type === 'in') {
+          await tx.run(
+            `UPDATE suppliers
+             SET balance = ROUND(balance - ?, 2),
+                 updated_at = ?
+             WHERE id = ?`,
+            original.amount,
+            now,
+            revSupplierId,
+          );
+        }
       }
 
       // 3b. If reversing an expense payment, also delete the linked expense row so profit & balance sheet stay reconciled
@@ -1058,7 +1175,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
         original.sale_id || null,
         original.installment_id || null,
         `Reverse of ${original.description}`,
-        now.slice(0, 10),
+        todayCairo,
         receiptNumber,
         original.id,
         req.user?.name || 'system',
@@ -1068,7 +1185,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
         original.customer_id || null,
         original.supplier_id || null,
         original.invoice_number || null,
-        original.affects_customer_balance === 1 ? 1 : 0,
+        (original.affects_customer_balance === 1 || original.affects_customer_balance === true) ? 1 : 0,
         req.user?.name || 'system',
         now,
       );
@@ -1088,9 +1205,13 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
       'عكس حركة مالية',
       `${financialMovementLabel(reverseType)} ${formatMoney(original.amount)} لعكس الإيصال ${original.receipt_number || original.id} - إيصال ${receiptNumber}`,
     );
+    broadcastDataChange('payments', 'update', original.id);
+    if (original.sale_id) broadcastDataChange('sales', 'update', original.sale_id);
+    if (original.customer_id) broadcastDataChange('customers', 'update', original.customer_id);
+    if (original.supplier_id) broadcastDataChange('suppliers', 'update', original.supplier_id);
     return res.json({ message: 'Reversed', reverseId });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 
@@ -1114,16 +1235,34 @@ router.patch('/:id', requirePermission('payments:write'), async (req: AuthedRequ
   if (original.void_ref || String(original.description || '').startsWith('Reverse of ')) {
     return res.status(409).json({ message: 'لا يمكن تعديل حركة عكسية.' });
   }
-  if (original.type !== 'in' || !original.sale_id || original.affects_customer_balance === 0) {
+  const affectsBalance = original.affects_customer_balance === 1 || original.affects_customer_balance === true;
+  if (original.type !== 'in' || !original.sale_id || !affectsBalance) {
     return res.status(400).json({ message: 'التعديل المباشر متاح لحركات سداد الأقساط فقط.' });
   }
 
   const newAmount = roundMoney(parsed.data.amount);
-  const newDate = parseDateInput(parsed.data.date);
+  let newDate = '';
+  try {
+    newDate = parseDateInput(parsed.data.date);
+  } catch (e) {
+    return res.status(400).json({ message: e instanceof Error ? e.message : 'صيغة التاريخ غير صالحة' });
+  }
   const newDescription = parsed.data.description?.trim() || original.description;
   const oldAmount = roundMoney(Number(original.amount || 0));
   const delta = roundMoney(newAmount - oldAmount);
   const now = new Date().toISOString();
+
+  if (!original.installment_id && delta !== 0) {
+    return res.status(400).json({
+      message: 'لا يمكن تعديل مبلغ إيصال غير مرتبط بقسط محدد مباشرة؛ يرجى عكس الإيصال وتسجيل إيصال جديد لضمان تطابق جدول الأقساط.',
+    });
+  }
+
+  if (String(original.created_by || '') === 'import' && delta !== 0) {
+    return res.status(400).json({
+      message: 'لا يمكن تعديل مبلغ إيصال تاريخي مستورد من النظام القديم حتى لا يختل رصيد الخزينة. يمكنك إلغاء الإيصال أو تسجيل سداد جديد.',
+    });
+  }
 
   if (req.user?.role !== 'admin') {
     const oldDate = String(original.date || '').slice(0, 10);
@@ -1144,10 +1283,38 @@ router.patch('/:id', requirePermission('payments:write'), async (req: AuthedRequ
 
       const sale = await tx.get('SELECT * FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?', lockedPayment.sale_id);
       if (!sale) throw new Error('الفاتورة المرتبطة غير موجودة.');
+      if (sale.status === 'cancelled') {
+        throw Object.assign(new Error('لا يمكن تعديل دفعة على عقد ملغى أو مرتجع.'), { statusCode: 409 });
+      }
+      if (sale.status === 'settled_early') {
+        throw Object.assign(
+          new Error('لا يمكن تعديل إيصال على فاتورة تم تكييشها وتصفيتها بالفعل؛ يرجى عكس إيصال التكييش أولاً إن لزم الأمر.'),
+          { statusCode: 409 },
+        );
+      }
+      if (String(sale.notes || '').includes('تم التنازل عن المتبقي')) {
+        throw Object.assign(new Error('لا يمكن تعديل دفعة على عقد تم التنازل عنه لعميل آخر حفاظاً على سلامة الأرصدة.'), { statusCode: 409 });
+      }
 
       if (liveDelta !== 0) {
         if (liveDelta > roundMoney(Number(sale.remaining || 0)) + 0.01) {
           throw new Error('المبلغ الجديد يتجاوز الرصيد المتبقي على الفاتورة.');
+        }
+
+        if (lockedPayment.installment_id && liveDelta > 0) {
+          const checkSch = await tx.get(
+            'SELECT amount, paid_amount FROM installment_schedules WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
+            lockedPayment.installment_id
+          );
+          if (checkSch) {
+            const schedAmount = roundMoney(Number(checkSch.amount || 0));
+            const projectedPaid = roundMoney(Number(checkSch.paid_amount || 0) + liveDelta);
+            if (projectedPaid > schedAmount + 0.01) {
+              throw new Error(
+                `لا يمكن زيادة التعديل عن قيمة هذا القسط (${schedAmount}). لتحصيل مبلغ أكبر يرجى تسجيل دفعة جديدة لترحيل الفائض تلقائياً.`,
+              );
+            }
+          }
         }
 
         const nextPaid = roundMoney(Math.max(0, Number(sale.paid || 0) + liveDelta));

@@ -100,6 +100,14 @@ export default function Customers() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
+  const desktopTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileCardsScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    desktopTableScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    mobileCardsScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [page]);
   const [serverStats, setServerStats] = useState<{ totalCount: number; debtorsCount: number; suedCount: number; totalReceivables: number } | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(CUSTOMER_RENDER_LIMIT);
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
@@ -741,7 +749,7 @@ export default function Customers() {
       {viewMode === 'table' ? (
         <div className="desktop-table-card">
           {/* Mobile Cards View (< md) */}
-          <div className="md:hidden flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
+          <div ref={mobileCardsScrollRef} className="md:hidden flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
             {filteredCustomers.length === 0 ? (
               <div className="py-12 px-4 text-center text-slate-400 flex flex-col items-center gap-2">
                 <Users size={28} className="text-slate-300" />
@@ -825,7 +833,7 @@ export default function Customers() {
             )}
           </div>
 
-          <div className="hidden md:block desktop-table-scroll">
+          <div ref={desktopTableScrollRef} className="hidden md:block desktop-table-scroll">
             <table className="w-full border-collapse">
               <thead className="desktop-sticky-header">
                 <tr>

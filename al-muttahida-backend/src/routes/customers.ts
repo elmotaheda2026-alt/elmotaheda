@@ -310,7 +310,10 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
 
   try {
     const db = await dbPromise;
-    const existing = await db.get<any>('SELECT id, sued_date FROM customers WHERE id = ?', req.params.id);
+    const existing = await db.get<any>(
+      'SELECT id, sued_date, image, id_card_front, id_card_back FROM customers WHERE id = ?',
+      req.params.id,
+    );
     if (!existing) {
       return res.status(404).json({ message: 'Customer not found' });
     }
@@ -378,7 +381,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       data.pensionDate,
       data.balanceType,
       data.notes || null,
-      data.image || null,
+      data.image !== undefined ? (data.image || null) : (existing.image || null),
       data.idCardFront !== undefined ? (data.idCardFront || null) : (existing.id_card_front || null),
       data.idCardBack !== undefined ? (data.idCardBack || null) : (existing.id_card_back || null),
       data.guarantors ? JSON.stringify(data.guarantors) : null,
@@ -421,7 +424,10 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
 
   try {
     const db = await dbPromise;
-    const existing = await db.get<any>('SELECT id, sued_date FROM customers WHERE id = ?', req.params.id);
+    const existing = await db.get<any>(
+      'SELECT id, sued_date, image, id_card_front, id_card_back FROM customers WHERE id = ?',
+      req.params.id,
+    );
     if (!existing) {
       return res.status(404).json({ message: 'Customer not found' });
     }
@@ -467,20 +473,32 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
 router.delete('/:id', requirePermission('users:manage'), requireAdmin, async (req: AuthedRequest, res) => {
   try {
     const db = await dbPromise;
-    const customerRow = await db.get<{ id: string; name: string }>('SELECT id, name FROM customers WHERE id = ?', req.params.id);
+    const customerRow = await db.get<{ id: string; name: string; balance: number }>(
+      'SELECT id, name, balance FROM customers WHERE id = ?',
+      req.params.id,
+    );
     if (!customerRow) {
       return res.status(404).json({ message: 'Customer not found' });
     }
 
-    const activeSales = await db.get<{ count: number; total_debt: number }>(
-      `SELECT COUNT(*) as count, COALESCE(SUM(remaining), 0) as total_debt
-       FROM sales WHERE (customer_id = ? OR customer_name = ?) AND status != 'cancelled'`,
-      req.params.id,
-      customerRow.name
-    );
-    if (activeSales && activeSales.count > 0) {
+    if (Math.abs(Number(customerRow.balance || 0)) > 0.01) {
       return res.status(400).json({
-        message: `لا يمكن حذف هذا العميل لوجود ${activeSales.count} فاتورة/تعاقد ساري مسجل باسمه في النظام.`
+        message: 'لا يمكن حذف هذا العميل لأن لديه رصيداً مالياً غير صفري.',
+      });
+    }
+
+    const linkedCounts = await db.get<{ sales_cnt: number; payments_cnt: number }>(
+      `SELECT
+         (SELECT COUNT(*) FROM sales WHERE customer_id = ? OR customer_name = ?) AS sales_cnt,
+         (SELECT COUNT(*) FROM payments WHERE customer_id = ? OR (reference_type = 'customer' AND reference_id = ?)) AS payments_cnt`,
+      req.params.id,
+      customerRow.name,
+      req.params.id,
+      req.params.id,
+    );
+    if (Number(linkedCounts?.sales_cnt || 0) > 0 || Number(linkedCounts?.payments_cnt || 0) > 0) {
+      return res.status(400).json({
+        message: 'لا يمكن حذف هذا العميل لوجود فواتير أو حركات سداد مسجلة باسمه في النظام.',
       });
     }
 

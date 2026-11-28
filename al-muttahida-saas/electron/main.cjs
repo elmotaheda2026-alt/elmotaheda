@@ -86,7 +86,7 @@ let currentApiUrl = 'http://127.0.0.1:4000';
 
 function ensureFirewallRules() {
   if (process.platform !== 'win32') return;
-  const cmdTcp = 'netsh advfirewall firewall show rule name="AlMuttahida ERP Ports TCP" >nul 2>&1 || netsh advfirewall firewall add rule name="AlMuttahida ERP Ports TCP" dir=in action=allow protocol=TCP localport=1433,4000,5000,5173';
+  const cmdTcp = 'netsh advfirewall firewall show rule name="AlMuttahida ERP Ports TCP" >nul 2>&1 || netsh advfirewall firewall add rule name="AlMuttahida ERP Ports TCP" dir=in action=allow protocol=TCP localport=4000,5000,5173';
   const cmdUdp = 'netsh advfirewall firewall show rule name="AlMuttahida ERP Ports UDP" >nul 2>&1 || netsh advfirewall firewall add rule name="AlMuttahida ERP Ports UDP" dir=in action=allow protocol=UDP localport=4001';
   exec(`${cmdTcp} & ${cmdUdp}`, (error) => {
     if (error) {
@@ -128,11 +128,19 @@ function getProgramDataConfigFile() {
 function loadConfig() {
   try {
     const pdConfig = getProgramDataConfigFile();
-    if (fs.existsSync(pdConfig)) {
-      return JSON.parse(fs.readFileSync(pdConfig, 'utf-8').replace(/^\uFEFF/, ''));
+    const hasPd = fs.existsSync(pdConfig);
+    const hasUser = fs.existsSync(CONFIG_FILE);
+    if (hasPd && hasUser) {
+      const pdMtime = fs.statSync(pdConfig).mtimeMs;
+      const userMtime = fs.statSync(CONFIG_FILE).mtimeMs;
+      const newestPath = userMtime >= pdMtime ? CONFIG_FILE : pdConfig;
+      return JSON.parse(fs.readFileSync(newestPath, 'utf-8').replace(/^\uFEFF/, ''));
     }
-    if (fs.existsSync(CONFIG_FILE)) {
+    if (hasUser) {
       return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8').replace(/^\uFEFF/, ''));
+    }
+    if (hasPd) {
+      return JSON.parse(fs.readFileSync(pdConfig, 'utf-8').replace(/^\uFEFF/, ''));
     }
   } catch (e) {
     console.warn('Could not load config:', e.message);
@@ -144,6 +152,7 @@ function saveConfig(config) {
   try {
     const existing = loadConfig() || {};
     const merged = { ...existing, ...config };
+    appConfig = merged;
     const content = JSON.stringify(merged, null, 2);
 
     // 1. Always persist in %APPDATA% (user-writable)

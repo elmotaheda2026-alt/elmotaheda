@@ -50,14 +50,26 @@ export async function createCustomer(customer: Omit<Customer, 'id' | 'createdAt'
 export async function toggleCustomerSued(id: string, isSued: boolean, suedDate?: string): Promise<Customer | null> {
   const customers = getStorage<Customer>(DB_KEYS.CUSTOMERS);
   const index = customers.findIndex(c => c.id === id);
-  if (index === -1) return null;
 
   const now = new Date().toISOString();
   const finalSuedDate = isSued ? (suedDate || now) : undefined;
 
   if (isApiMode()) {
     await api.toggleCustomerSued(id, isSued, finalSuedDate);
+    if (index !== -1) {
+      customers[index] = {
+        ...customers[index],
+        isSued,
+        suedDate: finalSuedDate,
+        updatedAt: now,
+      };
+      setStorage(DB_KEYS.CUSTOMERS, customers);
+      return customers[index];
+    }
+    return { id, isSued, suedDate: finalSuedDate, updatedAt: now } as Customer;
   }
+
+  if (index === -1) return null;
 
   customers[index] = {
     ...customers[index],
@@ -73,18 +85,19 @@ export async function updateCustomer(id: string, updates: Partial<Customer>): Pr
   const customers = getStorage<Customer>(DB_KEYS.CUSTOMERS);
   const index = customers.findIndex(c => c.id === id);
 
-  if (index === -1) {
-    return null;
-  }
-
   // If this is a legal referral toggle only, delegate to toggleCustomerSued safely
   const updateKeys = Object.keys(updates);
-  if (updateKeys.every(k => k === 'isSued' || k === 'suedDate')) {
+  if (updateKeys.length > 0 && updateKeys.every(k => k === 'isSued' || k === 'suedDate')) {
     return toggleCustomerSued(id, !!updates.isSued, updates.suedDate);
   }
 
+  if (index === -1 && !isApiMode()) {
+    return null;
+  }
+
   const requiredFields = ['name', 'phone', 'address', 'city', 'governorate', 'region', 'nationalId'];
-  const merged = { ...customers[index], ...updates } as Customer;
+  const baseCustomer = index !== -1 ? customers[index] : ({ id } as Customer);
+  const merged = { ...baseCustomer, ...updates } as Customer;
   const missing = requiredFields.filter((field) => !(field in merged) || !merged[field as keyof typeof merged]);
   if (missing.length > 0) {
     throw new Error(`الحقول المطلوبة مفقودة في تعديل العميل: ${missing.join(', ')}`);
@@ -94,9 +107,14 @@ export async function updateCustomer(id: string, updates: Partial<Customer>): Pr
     await api.updateCustomer(id, merged);
   }
 
-  customers[index] = { ...merged, updatedAt: new Date().toISOString() };
+  const updatedRecord: Customer = { ...merged, updatedAt: new Date().toISOString() };
+  if (index !== -1) {
+    customers[index] = updatedRecord;
+  } else {
+    customers.push(updatedRecord);
+  }
   setStorage(DB_KEYS.CUSTOMERS, customers);
-  return customers[index];
+  return updatedRecord;
 }
 
 export async function deleteCustomer(id: string): Promise<boolean> {

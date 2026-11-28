@@ -16,8 +16,11 @@ const cairoToday = () => new Intl.DateTimeFormat('en-CA', {
 
 router.get('/aging', async (req, res, next) => {
   try {
-    const referenceDate = String(req.query.date || cairoToday());
-    const referenceTime = new Date(referenceDate).getTime();
+    const rawRefDate = String(req.query.date || cairoToday()).slice(0, 10);
+    let referenceTime = new Date(`${rawRefDate}T12:00:00Z`).getTime();
+    if (Number.isNaN(referenceTime)) {
+      referenceTime = new Date(`${cairoToday()}T12:00:00Z`).getTime();
+    }
     const db = await dbPromise;
     const schedules = await db.all<{
       sale_id: string;
@@ -63,6 +66,7 @@ router.get('/aging', async (req, res, next) => {
       `SELECT s.id, s.invoice_number, s.customer_name, s.remaining, s.date
      FROM sales s
      WHERE s.remaining > 0
+       AND s.status NOT IN ('cancelled', 'completed', 'settled_early')
        AND NOT EXISTS (SELECT 1 FROM installment_schedules sch WHERE sch.sale_id = s.id)`,
     );
 
@@ -106,6 +110,7 @@ router.get('/collection-rate', async (req, res, next) => {
      FROM payments p
      WHERE p.type='in'
        AND p.status='posted'
+       AND NOT (COALESCE(p.affects_customer_balance, 1) = 0 AND p.description LIKE N'تحصيل غرامة%')
        AND (p.sale_id IS NOT NULL OR p.reference_type='sale' OR p.invoice_number IS NOT NULL)
        ${payFilter.clause}`,
       ...payFilter.args,
@@ -128,15 +133,27 @@ router.get('/daily-cash', async (req, res, next) => {
     const db = await dbPromise;
     const dateExpr = normalizedSqlDate('date');
     const incoming = await db.get<{ total: number }>(
-      `SELECT COALESCE(SUM(amount),0) as total FROM payments WHERE type='in' AND status='posted' AND COALESCE(reference_type, '') != 'internal_transfer' AND ${dateExpr} = TRY_CONVERT(DATE, ?)`,
+      `SELECT COALESCE(SUM(amount),0) as total FROM payments WHERE type='in' AND status='posted' AND COALESCE(created_by, '') != 'import' AND COALESCE(reference_type, '') != 'internal_transfer' AND ${dateExpr} = TRY_CONVERT(DATE, ?)`,
       date,
     );
     const outgoing = await db.get<{ total: number }>(
-      `SELECT COALESCE(SUM(amount),0) as total FROM payments WHERE type='out' AND status='posted' AND COALESCE(reference_type, '') != 'internal_transfer' AND ${dateExpr} = TRY_CONVERT(DATE, ?)`,
+      `SELECT COALESCE(SUM(amount),0) as total FROM payments WHERE type='out' AND status='posted' AND COALESCE(created_by, '') != 'import' AND COALESCE(reference_type, '') != 'internal_transfer' AND ${dateExpr} = TRY_CONVERT(DATE, ?)`,
+      date,
+    );
+    const standaloneExp = await db.get<{ total: number }>(
+      `SELECT COALESCE(SUM(e.amount),0) as total
+       FROM expenses e
+       WHERE COALESCE(e.created_by, '') != 'import'
+         AND ${normalizedSqlDate('e.date')} = TRY_CONVERT(DATE, ?)
+         AND NOT EXISTS (
+           SELECT 1 FROM payments p
+           WHERE p.type = 'out' AND p.status = 'posted'
+             AND p.reference_type = 'expense' AND p.reference_id = e.id
+         )`,
       date,
     );
     const cashIn = incoming?.total || 0;
-    const cashOut = outgoing?.total || 0;
+    const cashOut = (outgoing?.total || 0) + (standaloneExp?.total || 0);
     return res.json({ date, cashIn, cashOut, net: cashIn - cashOut });
   } catch (err) {
     return next(err);
@@ -176,7 +193,8 @@ function calculateMonthSpan(startDate: string | null, endDate: string | null) {
   return Math.max(1, inclusiveDays / 30.44);
 }
 
-router.get('/dashboard/metrics', async (req, res) => {
+router.get('/dashboard/metrics', async (req, res, next) => {
+  try {
   const startDate = req.query.startDate ? String(req.query.startDate) : null;
   const endDate = req.query.endDate ? String(req.query.endDate) : null;
   const salesPeriod = buildDateFilter('s.date', startDate, endDate);
@@ -193,6 +211,7 @@ router.get('/dashboard/metrics', async (req, res) => {
         s.date,
         s.total,
         s.paid,
+        s.remaining,
         CASE WHEN s.status = 'settled_early' THEN s.paid ELSE s.total END AS eff_total,
         COUNT(si.id) AS item_count,
         COALESCE(SUM(
@@ -202,13 +221,15 @@ router.get('/dashboard/metrics', async (req, res) => {
         CASE
           WHEN COUNT(si.id) > 0
             THEN SUM(si.quantity * COALESCE(NULLIF(si.unit_cost, 0), pr.purchase_price, 0))
-          ELSE COALESCE(s.subtotal, 0)
+          WHEN COALESCE(s.subtotal, 0) > 0
+            THEN COALESCE(s.subtotal, 0)
+          ELSE (CASE WHEN s.status = 'settled_early' THEN s.paid ELSE s.total END)
         END AS sale_cost
       FROM sales s
       LEFT JOIN sale_items si ON si.sale_id = s.id
       LEFT JOIN products pr ON pr.id = si.product_id
       WHERE s.status <> 'cancelled'
-      GROUP BY s.id, s.invoice_number, s.status, s.date, s.total, s.paid, s.subtotal
+      GROUP BY s.id, s.invoice_number, s.status, s.date, s.total, s.paid, s.remaining, s.subtotal
     )
   `;
 
@@ -273,11 +294,18 @@ router.get('/dashboard/metrics', async (req, res) => {
       ...salesPeriod.args,
     ),
     db.get<MetricRow>(`SELECT COALESCE(SUM(amount),0) AS total FROM expenses WHERE 1 = 1${expensePeriod.clause}`, ...expensePeriod.args),
-    db.get<{ eff_sales: number; cogs: number }>(
+    db.get<{ eff_sales: number; cogs: number; deferred_profits: number }>(
       `${saleCostCte}
        SELECT
          COALESCE(SUM(eff_total), 0) AS eff_sales,
-         COALESCE(SUM(sale_cost), 0) AS cogs
+         COALESCE(SUM(sale_cost), 0) AS cogs,
+         COALESCE(SUM(
+           CASE
+             WHEN remaining > 0 AND eff_total > 0 AND eff_total > sale_cost
+               THEN remaining * ((eff_total - sale_cost) / eff_total)
+             ELSE 0
+           END
+         ), 0) AS deferred_profits
        FROM sale_costs`,
     ),
     db.get<MetricRow>('SELECT COALESCE(SUM(amount),0) AS total FROM expenses'),
@@ -298,6 +326,7 @@ router.get('/dashboard/metrics', async (req, res) => {
          OR (p.sale_id IS NULL AND p.invoice_number IS NOT NULL AND sc.invoice_number = p.invoice_number)
        WHERE p.type = 'in'
          AND p.status = 'posted'
+         AND NOT (COALESCE(p.affects_customer_balance, 1) = 0 AND p.description LIKE N'تحصيل غرامة%')
          AND (p.sale_id IS NOT NULL OR p.reference_type = 'sale' OR p.invoice_number IS NOT NULL)
          ${paymentPeriod.clause}`,
       ...paymentPeriod.args,
@@ -424,36 +453,43 @@ router.get('/dashboard/metrics', async (req, res) => {
     realizedCashCollections,
     realizedSaleMargin,
     realizedProfits: realizedNetProfit,
-    deferredProfits: money((customers?.total || 0) - periodCogs),
+    deferredProfits: money(allTimeSalesSummary?.deferred_profits || 0),
     warehouseProfit: periodWarehouseProfit,
   });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // ── Cached Dashboard Metrics (fast boot endpoint — reads 1 row) ─────────
 
 function mapCacheToResponse(cache: any, opening?: {
+  baseline_capital?: number;
   starting_cash_balance?: number;
   starting_receivables?: number;
   starting_payables?: number;
   starting_inventory_value?: number;
-}) {
+}, profitWithdrawalsTotal = 0) {
   const m = (v: unknown) => Number(Number(v || 0).toFixed(2));
   const startingCash = m(opening?.starting_cash_balance);
   const startingRec = m(opening?.starting_receivables);
   const startingPay = m(opening?.starting_payables);
   const startingInv = m(opening?.starting_inventory_value);
+  const baselineCapital = m(opening?.baseline_capital) > 0 ? m(opening?.baseline_capital) : 8500000;
+  const profitWithdrawals = m(profitWithdrawalsTotal);
   const cashInSafe = m(startingCash + Number(cache.cash_in_total) - Number(cache.cash_out_total));
   const inventoryValue = m(startingInv + Number(cache.inventory_value));
   const totalCustomersBalance = m(startingRec + Number(cache.customer_receivables));
   const totalSuppliersBalance = m(startingPay + Number(cache.supplier_payables));
   const subscribedCapital = m(cache.subscribed_capital);
   const postedCapital = m(Number(cache.capital_deposits) - Number(cache.capital_withdrawals));
-  const paidInCapital = subscribedCapital > 0 ? subscribedCapital : postedCapital > 0 ? postedCapital : 8500000;
+  const paidInCapital = subscribedCapital > 0 ? subscribedCapital : postedCapital > 0 ? postedCapital : baselineCapital;
   const capitalSource = subscribedCapital > 0 ? 'shareholders' : postedCapital > 0 ? 'posted_capital_transactions' : 'system_baseline';
   const allTimeNetProfit = m(Number(cache.all_time_sales) - Number(cache.all_time_cogs) - Number(cache.all_time_expenses));
+  const retainedEarnings = m(allTimeNetProfit - profitWithdrawals);
   const totalAssets = m(cashInSafe + inventoryValue + totalCustomersBalance);
   const totalLiabilities = totalSuppliersBalance;
-  const totalEquity = m(paidInCapital + allTimeNetProfit);
+  const totalEquity = m(paidInCapital + retainedEarnings);
 
   return {
     capital: paidInCapital,
@@ -462,7 +498,7 @@ function mapCacheToResponse(cache: any, opening?: {
     inventoryValue,
     totalCustomersBalance,
     totalSuppliersBalance,
-    retainedEarnings: allTimeNetProfit,
+    retainedEarnings,
     allTimeNetProfit,
     shareholdersEquity: totalEquity,
     totalAssets,
@@ -493,10 +529,13 @@ router.get('/dashboard/metrics-cached', async (_req, res) => {
       if (!cache) return res.status(500).json({ message: 'Failed to compute metrics' });
     }
 
-    const opening = await db.get<any>(
-      'SELECT TOP 1 starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value FROM settings',
-    );
-    return res.json(mapCacheToResponse(cache, opening));
+    const [opening, profitWithdrawalsRow] = await Promise.all([
+      db.get<any>(
+        'SELECT TOP 1 baseline_capital, starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value FROM settings',
+      ),
+      db.get<MetricRow>("SELECT COALESCE(SUM(amount),0) AS total FROM shareholder_transactions WHERE type = 'profit_withdrawal'"),
+    ]);
+    return res.json(mapCacheToResponse(cache, opening, Number(profitWithdrawalsRow?.total || 0)));
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
   }

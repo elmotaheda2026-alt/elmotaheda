@@ -586,15 +586,28 @@ async function insertSaleItemsAndAdjustStock(db: Awaited<typeof dbPromise>, sale
       fulfillmentType,
     );
 
+    if (fulfillmentType === 'stocked') {
+      const prodRow = (await db.get(
+        "SELECT id, name, quantity FROM products WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND fulfillment_type = 'stocked'",
+        item.productId,
+      )) as { id: string; name: string; quantity: number } | undefined;
+      if (prodRow && Number(prodRow.quantity || 0) < Number(item.quantity || 0)) {
+        throw Object.assign(
+          new Error(`الكمية المطلوبة من الصنف «${prodRow.name}» (${item.quantity}) تتجاوز الرصيد المتاح بالمخزن (${prodRow.quantity}).`),
+          { statusCode: 409 },
+        );
+      }
+    }
+
     await db.run(
       `UPDATE products
-       SET quantity = CASE WHEN quantity - ? < 0 THEN 0 ELSE quantity - ? END,
+       SET quantity = quantity - ?,
            updated_at = ?
-       WHERE id = ? AND fulfillment_type = 'stocked'`,
-      item.quantity,
+       WHERE id = ? AND fulfillment_type = 'stocked' AND quantity >= ?`,
       item.quantity,
       now,
       item.productId,
+      item.quantity,
     );
   }
 }
@@ -1057,9 +1070,11 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
       await txDb.run(
         `UPDATE collection_tasks
          SET status = 'completed',
-             notes = COALESCE(notes + ' | ', '') + ?
+             visit_notes = COALESCE(visit_notes + N' | ', N'') + ?,
+             updated_at = ?
          WHERE sale_id = ? AND status NOT IN ('completed', 'cancelled')`,
         `تم التنازل للعقد ${createdInvoiceNumber}`,
+        now,
         oldSale.id,
       );
 
@@ -1074,7 +1089,7 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
           last_edited_by, last_edited_at, created_by, created_at, subtotal, discount, tax,
           payment_method, manual_invoice_ref, sales_rep_id, sales_rep_name, commission_rate, commission_amount,
           installment_months, installment_start_date, upfront_amount, monthly_installment_amount
-        ) VALUES (?, ?, ?, ?, ?, 0, ?, 'pending', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 'installment', ?, ?, ?, NULL, NULL, ?, ?, 0, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, 0, ?, 'pending', ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, 'installment', ?, ?, ?, NULL, NULL, ?, ?, 0, ?)`,
         createdSaleId,
         createdInvoiceNumber,
         newCustomer.id,
@@ -1499,12 +1514,12 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
       remaining,
     });
 
-    return res.status(201).json({ id });
+    return res.status(201).json({ id, invoiceNumber: data.invoiceNumber });
   } catch (error: any) {
     if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'Invoice number already exists' });
     }
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 
@@ -1560,15 +1575,25 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
     }
 
     await db.withTransaction(async (txDb) => {
-      const lockedSale = await txDb.get(
-        'SELECT paid, locked FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
+      const lockedSale = (await txDb.get(
+        'SELECT * FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
         req.params.id,
-      );
+      )) as SaleRow | undefined;
       if (!lockedSale || Number(lockedSale.paid || 0) > 0 || lockedSale.locked === 1 || lockedSale.locked === true) {
         throw Object.assign(new Error('Cannot edit a sale that has payments or is locked'), { statusCode: 409 });
       }
-      if (data.replaceAutoPurchases && linkedPurchases.length > 0) {
-        await undoLinkedAutoPurchases(txDb, linkedPurchases, now);
+      if (String(lockedSale.notes || '').includes('عقد منقول بالتنازل')) {
+        throw Object.assign(new Error('لا يمكن تعديل عقد منقول بالتنازل حفاظاً على سلامة الحسابات والمخزون.'), { statusCode: 409 });
+      }
+      const txLinkedPurchases = await getLinkedAutoPurchases(txDb, lockedSale.invoice_number);
+      if (txLinkedPurchases.some((p) => Number(p.paid || 0) > 0)) {
+        throw Object.assign(
+          new Error('لا يمكن تعديل الفاتورة لوجود فواتير شراء تلقائية مرتبطة بها مسددة جزئياً أو كلياً للمورد.'),
+          { statusCode: 409 },
+        );
+      }
+      if (data.replaceAutoPurchases && txLinkedPurchases.length > 0) {
+        await undoLinkedAutoPurchases(txDb, txLinkedPurchases, now);
       }
       const oldItems = (await txDb.all(
         'SELECT * FROM sale_items WHERE sale_id = ?',
@@ -1588,12 +1613,12 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
 
       await txDb.run(
         `UPDATE customers
-         SET balance = balance - ?,
+         SET balance = ROUND(balance - ?, 2),
              updated_at = ?
          WHERE id = ?`,
-        existing.remaining,
+        lockedSale.remaining,
         now,
-        existing.customer_id,
+        lockedSale.customer_id,
       );
 
       await txDb.run('DELETE FROM sale_items WHERE sale_id = ?', req.params.id);
@@ -1664,7 +1689,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
     if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'Invoice number already exists' });
     }
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 
@@ -1688,26 +1713,42 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
       return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن حذف فواتيرها إلا بواسطة المدير.' });
     }
 
-    const oldItems = (await db.all(
-      'SELECT * FROM sale_items WHERE sale_id = ?',
-      req.params.id,
-    )) as SaleItemRow[];
-
-    const linkedPurchases = await getLinkedAutoPurchases(db, existing.invoice_number);
+    let deletedItemsCount = 0;
+    let deletedInvoiceNumber = existing.invoice_number;
+    let deletedCustomerId = existing.customer_id;
+    let deletedTotal = existing.total;
+    let deletedRemaining = existing.remaining;
     let linkedPurchaseIds: string[] = [];
 
     await db.withTransaction(async (txDb) => {
-      const lockedSale = await txDb.get(
-        'SELECT paid, locked, notes FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
+      const lockedSale = (await txDb.get(
+        'SELECT * FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
         req.params.id,
-      );
+      )) as SaleRow | undefined;
       if (!lockedSale || Number(lockedSale.paid || 0) > 0 || lockedSale.locked === 1 || lockedSale.locked === true) {
         throw Object.assign(new Error('لا يمكن حذف تعاقد تم تحصيل مدفوعات عليه'), { statusCode: 409 });
       }
       if (String(lockedSale.notes || '').includes('عقد منقول بالتنازل')) {
         throw Object.assign(new Error('لا يمكن حذف عقد منقول بالتنازل؛ استخدم المرتجع أو التنازل حفاظاً على سلامة الحسابات والمخزون.'), { statusCode: 409 });
       }
-      for (const item of oldItems) {
+      const txLinkedPurchases = await getLinkedAutoPurchases(txDb, lockedSale.invoice_number);
+      if (txLinkedPurchases.some((p) => Number(p.paid || 0) > 0)) {
+        throw Object.assign(
+          new Error('لا يمكن حذف الفاتورة لوجود فواتير شراء تلقائية مرتبطة بها مسددة جزئياً أو كلياً للمورد.'),
+          { statusCode: 409 },
+        );
+      }
+      const txOldItems = (await txDb.all(
+        'SELECT * FROM sale_items WHERE sale_id = ?',
+        req.params.id,
+      )) as SaleItemRow[];
+      deletedItemsCount = txOldItems.length;
+      deletedInvoiceNumber = lockedSale.invoice_number;
+      deletedCustomerId = lockedSale.customer_id;
+      deletedTotal = lockedSale.total;
+      deletedRemaining = lockedSale.remaining;
+
+      for (const item of txOldItems) {
         await txDb.run(
           `UPDATE products
            SET quantity = quantity + ?,
@@ -1719,16 +1760,16 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
         );
       }
 
-      linkedPurchaseIds = await undoLinkedAutoPurchases(txDb, linkedPurchases, now);
+      linkedPurchaseIds = await undoLinkedAutoPurchases(txDb, txLinkedPurchases, now);
 
       await txDb.run(
         `UPDATE customers
          SET balance = ROUND(balance - ?, 2),
              updated_at = ?
          WHERE id = ?`,
-        existing.remaining,
+        lockedSale.remaining,
         now,
-        existing.customer_id,
+        lockedSale.customer_id,
       );
 
       await txDb.run(
@@ -1738,7 +1779,7 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
             OR invoice_number = ?`,
         req.params.id,
         req.params.id,
-        existing.invoice_number,
+        lockedSale.invoice_number,
       );
       await txDb.run('DELETE FROM collection_tasks WHERE sale_id = ?', req.params.id);
       await txDb.run('DELETE FROM reschedule_requests WHERE sale_id = ?', req.params.id);
@@ -1749,17 +1790,17 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
     });
 
     await audit('sale.delete', 'sale', req.params.id, req.user?.name || 'system', {
-      invoiceNumber: existing.invoice_number,
-      customerId: existing.customer_id,
-      total: existing.total,
-      remaining: existing.remaining,
-      itemsCount: oldItems.length,
+      invoiceNumber: deletedInvoiceNumber,
+      customerId: deletedCustomerId,
+      total: deletedTotal,
+      remaining: deletedRemaining,
+      itemsCount: deletedItemsCount,
       deletedAutoPurchaseIds: linkedPurchaseIds,
     });
 
     return res.json({ message: 'Sale deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 
@@ -2046,17 +2087,30 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
       if (!lockedSale || lockedSale.status === 'cancelled' || lockedSale.status === 'settled_early') {
         throw Object.assign(new Error('لا يمكن ترحيل قسط على عقد ملغى أو مسوى بالكامل'), { statusCode: 409 });
       }
-      const lockedTarget = await tx.get<ScheduleRow>(
-        'SELECT * FROM installment_schedules WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
-        target.id,
+      const lockedSchedules = await tx.all<ScheduleRow>(
+        'SELECT * FROM installment_schedules WITH (UPDLOCK, ROWLOCK) WHERE sale_id = ? ORDER BY month_index ASC',
+        saleId,
       );
+      const lockedTargetIndex = lockedSchedules.findIndex((s) => s.id === target.id);
+      const lockedTarget = lockedTargetIndex >= 0 ? lockedSchedules[lockedTargetIndex] : undefined;
       if (!lockedTarget || lockedTarget.status === 'paid' || lockedTarget.status === 'settled_early') {
         throw Object.assign(new Error('تم سداد هذا القسط بالفعل من جهاز آخر، يرجى تحديث الصفحة.'), { statusCode: 409 });
       }
+      // Refresh pre-transaction snapshot reference so audit log captures exact locked state
+      schedules.splice(0, schedules.length, ...lockedSchedules);
+
       if (strategy === 'shift_subsequent') {
         const targetNewAmount = penaltyPaymentType === 'add_to_debt' && penalty > 0
-          ? roundMoney(target.amount + penalty)
-          : target.amount;
+          ? roundMoney(lockedTarget.amount + penalty)
+          : lockedTarget.amount;
+
+        // Calculate actual month delta between old and new due dates (at least 1 month)
+        const oldD = new Date(`${String(lockedTarget.due_date || '').slice(0, 10)}T12:00:00Z`);
+        const newD = new Date(`${String(newDueDateIso || '').slice(0, 10)}T12:00:00Z`);
+        const rawMonthDelta = !Number.isNaN(oldD.getTime()) && !Number.isNaN(newD.getTime())
+          ? (newD.getUTCFullYear() - oldD.getUTCFullYear()) * 12 + (newD.getUTCMonth() - oldD.getUTCMonth())
+          : 1;
+        const shiftMonths = Math.max(1, rawMonthDelta);
 
         await tx.run(
           'UPDATE installment_schedules SET due_date = ?, amount = ?, deferred = 1, deferred_at = ?, notes = ? WHERE id = ?',
@@ -2064,14 +2118,14 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
           targetNewAmount,
           now,
           'تم ترحيل القسط وتعديل تاريخ الاستحقاق',
-          target.id,
+          lockedTarget.id,
         );
 
-        // Shift subsequent unpaid installments forward by 1 month using robust calendar math
-        for (let i = targetIndex + 1; i < schedules.length; i++) {
-          const sch = schedules[i];
+        // Shift subsequent unpaid installments forward by actual month delta
+        for (let i = lockedTargetIndex + 1; i < lockedSchedules.length; i++) {
+          const sch = lockedSchedules[i];
           if (sch.status !== 'paid' && sch.status !== 'settled_early') {
-            const shiftedDate = addMonths(sch.due_date, 1);
+            const shiftedDate = addMonths(sch.due_date, shiftMonths);
             await tx.run(
               'UPDATE installment_schedules SET due_date = ? WHERE id = ?',
               shiftedDate,
@@ -2080,15 +2134,18 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
           }
         }
       } else if (strategy === 'merge_next') {
-        const nextIndex = schedules.findIndex(
-          (s, idx) => idx > targetIndex && s.status !== 'paid' && s.status !== 'settled_early',
+        const nextIndex = lockedSchedules.findIndex(
+          (s, idx) => idx > lockedTargetIndex && s.status !== 'paid' && s.status !== 'settled_early',
         );
         if (nextIndex === -1) {
-          throw new Error('لا يوجد قسط قادم لدمج هذا القسط معه. يرجى استخدام استراتيجية إزاحة الأقساط شهراً للأمام.');
+          throw Object.assign(
+            new Error('لا يوجد قسط قادم لدمج هذا القسط معه. يرجى استخدام استراتيجية إزاحة الأقساط شهراً للأمام.'),
+            { statusCode: 400 },
+          );
         }
 
-        const nextSch = schedules[nextIndex];
-        const unpaidTargetAmount = roundMoney(target.amount - target.paid_amount);
+        const nextSch = lockedSchedules[nextIndex];
+        const unpaidTargetAmount = roundMoney(lockedTarget.amount - lockedTarget.paid_amount);
         const extraFromPenalty = penaltyPaymentType === 'add_to_debt' && penalty > 0 ? penalty : 0;
         const nextNewAmount = roundMoney(nextSch.amount + unpaidTargetAmount + extraFromPenalty);
 
@@ -2097,7 +2154,7 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
           'UPDATE installment_schedules SET amount = ?, deferred = 1, deferred_at = ?, notes = ? WHERE id = ?',
           nextNewAmount,
           now,
-          `مدمج مع القسط ${target.month_index}`,
+          `مدمج مع القسط ${lockedTarget.month_index}`,
           nextSch.id,
         );
 
@@ -2112,7 +2169,7 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
            WHERE id = ?`,
           now,
           `تم ترحيله ودمجه مع القسط ${nextSch.month_index}`,
-          target.id,
+          lockedTarget.id,
         );
       }
 
@@ -2278,10 +2335,10 @@ router.post('/:id/reschedule', requirePermission('sales:reschedule'), async (req
     let monthlyAmount = 0;
 
     await db.withTransaction(async (txDb: typeof db) => {
-      const lockedSale = await txDb.get<SaleRow>(
+      const lockedSale = (await txDb.get(
         'SELECT * FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
         req.params.id,
-      );
+      )) as SaleRow | undefined;
       if (!lockedSale || lockedSale.status === 'cancelled' || lockedSale.status === 'settled_early') {
         throw Object.assign(new Error('لا يمكن إعادة جدولة تعاقد ملغى أو مسوى'), { statusCode: 409 });
       }
@@ -2539,8 +2596,37 @@ router.post('/:id/undo-defer-installment', requirePermission('sales:reschedule')
 
       const penaltyFee = roundMoney(Number(matchedPayload.penaltyFee || 0));
       const penaltyPaymentType = matchedPayload.penaltyPaymentType;
+      const originalInstallmentId = matchedPayload.installmentId || installmentId;
 
       await db.withTransaction(async (tx: typeof db) => {
+        const lockedSale = await tx.get<SaleRow>('SELECT * FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?', saleId);
+        if (!lockedSale) {
+          throw Object.assign(new Error('لم يتم العثور على عقد البيع'), { statusCode: 404 });
+        }
+        const lockedSchedules = await tx.all<ScheduleRow>(
+          'SELECT * FROM installment_schedules WITH (UPDLOCK, ROWLOCK) WHERE sale_id = ? ORDER BY month_index ASC',
+          saleId,
+        );
+        const liveTarget = lockedSchedules.find((s) => s.id === installmentId);
+        const liveIsDeferred = liveTarget && (liveTarget.deferred === 1 || liveTarget.deferred === true || Boolean(liveTarget.notes?.includes('مرحّل') || liveTarget.notes?.includes('مدمج') || liveTarget.notes?.includes('تم ترحيل')));
+        if (!liveIsDeferred) {
+          throw Object.assign(new Error('تم التراجع عن ترحيل هذا القسط بالفعل.'), { statusCode: 409 });
+        }
+
+        for (const prevSch of prevSchedules) {
+          const liveSch = lockedSchedules.find((s) => s.id === prevSch.id);
+          if (liveSch && roundMoney(Number(liveSch.paid_amount)) > roundMoney(Number(prevSch.paid_amount || 0)) + 0.01) {
+            throw Object.assign(
+              new Error(`تم تحصيل مبالغ على القسط ${liveSch.month_index} بعد الترحيل. يرجى عكس الإيصالات المسددة أولاً قبل التراجع عن الترحيل.`),
+              { statusCode: 409 },
+            );
+          }
+        }
+
+        const liveScheduleSum = roundMoney(lockedSchedules.reduce((sum, s) => sum + Number(s.amount || 0), 0));
+        const restoredScheduleSum = roundMoney(prevSchedules.reduce((sum, s) => sum + Number(s.amount || 0), 0));
+        const netDebtDelta = roundMoney(liveScheduleSum - restoredScheduleSum);
+
         for (const prevSch of prevSchedules) {
           await tx.run(
             `UPDATE installment_schedules
@@ -2557,7 +2643,7 @@ router.post('/:id/undo-defer-installment', requirePermission('sales:reschedule')
           );
         }
 
-        if (penaltyFee > 0 && penaltyPaymentType === 'add_to_debt') {
+        if (Math.abs(netDebtDelta) > 0.005) {
           await tx.run(
             `UPDATE sales
              SET total = ROUND(total - ?, 2),
@@ -2565,25 +2651,26 @@ router.post('/:id/undo-defer-installment', requirePermission('sales:reschedule')
                  last_edited_by = ?,
                  last_edited_at = ?
              WHERE id = ?`,
-            penaltyFee,
-            penaltyFee,
+            netDebtDelta,
+            netDebtDelta,
             req.user?.name || 'system',
             now,
             saleId,
           );
           await tx.run(
             'UPDATE customers SET balance = ROUND(balance - ?, 2), updated_at = ? WHERE id = ?',
-            penaltyFee,
+            netDebtDelta,
             now,
-            sale.customer_id,
+            lockedSale.customer_id,
           );
-        } else if (penaltyFee > 0 && penaltyPaymentType === 'collect_cash') {
+        }
+        if (penaltyFee > 0 && penaltyPaymentType === 'collect_cash') {
           await tx.run(
             `UPDATE payments
              SET status = 'voided'
              WHERE sale_id = ? AND installment_id = ? AND status = 'posted' AND type = 'in' AND amount = ? AND description LIKE N'%غرامة تأخير/ترحيل%'`,
             saleId,
-            installmentId,
+            originalInstallmentId,
             penaltyFee,
           );
         }

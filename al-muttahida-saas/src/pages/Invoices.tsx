@@ -910,7 +910,10 @@ export default function Invoices() {
     0,
   );
   const preTaxTotal = rawSubtotal - rawDiscountAmount;
-  const upfrontAgainstItems = Math.min(Math.max(paidAmount, 0), Math.max(preTaxTotal, 0));
+  const upfrontAgainstItems =
+    paymentMethod === 'installment'
+      ? Math.min(Math.max(paidAmount, 0), Math.max(preTaxTotal, 0))
+      : 0;
 
   const draftRows = useMemo(() => {
     return draftItems.map((item) => {

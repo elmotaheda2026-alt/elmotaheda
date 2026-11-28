@@ -11,7 +11,7 @@ import { hashPassword, uid } from '../utils.js';
 import { getAutoBackupConfig, updateAutoBackupConfig, performAutoBackup } from '../autoBackupService.js';
 
 const router = Router();
-router.use(requireAuth, requirePermission('settings:manage'));
+router.use(requireAuth, requireAdmin);
 
 const BACKUP_VERSION = 1;
 const BACKUP_KEY_NAMES = [
@@ -435,6 +435,43 @@ export function generateSqlBackup(backup: BackupFile): string {
         .join(', ');
 
       lines.push('INSERT INTO ' + tableName + ' (' + colNames + ') VALUES (' + valStrings + ');');
+
+      // Emit child table rows for sales (sale_items, installment_schedules) and purchases (purchase_items)
+      const sqlVal = (v: unknown) => {
+        if (v === null || v === undefined) return 'NULL';
+        if (typeof v === 'number') return String(v);
+        if (typeof v === 'boolean') return v ? '1' : '0';
+        if (typeof v === 'object') return "N'" + JSON.stringify(v).replace(/'/g, "''") + "'";
+        return "N'" + String(v).replace(/'/g, "''") + "'";
+      };
+      if (tableName === 'sales') {
+        if (Array.isArray(row.items)) {
+          for (const it of row.items) {
+            if (!it || typeof it !== 'object') continue;
+            const itCols = Object.keys(it);
+            if (itCols.length > 0) {
+              lines.push('INSERT INTO sale_items (' + itCols.join(', ') + ') VALUES (' + itCols.map((c) => sqlVal(it[c])).join(', ') + ');');
+            }
+          }
+        }
+        if (Array.isArray(row.financing?.schedules)) {
+          for (const sch of row.financing.schedules) {
+            if (!sch || typeof sch !== 'object') continue;
+            const schCols = Object.keys(sch);
+            if (schCols.length > 0) {
+              lines.push('INSERT INTO installment_schedules (' + schCols.join(', ') + ') VALUES (' + schCols.map((c) => sqlVal(sch[c])).join(', ') + ');');
+            }
+          }
+        }
+      } else if (tableName === 'purchases' && Array.isArray(row.items)) {
+        for (const it of row.items) {
+          if (!it || typeof it !== 'object') continue;
+          const itCols = Object.keys(it);
+          if (itCols.length > 0) {
+            lines.push('INSERT INTO purchase_items (' + itCols.join(', ') + ') VALUES (' + itCols.map((c) => sqlVal(it[c])).join(', ') + ');');
+          }
+        }
+      }
     }
     lines.push('');
   }
@@ -442,7 +479,7 @@ export function generateSqlBackup(backup: BackupFile): string {
   lines.push('COMMIT TRANSACTION;');
   lines.push('');
   lines.push('/* AL_MUTTAHIDA_SQL_BACKUP_PAYLOAD_START');
-  lines.push(JSON.stringify(backup));
+  lines.push(JSON.stringify(backup).replace(/\*\//g, '*\\/'));
   lines.push('AL_MUTTAHIDA_SQL_BACKUP_PAYLOAD_END */');
   lines.push('');
 
@@ -810,16 +847,26 @@ router.post('/restore-backup', requireAdmin, async (req: AuthedRequest, res) => 
   if (precheckUsers.length === 0) {
     return res.status(400).json({ message: 'ملف النسخة الاحتياطية لا يحتوي على أي مستخدمين — تم إلغاء الاستعادة لحماية النظام.' });
   }
+  const hasActiveAdmin = precheckUsers.some(
+    (u) => String(u?.role || '').toLowerCase() === 'admin' && u?.is_active !== 0 && u?.is_active !== false && u?.isActive !== false,
+  );
+  if (!hasActiveAdmin) {
+    return res.status(400).json({
+      message: 'ملف النسخة الاحتياطية لا يحتوي على حساب مدير نظام (admin) نشط — تم إلغاء الاستعادة لتفادي قفل النظام.',
+    });
+  }
 
-  const db = await dbPromise;
-  await ensureSettingsBackupColumns(db);
-
-  const pool = await poolPromise;
-  const trx: any = new (sql as any).Transaction(pool);
-
-  let restoreStep = 'starting restore';
+  let trx: any = null;
+  let restoreStep = 'initializing restore';
 
   try {
+    const db = await dbPromise;
+    await ensureSettingsBackupColumns(db);
+
+    const pool = await poolPromise;
+    trx = new (sql as any).Transaction(pool);
+    restoreStep = 'starting restore';
+
     await trx.begin();
     const { restoredCounts } = await restoreBackupInTransaction(trx, payload, (step) => {
       restoreStep = step;

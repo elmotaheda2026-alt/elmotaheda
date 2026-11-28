@@ -498,8 +498,11 @@ export default function Settings() {
     try {
       const testRes = await testServerUrl(clientIp);
       if (!testRes.ok) throw new Error(testRes.message || 'connection failed');
+      const electronApi = (window as any)?.electronAPI;
+      if (electronApi?.saveConfig) {
+        await electronApi.saveConfig({ mode: 'client', serverUrl: clientIp.trim(), host: clientIp.trim() });
+      }
       setServerApiUrl(clientIp);
-      await saveDbConfig({ host: clientIp.trim(), port: 1433, database: 'AlMuttahida_New', mode: 'client' });
       setConnStatus('connected');
       setConnSaved(true);
       showToast('تم ربط الجهاز الفرعي بالخادم الرئيسي وحفظ الإعدادات بنجاح', 'success');
@@ -1455,8 +1458,10 @@ export default function Settings() {
                 )}
               </div>
 
-              {!autoBackupCollapsed && autoBackupConfig.enabled && (
+              {!autoBackupCollapsed && (
                 <div className="space-y-4 pt-1">
+                  {autoBackupConfig.enabled && (
+                    <>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       مسار مجلد الحفظ التلقائي (Destination Directory)
@@ -1559,6 +1564,8 @@ export default function Settings() {
                       <CheckCircle2 size={16} className="text-emerald-600" />
                       {manualBackupSuccessMsg}
                     </div>
+                  )}
+                    </>
                   )}
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">

@@ -193,7 +193,7 @@ export default function LegalDocumentsPrintModal({
     signatoryPhone = g.phone;
     fileTitle = 'ملف الضامن الثاني';
   } else if (selectedSignatory === 'guarantor3' && effectiveGuarantors?.[2]) {
-    const g = customer.guarantors[2];
+    const g = effectiveGuarantors[2]!;
     signatoryName = g.name;
     signatoryAddress = g.address;
     signatoryNationalId = g.nationalId;
@@ -231,7 +231,7 @@ export default function LegalDocumentsPrintModal({
       phone = g.phone;
       title = 'ملف الضامن الثاني';
     } else if (partyKey === 'guarantor3' && effectiveGuarantors?.[2]) {
-      const g = customer.guarantors[2];
+      const g = effectiveGuarantors[2]!;
       name = g.name;
       address = g.address;
       nationalId = g.nationalId;

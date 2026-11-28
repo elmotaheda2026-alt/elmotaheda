@@ -16,7 +16,7 @@ const salesRepSchema = z.object({
   area: z.string().default(''),
   target: z.number().nonnegative().default(0),
   achieved: z.number().nonnegative().default(0),
-  commission: z.number().nonnegative().default(0),
+  commission: z.number().min(0).max(100).default(0),
   isActive: z.boolean().default(true),
 });
 
@@ -24,7 +24,14 @@ const salesRepSchema = z.object({
 router.get('/', requireAnyPermission('sales:read', 'reports:read'), async (_req, res) => {
   try {
     const db = await dbPromise;
-    const rows = await db.all('SELECT * FROM sales_reps ORDER BY created_at DESC');
+    const rows = await db.all(
+      `SELECT r.*,
+              COALESCE((SELECT SUM(CASE WHEN s.status = 'settled_early' THEN s.paid ELSE s.total END)
+                        FROM sales s
+                        WHERE s.sales_rep_id = r.id AND s.status != 'cancelled'), 0) AS live_achieved
+       FROM sales_reps r
+       ORDER BY r.created_at DESC`,
+    );
     const mapped = rows.map((row: any) => ({
       id: row.id,
       name: row.name,
@@ -33,7 +40,7 @@ router.get('/', requireAnyPermission('sales:read', 'reports:read'), async (_req,
       address: row.address,
       area: row.area,
       target: Number(row.target),
-      achieved: Number(row.achieved),
+      achieved: Math.max(Number(row.achieved || 0), Number(row.live_achieved || 0)),
       commission: Number(row.commission),
       isActive: row.is_active === 1 || row.is_active === true,
       createdAt: formatDate(row.created_at),
@@ -92,10 +99,13 @@ router.put('/:id', requirePermission('users:manage'), async (req: AuthedRequest,
 
   try {
     const db = await dbPromise;
-    const existing = await db.get('SELECT id FROM sales_reps WHERE id = ?', req.params.id);
+    const existing = await db.get<{ id: string; achieved: number }>('SELECT id, achieved FROM sales_reps WHERE id = ?', req.params.id);
     if (!existing) {
       return res.status(404).json({ message: 'Sales representative not found' });
     }
+
+    const hasExplicitAchieved = req.body && Object.prototype.hasOwnProperty.call(req.body, 'achieved') && req.body.achieved !== undefined;
+    const nextAchieved = hasExplicitAchieved ? data.achieved : Number(existing.achieved || 0);
 
     await db.run(
       `UPDATE sales_reps
@@ -107,7 +117,7 @@ router.put('/:id', requirePermission('users:manage'), async (req: AuthedRequest,
       data.address,
       data.area,
       data.target,
-      data.achieved,
+      nextAchieved,
       data.commission,
       data.isActive ? 1 : 0,
       req.params.id,

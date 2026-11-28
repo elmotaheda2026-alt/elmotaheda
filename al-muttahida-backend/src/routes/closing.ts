@@ -8,6 +8,23 @@ import { audit } from '../audit.js';
 const router = Router();
 router.use(requireAuth);
 
+function normalizePeriodDate(periodType: 'daily' | 'monthly', raw: string): string | null {
+  const s = String(raw || '').trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+  if (isoMatch) {
+    if (periodType === 'monthly') return `${isoMatch[1]}-${isoMatch[2]}`;
+    if (isoMatch[3]) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+    return null;
+  }
+  const dmyMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (dmyMatch) {
+    return periodType === 'monthly'
+      ? `${dmyMatch[3]}-${dmyMatch[2]}`
+      : `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+  }
+  return null;
+}
+
 router.post('/close', requirePermission('closing:write'), async (req: AuthedRequest, res, next) => {
   try {
     const schema = z.object({
@@ -18,8 +35,13 @@ router.post('/close', requirePermission('closing:write'), async (req: AuthedRequ
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: 'Invalid payload' });
 
+    const normalizedDate = normalizePeriodDate(parsed.data.periodType, parsed.data.periodDate);
+    if (!normalizedDate) {
+      return res.status(400).json({ message: 'صيغة تاريخ الفترة غير صالحة (المطلوب YYYY-MM-DD أو YYYY-MM)' });
+    }
+
     const db = await dbPromise;
-    const existing = await db.get<{ id: string; status: string }>('SELECT id, status FROM closing_periods WHERE period_type = ? AND period_date = ?', parsed.data.periodType, parsed.data.periodDate);
+    const existing = await db.get<{ id: string; status: string }>('SELECT id, status FROM closing_periods WHERE period_type = ? AND period_date = ?', parsed.data.periodType, normalizedDate);
     if (existing?.status === 'closed') return res.status(409).json({ message: 'Period already closed' });
 
     if (!existing) {
@@ -28,7 +50,7 @@ router.post('/close', requirePermission('closing:write'), async (req: AuthedRequ
          VALUES (?, ?, ?, 'closed', ?, ?, ?)`,
         uid(),
         parsed.data.periodType,
-        parsed.data.periodDate,
+        normalizedDate,
         req.user?.name || 'system',
         new Date().toISOString(),
         parsed.data.notes || null,
@@ -44,7 +66,7 @@ router.post('/close', requirePermission('closing:write'), async (req: AuthedRequ
         existing.id,
       );
     }
-    await audit('period.close', 'closing_period', existing?.id || 'new', req.user?.name || 'system', parsed.data);
+    await audit('period.close', 'closing_period', existing?.id || 'new', req.user?.name || 'system', { ...parsed.data, periodDate: normalizedDate });
     return res.json({ message: 'Closed' });
   } catch (err) {
     return next(err);
@@ -61,11 +83,16 @@ router.post('/reopen', requireAdmin, async (req: AuthedRequest, res, next) => {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: 'بيانات غير صالحة' });
 
+    const normalizedDate = normalizePeriodDate(parsed.data.periodType, parsed.data.periodDate);
+    if (!normalizedDate) {
+      return res.status(400).json({ message: 'صيغة تاريخ الفترة غير صالحة (المطلوب YYYY-MM-DD أو YYYY-MM)' });
+    }
+
     const db = await dbPromise;
     const existing = await db.get<{ id: string; status: string }>(
       'SELECT id, status FROM closing_periods WHERE period_type = ? AND period_date = ?',
       parsed.data.periodType,
-      parsed.data.periodDate,
+      normalizedDate,
     );
     if (!existing || existing.status !== 'closed') {
       return res.status(404).json({ message: 'هذه الفترة غير مغلقة حالياً' });

@@ -184,6 +184,7 @@ export default function Payments() {
   const [editingInstallmentModal, setEditingInstallmentModal] = useState<{
     schedule: InstallmentSchedule;
     payment: Payment;
+    allPayments: Payment[];
     amount: number;
     date: string;
     description: string;
@@ -513,11 +514,15 @@ export default function Payments() {
     }
   };
 
-    // Automatic daily closing (at 23:59 / midnight, and catch up all unclosed days since the last closed day)
+  const hasRunAutoCloseRef = React.useRef(false);
+
+  // Automatic daily closing (at 23:59 / midnight, and catch up all unclosed days since the last closed day)
   useEffect(() => {
     if (loading || !hasPermission(user, 'closing:write')) return;
 
     const checkAndAutoClose = async () => {
+      if (hasRunAutoCloseRef.current) return;
+      hasRunAutoCloseRef.current = true;
       try {
         const existingPeriods = getClosingPeriods();
         const closedDailyDates = existingPeriods
@@ -526,22 +531,23 @@ export default function Payments() {
           .filter(Boolean)
           .sort();
 
-        const yDate = new Date();
-        yDate.setDate(yDate.getDate() - 1);
-        const yesterdayStr = toYYYYMMDD(yDate.toISOString());
+        const addDaysYmd = (ymd: string, days: number): string => {
+          const d = new Date(`${ymd}T12:00:00Z`);
+          d.setUTCDate(d.getUTCDate() + days);
+          return d.toISOString().slice(0, 10);
+        };
+
+        const todayYmd = today();
+        const yesterdayStr = addDaysYmd(todayYmd, -1);
         if (!yesterdayStr) return;
 
         // Start from the day after the latest closed daily period (capped at 31 days back), or just yesterday
-        const minStart = new Date(yDate);
-        minStart.setDate(minStart.getDate() - 30);
-        const minStartStr = toYYYYMMDD(minStart.toISOString());
+        const minStartStr = addDaysYmd(yesterdayStr, -30);
 
         let startDateStr = yesterdayStr;
         if (closedDailyDates.length > 0) {
           const latestClosed = closedDailyDates[closedDailyDates.length - 1];
-          const nextDay = new Date(`${latestClosed}T00:00:00`);
-          nextDay.setDate(nextDay.getDate() + 1);
-          const nextDayStr = toYYYYMMDD(nextDay.toISOString());
+          const nextDayStr = addDaysYmd(latestClosed, 1);
           if (nextDayStr && nextDayStr <= yesterdayStr) {
             startDateStr = nextDayStr < minStartStr ? minStartStr : nextDayStr;
           } else {
@@ -550,12 +556,10 @@ export default function Payments() {
         }
 
         const closedSet = new Set(closedDailyDates);
-        const cursor = new Date(`${startDateStr}T00:00:00`);
-        const end = new Date(`${yesterdayStr}T00:00:00`);
+        let dayStr = startDateStr;
         let didCloseAny = false;
 
-        while (cursor <= end) {
-          const dayStr = toYYYYMMDD(cursor.toISOString());
+        while (dayStr <= yesterdayStr) {
           if (dayStr && !closedSet.has(dayStr)) {
             let yIn = 0;
             let yOut = 0;
@@ -583,7 +587,7 @@ export default function Payments() {
             });
             didCloseAny = true;
           }
-          cursor.setDate(cursor.getDate() + 1);
+          dayStr = addDaysYmd(dayStr, 1);
         }
 
         if (didCloseAny) {
@@ -638,7 +642,7 @@ export default function Payments() {
     }, msUntilClose);
 
     return () => clearTimeout(timerId);
-  }, [user, payments, expenses, closingTotalIn, closingTotalOut, closingNet]);
+  }, [user?.id, loading]);
 
   const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
 
@@ -663,6 +667,20 @@ export default function Payments() {
       return String(b.date || '').localeCompare(String(a.date || ''));
     });
   }, [incomingForm.customerId, sales, selectedCustomer]);
+
+  useEffect(() => {
+    if (!incomingForm.customerId || customerSales.length === 0) return;
+    const isCurrentValid = customerSales.some((s) => s.id === incomingForm.saleId);
+    if (!isCurrentValid) {
+      setIncomingForm((current) => ({
+        ...current,
+        saleId: customerSales[0].id,
+        installmentId: '',
+        amount: 0,
+        description: '',
+      }));
+    }
+  }, [incomingForm.customerId, incomingForm.saleId, customerSales]);
 
   const selectedSale = customerSales.find((sale) => sale.id === incomingForm.saleId) || null;
 
@@ -694,12 +712,16 @@ export default function Payments() {
 
   const totalRemainingUnpaid = selectedSale ? Number(selectedSale.remaining || 0) : 0;
 
-  // Calculate suggested early settlement discount based on unearned profit of remaining months vs contract duration
+  // Calculate suggested early settlement discount based on unearned profit of FUTURE installments only (dueDate > settlement date)
   const earlySettlementMetrics = useMemo(() => {
+    const settlementDate = toYYYYMMDD(incomingForm.date) || today();
     if (!selectedSale) {
       return {
+        settlementDate,
         totalMonths: 0,
         paidMonths: 0,
+        overdueMonths: 0,
+        futureMonths: 0,
         remainingMonths: 0,
         totalProfit: 0,
         profitPerMonth: 0,
@@ -713,10 +735,31 @@ export default function Payments() {
     );
 
     const schedules = selectedSale.financing?.schedules || [];
-    const paidMonths = schedules.filter((s) => s.status === 'paid' || s.status === 'settled_early' || (s.amount > 0 && s.paidAmount >= s.amount)).length;
-    const remainingMonths = schedules.length > 0
-      ? schedules.filter((s) => s.status !== 'paid' && s.status !== 'settled_early' && !(s.amount > 0 && s.paidAmount >= s.amount)).length
-      : Math.max(0, totalMonths - paidMonths);
+    const paidMonths = schedules.filter((s) => s.status === 'paid' || s.status === 'settled_early' || (s.amount > 0 && s.paidAmount >= s.amount - 0.01)).length;
+
+    let overdueMonthsExact = 0;
+    let futureMonthsExact = 0;
+    if (schedules.length > 0) {
+      for (const s of schedules) {
+        if (s.status === 'paid' || s.status === 'settled_early') continue;
+        const amt = Number(s.amount || 0);
+        const rem = Math.max(0, amt - Number(s.paidAmount || 0));
+        if (amt <= 0 || rem <= 0.01) continue;
+        const fraction = Math.min(1, rem / amt);
+        const dueIso = toYYYYMMDD(s.dueDate);
+        if (dueIso && dueIso > settlementDate) {
+          futureMonthsExact += fraction;
+        } else {
+          overdueMonthsExact += fraction;
+        }
+      }
+    } else {
+      futureMonthsExact = Math.max(0, totalMonths - paidMonths);
+    }
+
+    const overdueMonths = Number(overdueMonthsExact.toFixed(1));
+    const futureMonths = Number(futureMonthsExact.toFixed(1));
+    const remainingMonths = Number((overdueMonthsExact + futureMonthsExact).toFixed(1));
 
     const basePrice = Number(selectedSale.subtotal) || 0;
     const totalPrice = Number(selectedSale.total) || 0;
@@ -734,27 +777,32 @@ export default function Payments() {
       }
     }
 
-    const profitPerMonth = totalMonths > 0 ? Math.round(totalProfit / totalMonths) : 0;
-    // Unearned profit for the remaining unspent months
-    const rawSuggested = profitPerMonth * remainingMonths;
+    const exactProfitPerMonth = totalMonths > 0 ? totalProfit / totalMonths : 0;
+    const profitPerMonth = Math.round(exactProfitPerMonth);
+    // Unearned profit for FUTURE installments only (excluding already due / overdue installments)
+    const rawSuggested = exactProfitPerMonth * futureMonthsExact;
     const maxDiscount = Number(selectedSale.remaining || 0);
-    const suggestedDiscount = Math.min(Math.max(0, Math.round(rawSuggested)), maxDiscount);
+    const suggestedDiscount = Number(Math.min(Math.max(0, Math.round(rawSuggested)), maxDiscount).toFixed(2));
 
     return {
+      settlementDate,
       totalMonths,
       paidMonths,
+      overdueMonths,
+      futureMonths,
       remainingMonths,
       totalProfit,
       profitPerMonth,
       suggestedDiscount,
     };
-  }, [selectedSale]);
+  }, [selectedSale, incomingForm.date]);
 
-  // Auto-populate the suggested discount when early settlement mode is enabled or sale changes
+  // Auto-populate the suggested discount when early settlement mode is enabled, sale changes, or settlement date changes
   useEffect(() => {
     if (paymentMode === 'early_settlement' && selectedSale) {
-      if (autoSuggestedSaleId !== selectedSale.id) {
-        setAutoSuggestedSaleId(selectedSale.id);
+      const suggestionKey = `${selectedSale.id}|${earlySettlementMetrics.settlementDate}`;
+      if (autoSuggestedSaleId !== suggestionKey) {
+        setAutoSuggestedSaleId(suggestionKey);
         if (earlySettlementMetrics.suggestedDiscount > 0) {
           setSettlementDiscountType('fixed');
           setSettlementDiscountValue(earlySettlementMetrics.suggestedDiscount);
@@ -765,7 +813,7 @@ export default function Payments() {
     } else if (paymentMode !== 'early_settlement') {
       setAutoSuggestedSaleId(null);
     }
-  }, [paymentMode, selectedSale?.id, autoSuggestedSaleId, earlySettlementMetrics.suggestedDiscount]);
+  }, [paymentMode, selectedSale?.id, earlySettlementMetrics.settlementDate, autoSuggestedSaleId, earlySettlementMetrics.suggestedDiscount]);
 
   const settlementDiscountAmount = useMemo(() => {
     if (paymentMode !== 'early_settlement' || !selectedSale) return 0;
@@ -1385,7 +1433,7 @@ export default function Payments() {
   const isValidInstallmentReceipt = (p: Payment) =>
     p.status === 'posted' &&
     p.type === 'in' &&
-    p.affectsCustomerBalance !== false &&
+    (Boolean(p.installmentId) || p.affectsCustomerBalance !== false) &&
     !p.voidRef &&
     !String(p.description || '').startsWith('Reverse of') &&
     !String(p.description || '').includes('تكييش');
@@ -1428,18 +1476,31 @@ export default function Payments() {
   };
 
   const openEditInstallmentModal = async (schedule: InstallmentSchedule) => {
-    let linkedPmt = getPaymentForSchedule(schedule.id);
-    if (!linkedPmt && isApiMode() && selectedSale) {
+    let matchedPayments: Payment[] = payments.filter(
+      (p) => isValidInstallmentReceipt(p) && p.installmentId && p.installmentId === schedule.id
+    );
+    if (isApiMode() && selectedSale) {
       try {
         const fetched = await api.listPayments({ search: selectedSale.invoiceNumber, limit: 100 });
-        const list = Array.isArray(fetched) ? fetched : (fetched as any)?.data || [];
-        linkedPmt =
-          list.find((p: Payment) => isValidInstallmentReceipt(p) && p.installmentId === schedule.id) ||
-          list.find((p: Payment) => isValidInstallmentReceipt(p) && p.saleId === selectedSale.id && schedule.label && p.description?.includes(schedule.label));
+        const list: Payment[] = Array.isArray(fetched) ? fetched : (fetched as any)?.data || [];
+        const byId = list.filter((p) => isValidInstallmentReceipt(p) && p.installmentId === schedule.id);
+        if (byId.length > 0) {
+          matchedPayments = byId;
+        } else if (matchedPayments.length === 0) {
+          const byLabel = list.filter(
+            (p) => isValidInstallmentReceipt(p) && p.saleId === selectedSale.id && schedule.label && p.description?.includes(schedule.label)
+          );
+          if (byLabel.length > 0) matchedPayments = byLabel;
+        }
       } catch {
         // fallback below
       }
     }
+    if (matchedPayments.length === 0) {
+      const fallback = getPaymentForSchedule(schedule.id);
+      if (fallback) matchedPayments = [fallback];
+    }
+    const linkedPmt = matchedPayments[0];
     if (!linkedPmt) {
       setMessage({ type: 'error', text: 'لم يتم العثور على إيصال تحصيل فعلي مرتبط بهذا القسط.' });
       return;
@@ -1451,8 +1512,9 @@ export default function Payments() {
     setEditingInstallmentModal({
       schedule,
       payment: linkedPmt,
+      allPayments: matchedPayments,
       amount: Number(linkedPmt.amount),
-      date: String(linkedPmt.date || today()).slice(0, 10),
+      date: toYYYYMMDD(linkedPmt.date) || today(),
       description: linkedPmt.description || '',
       confirmCancel: false,
       saving: false,
@@ -1695,7 +1757,35 @@ export default function Payments() {
     const customerName = customer?.name || (sale ? sale.customerName : 'عميل نقدي');
 
     if (sale) {
-      const remainingSchedules = sale.financing?.schedules?.filter((s) => s.status !== 'paid').length || 0;
+      const descStr = String(payment.description || '');
+      const isEarlySettlementPmt =
+        !payment.installmentId &&
+        payment.type === 'in' &&
+        (descStr.includes('تكييش') || descStr.includes('تصفية') || descStr.includes('سداد مبكر'));
+
+      if (isEarlySettlementPmt) {
+        const discountMatch = descStr.match(/خصم\s+(?:تسوية|تعجيل)?\s*([\d,]+(?:\.\d+)?)/);
+        const parsedDiscount = discountMatch
+          ? Number(discountMatch[1].replace(/,/g, ''))
+          : Number(sale.discount || 0);
+        const safeDiscount = Number.isFinite(parsedDiscount) ? parsedDiscount : 0;
+        const paidAmt = Number(payment.amount || 0);
+        printSettlementReceipt({
+          payment,
+          sale,
+          customerName,
+          customerPhone: customer?.phone || (sale as any).customerPhone,
+          totalRemainingBefore: Number((paidAmt + safeDiscount).toFixed(2)),
+          discountType: 'fixed',
+          discountValue: safeDiscount,
+          discountAmount: safeDiscount,
+          paidAmount: paidAmt,
+          approvedBy: payment.approvedBy || payment.createdBy || 'مدير النظام',
+        });
+        return;
+      }
+
+      const remainingSchedules = sale.financing?.schedules?.filter((s) => s.status !== 'paid' && s.status !== 'settled_early').length || 0;
       printInstallmentReceipt({
         payment,
         sale,
@@ -1722,15 +1812,18 @@ export default function Payments() {
   };
 
   const paymentSubmitLockRef = React.useRef(false);
+  const [isSubmittingIncoming, setIsSubmittingIncoming] = useState(false);
 
   const handleIncomingSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (paymentSubmitLockRef.current) return;
     paymentSubmitLockRef.current = true;
+    setIsSubmittingIncoming(true);
     try {
       await handleIncomingSubmitInner();
     } finally {
       paymentSubmitLockRef.current = false;
+      setIsSubmittingIncoming(false);
     }
   };
 
@@ -1750,14 +1843,18 @@ export default function Payments() {
         setMessage({ type: 'error', text: 'تعذر تحديد بيانات الفاتورة المختارة.' });
         return;
       }
+      if (totalRemainingUnpaid <= 0.01) {
+        setMessage({ type: 'error', text: 'هذه الفاتورة مسددة بالكامل بالفعل ولا يوجد رصيد متبقٍ لتكييشه.' });
+        return;
+      }
       if (incomingForm.amount <= 0 && netSettlementRequired > 0) {
         setMessage({ type: 'error', text: 'أدخل مبلغ التسوية الصحيح.' });
         return;
       }
-      if (incomingForm.amount > netSettlementRequired) {
+      if (Math.abs(Number(incomingForm.amount) - netSettlementRequired) > 0.01) {
         setMessage({
           type: 'error',
-          text: `المبلغ أكبر من صافي التسوية المطلوب (${formatCurrency(netSettlementRequired)}).`,
+          text: `المبلغ المدفوع يجب أن يساوي صافي التسوية المطلوب (${netSettlementRequired.toLocaleString('en-US', { maximumFractionDigits: 2 })} جنيه). لتغيير المبلغ، عدّل قيمة الخصم.`,
         });
         return;
       }
@@ -1899,10 +1996,11 @@ export default function Payments() {
       return;
     }
 
-    if (incomingForm.amount > selectedInstallmentRemaining) {
+    const maxAllowedOnSale = Math.max(Number(selectedSale.remaining || 0), selectedInstallmentRemaining);
+    if (incomingForm.amount > maxAllowedOnSale + 0.01) {
       setMessage({
         type: 'error',
-        text: `المبلغ أكبر من المتبقي لهذا الشهر (${formatCurrency(selectedInstallmentRemaining)}).`,
+        text: `المبلغ أكبر من إجمالي المتبقي على الفاتورة (${formatCurrency(maxAllowedOnSale)}).`,
       });
       return;
     }
@@ -1922,10 +2020,24 @@ export default function Payments() {
           channel: incomingForm.channel,
         });
 
-        const willFullyPayInstallment = incomingForm.amount >= selectedInstallmentRemaining - 0.01;
+        const orderedOpenSchedules = (selectedSale.financing?.schedules || [])
+          .filter((schedule) => schedule.status !== 'paid' && schedule.monthIndex >= selectedInstallment.monthIndex)
+          .sort((a, b) => a.monthIndex - b.monthIndex);
+        let remainingToAllocate = Number(incomingForm.amount || 0);
+        let newlyClosedCount = 0;
+        for (const sch of orderedOpenSchedules) {
+          if (remainingToAllocate <= 0.01) break;
+          const schRem = Math.max(0, Number((sch.amount - sch.paidAmount).toFixed(2)));
+          if (remainingToAllocate >= schRem - 0.01) {
+            newlyClosedCount += 1;
+            remainingToAllocate = Number((remainingToAllocate - schRem).toFixed(2));
+          } else {
+            remainingToAllocate = 0;
+          }
+        }
         const currentUnpaidCount =
           selectedSale.financing?.schedules?.filter((schedule) => schedule.status !== 'paid').length || 0;
-        const remainingInstallments = Math.max(0, currentUnpaidCount - (willFullyPayInstallment ? 1 : 0));
+        const remainingInstallments = Math.max(0, currentUnpaidCount - newlyClosedCount);
 
         await loadData();
         closeModal();
@@ -2756,7 +2868,9 @@ export default function Payments() {
                         <div className="grid gap-3 md:grid-cols-3">
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">إجمالي المتبقي</label>
-                            <div className="input-ui bg-white font-bold text-rose-700">{formatCurrency(totalRemainingUnpaid)}</div>
+                            <div className="input-ui bg-white font-bold text-rose-700">
+                              {totalRemainingUnpaid.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} جنيه
+                            </div>
                           </div>
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">نوع خصم التعجيل</label>
@@ -2795,7 +2909,7 @@ export default function Payments() {
                             <div className="flex items-center justify-between font-bold text-amber-900 flex-wrap gap-2">
                               <span className="flex items-center gap-1">
                                 <Calculator size={14} className="text-amber-700" />
-                                <span>الحسبة المقترحة للتكييش (إسقاط أرباح الشهور المتبقية):</span>
+                                <span>الحسبة المقترحة للتكييش (إسقاط أرباح الأقساط المستقبلية فقط):</span>
                               </span>
                               {earlySettlementMetrics.suggestedDiscount > 0 && settlementDiscountValue !== earlySettlementMetrics.suggestedDiscount && (
                                 <button
@@ -2811,9 +2925,9 @@ export default function Payments() {
                                 </button>
                               )}
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-slate-600 font-medium pt-0.5">
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-slate-600 font-medium pt-0.5">
                               <div className="bg-slate-50 rounded-lg p-2 border border-slate-100">
-                                <span className="text-[11px] text-slate-500 block">مدة العقد الإجمالية</span>
+                                <span className="text-[11px] text-slate-500 block">مدة العقد</span>
                                 <strong className="text-slate-800 text-xs">{earlySettlementMetrics.totalMonths} شهر</strong>
                               </div>
                               <div className="bg-slate-50 rounded-lg p-2 border border-slate-100">
@@ -2821,8 +2935,14 @@ export default function Payments() {
                                 <strong className="text-emerald-700 text-xs">{earlySettlementMetrics.paidMonths} شهر</strong>
                               </div>
                               <div className="bg-slate-50 rounded-lg p-2 border border-slate-100">
-                                <span className="text-[11px] text-slate-500 block">الشهور المتبقية</span>
-                                <strong className="text-rose-700 text-xs">{earlySettlementMetrics.remainingMonths} شهر</strong>
+                                <span className="text-[11px] text-slate-500 block">مستحق / متأخر</span>
+                                <strong className={earlySettlementMetrics.overdueMonths > 0 ? 'text-rose-700 text-xs' : 'text-slate-500 text-xs'}>
+                                  {earlySettlementMetrics.overdueMonths} شهر
+                                </strong>
+                              </div>
+                              <div className="bg-slate-50 rounded-lg p-2 border border-slate-100">
+                                <span className="text-[11px] text-slate-500 block">مستقبلي (للخصم)</span>
+                                <strong className="text-amber-700 text-xs">{earlySettlementMetrics.futureMonths} شهر</strong>
                               </div>
                               <div className="bg-slate-50 rounded-lg p-2 border border-slate-100">
                                 <span className="text-[11px] text-slate-500 block">ربح التقسيط / شهر</span>
@@ -2831,10 +2951,18 @@ export default function Payments() {
                             </div>
                             {earlySettlementMetrics.suggestedDiscount > 0 ? (
                               <p className="text-[11px] text-amber-900 border-t border-amber-100 pt-1.5 leading-relaxed">
-                                إجمالي أرباح التقسيط للعقد: <strong>{formatCurrency(earlySettlementMetrics.totalProfit)}</strong> — تم اقتراح إسقاط أرباح الـ <strong>{earlySettlementMetrics.remainingMonths} شهر</strong> المتبقية بقيمة <strong>{formatCurrency(earlySettlementMetrics.suggestedDiscount)}</strong> وتم إدراجها تلقائياً، ويمكنك تعديلها بحرية في حقل مبلغ الخصم أعلاه.
+                                إجمالي أرباح التقسيط للعقد: <strong>{formatCurrency(earlySettlementMetrics.totalProfit)}</strong> — تم اقتراح إسقاط أرباح الـ <strong>{earlySettlementMetrics.futureMonths} شهر</strong> المستقبلية (بعد {formatDateDisplay(earlySettlementMetrics.settlementDate)}) بقيمة <strong>{formatCurrency(earlySettlementMetrics.suggestedDiscount)}</strong>
+                                {earlySettlementMetrics.overdueMonths > 0 ? (
+                                  <> مع استبعاد <strong>{earlySettlementMetrics.overdueMonths} شهر</strong> مستحق/متأخر من الخصم</>
+                                ) : null}
+                                ، ويمكنك تعديل الخصم بحرية في الحقل أعلاه.
+                              </p>
+                            ) : earlySettlementMetrics.totalProfit > 0 && earlySettlementMetrics.futureMonths === 0 && earlySettlementMetrics.overdueMonths > 0 ? (
+                              <p className="text-[11px] text-rose-800 border-t border-amber-100 pt-1.5 leading-relaxed">
+                                جميع الأقساط المتبقية (<strong>{earlySettlementMetrics.overdueMonths} شهر</strong>) قد حلّ تاريخ استحقاقها بالفعل حتى {formatDateDisplay(earlySettlementMetrics.settlementDate)}، لذا لا يوجد خصم تعجيل مقترح تلقائياً (ويمكنك إدخال خصم يدوياً إن أردت).
                               </p>
                             ) : (
-                              <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-1.5">
+                              <p className="text-[11px] text-slate-500 border-t border-amber-100 pt-1.5">
                                 لم يتم العثور على فارق أرباح تقسيط مسجل بالفاتورة. يمكنك كتابة قيمة خصم التعجيل بحرية في الحقل أعلاه.
                               </p>
                             )}
@@ -2844,7 +2972,9 @@ export default function Payments() {
                         {settlementDiscountAmount > 0 && (
                           <div className="flex items-center justify-between rounded-xl bg-white border border-amber-200 px-4 py-2.5">
                             <span className="text-sm font-bold text-slate-700">صافي التسوية المطلوب</span>
-                            <span className="text-lg font-black text-emerald-700">{formatCurrency(netSettlementRequired)}</span>
+                            <span className="text-lg font-black text-emerald-700">
+                              {netSettlementRequired.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} جنيه
+                            </span>
                           </div>
                         )}
                         {isApiMode() && !hasPermission(user, 'payments:early_settlement') && (
@@ -2975,13 +3105,13 @@ export default function Payments() {
                               }
                               className="input-ui disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                             >
-                              <option value="">
-                                {!incomingForm.customerId
-                                  ? 'اختر العميل أولاً...'
-                                  : customerSales.length === 0
-                                    ? 'لا توجد فواتير لهذا العميل'
-                                    : 'اختر الفاتورة'}
-                              </option>
+                              {(!incomingForm.customerId || customerSales.length === 0) && (
+                                <option value="">
+                                  {!incomingForm.customerId
+                                    ? 'اختر العميل أولاً...'
+                                    : 'لا توجد فواتير لهذا العميل'}
+                                </option>
+                              )}
                               {customerSales.map((sale) => (
                                 <option key={sale.id} value={sale.id}>
                                   {sale.invoiceNumber} {sale.remaining <= 0 ? '(مسددة بالكامل - للمراجعة أو التعديل)' : `- المتبقي ${formatCurrency(sale.remaining)}`}
@@ -3042,12 +3172,34 @@ export default function Payments() {
                               min="0"
                               step="0.01"
                               value={incomingForm.amount === 0 ? '' : incomingForm.amount}
-                              onChange={(event) =>
-                                setIncomingForm((current) => ({ ...current, amount: Number(event.target.value) || 0 }))
-                              }
+                              onChange={(event) => {
+                                const rawVal = Number(event.target.value) || 0;
+                                if (paymentMode === 'early_settlement' && selectedSale) {
+                                  const clamped = Math.min(Math.max(0, rawVal), totalRemainingUnpaid);
+                                  const impliedDiscount = Number(Math.max(0, totalRemainingUnpaid - clamped).toFixed(2));
+                                  setSettlementDiscountType('fixed');
+                                  setSettlementDiscountValue(impliedDiscount);
+                                  setIncomingForm((current) => ({ ...current, amount: clamped }));
+                                } else {
+                                  setIncomingForm((current) => ({ ...current, amount: rawVal }));
+                                }
+                              }}
                               className="input-ui"
                               onKeyDown={(e) => ['e', 'E', '+', '-'].includes(e.key) && e.preventDefault()}
                             />
+                            {paymentMode === 'early_settlement' && selectedSale && (
+                              <p className="mt-1 text-[11px] text-amber-800">
+                                تعديل المبلغ المدفوع يضبط «مبلغ الخصم» تلقائياً ليبقى (المدفوع + الخصم = المتبقي).
+                              </p>
+                            )}
+                            {selectedInstallment &&
+                              selectedSale &&
+                              incomingForm.amount > selectedInstallmentRemaining + 0.01 &&
+                              incomingForm.amount <= Math.max(Number(selectedSale.remaining || 0), selectedInstallmentRemaining) + 0.01 && (
+                                <p className="mt-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 leading-snug">
+                                  سيتم تغطية باقي {selectedInstallment.label} ({formatCurrency(selectedInstallmentRemaining)}) وترحيل الفائض ({formatCurrency(incomingForm.amount - selectedInstallmentRemaining)}) تلقائياً على الأقساط التالية.
+                                </p>
+                              )}
                           </Field>
 
                           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
@@ -3094,16 +3246,39 @@ export default function Payments() {
                           <div className="mt-4 space-y-2">
                             <QuickInfo label="العميل" value={selectedCustomer?.name || '-'} />
                             <QuickInfo label="الفاتورة" value={selectedSale?.invoiceNumber || '-'} />
-                            <QuickInfo label="القسط" value={selectedInstallment?.label || '-'} />
-                            <QuickInfo label="تاريخ الاستحقاق" value={formatDateDisplay(selectedInstallment?.dueDate)} />
-                            <QuickInfo
-                              label="المدفوع سابقًا"
-                              value={selectedInstallment ? formatCurrency(selectedInstallment.paidAmount) : '-'}
-                            />
-                            <QuickInfo
-                              label="المتبقي لهذا الشهر"
-                              value={selectedInstallment ? formatCurrency(selectedInstallmentRemaining) : '-'}
-                            />
+                            {paymentMode === 'early_settlement' ? (
+                              <>
+                                <QuickInfo
+                                  label="إجمالي العقد"
+                                  value={selectedSale ? formatCurrency(selectedSale.total) : '-'}
+                                />
+                                <QuickInfo
+                                  label="المتبقي قبل التكييش"
+                                  value={selectedSale ? `${totalRemainingUnpaid.toLocaleString('en-US', { maximumFractionDigits: 2 })} جنيه` : '-'}
+                                />
+                                <QuickInfo
+                                  label="خصم التكييش"
+                                  value={selectedSale ? `${settlementDiscountAmount.toLocaleString('en-US', { maximumFractionDigits: 2 })} جنيه` : '-'}
+                                />
+                                <QuickInfo
+                                  label="صافي التسوية المطلوب"
+                                  value={selectedSale ? `${netSettlementRequired.toLocaleString('en-US', { maximumFractionDigits: 2 })} جنيه` : '-'}
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <QuickInfo label="القسط" value={selectedInstallment?.label || '-'} />
+                                <QuickInfo label="تاريخ الاستحقاق" value={formatDateDisplay(selectedInstallment?.dueDate)} />
+                                <QuickInfo
+                                  label="المدفوع سابقًا"
+                                  value={selectedInstallment ? formatCurrency(selectedInstallment.paidAmount) : '-'}
+                                />
+                                <QuickInfo
+                                  label="المتبقي لهذا الشهر"
+                                  value={selectedInstallment ? formatCurrency(selectedInstallmentRemaining) : '-'}
+                                />
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -3130,8 +3305,8 @@ export default function Payments() {
                                       key={schedule.id}
                                       className={incomingForm.installmentId === schedule.id ? 'bg-emerald-50/70' : 'bg-white'}
                                     >
-                                      <td className="px-3 py-3 font-semibold text-slate-800">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                      <td className="px-3 py-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                                        <div className="flex items-center gap-1.5 whitespace-nowrap">
                                           <span>{schedule.label}</span>
                                           {(schedule.deferred || schedule.notes?.includes('مرحّل') || schedule.notes?.includes('مدمج')) && (
                                             <span className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
@@ -3140,17 +3315,25 @@ export default function Payments() {
                                           )}
                                         </div>
                                         {schedule.notes && (
-                                          <p className="text-[10px] text-slate-500 font-normal mt-0.5">{schedule.notes}</p>
+                                          <p className="text-[10px] text-slate-500 font-normal mt-0.5 whitespace-normal">{schedule.notes}</p>
                                         )}
                                       </td>
-                                      <td className="px-3 py-3 text-slate-600">{formatDateDisplay(schedule.dueDate)}</td>
-                                      <td className="px-3 py-3 text-slate-600">
+                                      <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{formatDateDisplay(schedule.dueDate)}</td>
+                                      <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap font-semibold">
                                         {formatCurrency(Math.max(schedule.amount - schedule.paidAmount, 0))}
                                       </td>
-                                      <td className="px-3 py-3">
+                                      <td className="px-3 py-2.5 whitespace-nowrap">
                                         <div className="flex items-center gap-1.5 whitespace-nowrap">
-                                          <StatusBadge status={schedule.status} />
-                                          {(schedule.paidAmount > 0 || schedule.status === 'paid') && (isApiMode() || getPaymentForSchedule(schedule.id)) && (
+                                          <StatusBadge
+                                            status={
+                                              (schedule.status as string) === 'settled_early'
+                                                ? 'paid'
+                                                : schedule.paidAmount > 0 && schedule.amount - schedule.paidAmount > 1
+                                                  ? 'partial'
+                                                  : schedule.status
+                                            }
+                                          />
+                                          {selectedSale?.status !== 'settled_early' && (schedule.paidAmount > 0 || schedule.status === 'paid') && (isApiMode() || getPaymentForSchedule(schedule.id)) && (
                                             <button
                                               type="button"
                                               onClick={() => openEditInstallmentModal(schedule)}
@@ -3187,26 +3370,38 @@ export default function Payments() {
                       </button>
                       <button
                         type="submit"
+                        disabled={isSubmittingIncoming || (paymentMode === 'early_settlement' && (!selectedSale || totalRemainingUnpaid <= 0.01))}
                         onClick={() => setIncomingSubmitMode('save')}
-                        className={`rounded-2xl px-4 py-3 font-bold text-white transition-all shadow-xs active:scale-95 sm:w-56 ${
+                        className={`rounded-2xl px-4 py-3 font-bold text-white transition-all shadow-xs active:scale-95 sm:w-56 disabled:opacity-60 disabled:cursor-not-allowed ${
                           paymentMode === 'early_settlement'
                             ? 'bg-amber-600 hover:bg-amber-700'
                             : 'bg-emerald-600 hover:bg-emerald-700'
                         }`}
                       >
-                        {paymentMode === 'early_settlement' ? 'حفظ التكييش والتسوية' : 'حفظ السداد'}
+                        {isSubmittingIncoming
+                          ? 'جاري الحفظ...'
+                          : paymentMode === 'early_settlement'
+                            ? 'حفظ التكييش والتسوية'
+                            : 'حفظ السداد'}
                       </button>
                       <button
                         type="submit"
+                        disabled={isSubmittingIncoming || (paymentMode === 'early_settlement' && (!selectedSale || totalRemainingUnpaid <= 0.01))}
                         onClick={() => setIncomingSubmitMode('save_print')}
-                        className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold text-white transition-all shadow-xs active:scale-95 sm:w-56 ${
+                        className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold text-white transition-all shadow-xs active:scale-95 sm:w-56 disabled:opacity-60 disabled:cursor-not-allowed ${
                           paymentMode === 'early_settlement'
                             ? 'bg-[#1e40af] hover:bg-[#1d4ed8]'
                             : 'bg-[#1e40af] hover:bg-[#1d4ed8]'
                         }`}
                       >
                         <Printer size={17} />
-                        <span>{paymentMode === 'early_settlement' ? 'حفظ وطباعة المخالصة' : 'حفظ وطباعة'}</span>
+                        <span>
+                          {isSubmittingIncoming
+                            ? 'جاري الحفظ...'
+                            : paymentMode === 'early_settlement'
+                              ? 'حفظ وطباعة المخالصة'
+                              : 'حفظ وطباعة'}
+                        </span>
                       </button>
                     </div>
                   </form>
@@ -3606,6 +3801,45 @@ export default function Payments() {
               {editingInstallmentModal.error && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
                   {editingInstallmentModal.error}
+                </div>
+              )}
+
+              {editingInstallmentModal.allPayments.length > 1 && (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-bold text-slate-600">
+                    اختر الإيصال المراد تعديله أو إلغاؤه ({editingInstallmentModal.allPayments.length} إيصالات على هذا القسط):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {editingInstallmentModal.allPayments.map((pmt) => {
+                      const isActive = pmt.id === editingInstallmentModal.payment.id;
+                      return (
+                        <button
+                          key={pmt.id}
+                          type="button"
+                          onClick={() =>
+                            setEditingInstallmentModal((prev) =>
+                              prev && {
+                                ...prev,
+                                payment: pmt,
+                                amount: Number(pmt.amount),
+                                date: toYYYYMMDD(pmt.date) || today(),
+                                description: pmt.description || '',
+                                confirmCancel: false,
+                                error: '',
+                              }
+                            )
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {formatCurrency(pmt.amount)} • {formatDateDisplay(pmt.date)}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

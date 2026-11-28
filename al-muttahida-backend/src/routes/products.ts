@@ -118,39 +118,41 @@ router.post('/', requireAnyPermission('inventory:manage', 'sales:write'), async 
     const db = await dbPromise;
 
     let barcode = data.barcode?.trim();
-    if (!barcode) {
-      const maxRow = await db.get<{ max_code: string | number }>(`
-        SELECT MAX(CAST(barcode AS BIGINT)) as max_code
-        FROM products
-        WHERE ISNUMERIC(barcode) = 1 AND barcode LIKE '10000%'
-      `);
-      const nextNum = Math.max(10000000, Number(maxRow?.max_code || 0)) + 1;
-      barcode = String(nextNum);
-    }
+    await db.withTransaction(async (txDb) => {
+      if (!barcode) {
+        const maxRow = (await txDb.get(`
+          SELECT MAX(TRY_CONVERT(BIGINT, barcode)) as max_code
+          FROM products WITH (UPDLOCK, HOLDLOCK)
+          WHERE TRY_CONVERT(BIGINT, barcode) IS NOT NULL AND barcode LIKE '10000%'
+        `)) as { max_code: string | number | null } | undefined;
+        const nextNum = Math.max(10000000, Number(maxRow?.max_code || 0)) + 1;
+        barcode = String(nextNum);
+      }
 
-    await db.run(
-      `INSERT INTO products (
-        id, name, barcode, category, fulfillment_type, unit, purchase_price,
-        sale_price, discount, tax, quantity, min_quantity, image, description,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      data.name,
-      barcode,
-      data.category,
-      data.fulfillmentType,
-      data.unit,
-      data.purchasePrice,
-      data.salePrice,
-      data.discount,
-      data.tax,
-      data.quantity,
-      data.minQuantity,
-      data.image || null,
-      data.description || null,
-      now,
-      now,
-    );
+      await txDb.run(
+        `INSERT INTO products (
+          id, name, barcode, category, fulfillment_type, unit, purchase_price,
+          sale_price, discount, tax, quantity, min_quantity, image, description,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        data.name,
+        barcode,
+        data.category,
+        data.fulfillmentType,
+        data.unit,
+        data.purchasePrice,
+        data.salePrice,
+        data.discount,
+        data.tax,
+        data.quantity,
+        data.minQuantity,
+        data.image || null,
+        data.description || null,
+        now,
+        now,
+      );
+    });
 
     await audit('product.create', 'product', id, req.user?.name || 'system', { ...data, barcode });
     return res.status(201).json({ id, barcode });
@@ -179,12 +181,16 @@ router.put('/:id', requirePermission('inventory:manage'), async (req: AuthedRequ
 
   try {
     const db = await dbPromise;
-    const existing = await db.get<{ id: string; barcode: string }>('SELECT id, barcode FROM products WHERE id = ?', req.params.id);
+    const existing = await db.get<{ id: string; barcode: string; image?: string | null }>(
+      'SELECT id, barcode, image FROM products WHERE id = ?',
+      req.params.id,
+    );
     if (!existing) {
       return res.status(404).json({ message: 'Product not found' });
     }
 
     const barcode = data.barcode?.trim() || existing.barcode || req.params.id;
+    const nextImage = data.image !== undefined ? (data.image || null) : (existing.image || null);
 
     await db.run(
       `UPDATE products
@@ -203,7 +209,7 @@ router.put('/:id', requirePermission('inventory:manage'), async (req: AuthedRequ
       data.tax,
       data.quantity,
       data.minQuantity,
-      data.image || null,
+      nextImage,
       data.description || null,
       now,
       req.params.id,

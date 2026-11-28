@@ -5,6 +5,7 @@ import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, typ
 import { audit } from '../audit.js';
 import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
 import { createSystemNotification, formatMoney } from '../financialNotifications.js';
+import { broadcastDataChange } from '../realtime.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -114,6 +115,8 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
       'سند صرف جديد',
       `صادر ${formatMoney(data.amount)} - ${data.category}: ${data.description}`,
     );
+    broadcastDataChange('expenses', 'create', id);
+    broadcastDataChange('payments', 'create', id);
     return res.status(201).json({ id });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
@@ -161,7 +164,7 @@ router.put('/:id', requirePermission('payments:write'), async (req: AuthedReques
       await tx.run(
         `UPDATE payments
          SET amount = ?, date = ?, description = ?, channel = ?
-         WHERE reference_type = 'expense' AND reference_id = ?`,
+         WHERE reference_type = 'expense' AND reference_id = ? AND (status IS NULL OR status != 'voided')`,
         data.amount,
         data.date,
         `سند صرف: ${data.category} - ${data.description}`,
@@ -171,6 +174,8 @@ router.put('/:id', requirePermission('payments:write'), async (req: AuthedReques
     });
 
     await audit('expense.update', 'expense', req.params.id, req.user?.name || 'system', data);
+    broadcastDataChange('expenses', 'update', req.params.id);
+    broadcastDataChange('payments', 'update', req.params.id);
     return res.json({ message: 'Expense updated successfully' });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
@@ -193,6 +198,8 @@ router.delete('/:id', requirePermission('payments:write'), requireAdmin, async (
       await tx.run("DELETE FROM payments WHERE reference_type = 'expense' AND reference_id = ?", req.params.id);
     });
     await audit('expense.delete', 'expense', req.params.id, req.user?.name || 'system', { id: req.params.id });
+    broadcastDataChange('expenses', 'delete', req.params.id);
+    broadcastDataChange('payments', 'delete', req.params.id);
     return res.json({ message: 'Expense deleted successfully' });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });

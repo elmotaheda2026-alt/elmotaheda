@@ -101,7 +101,7 @@ export default function Expenses() {
     category: '',
     description: '',
     amount: 0,
-    date: new Date().toISOString().split('T')[0],
+    date: formatLocalDate(new Date()),
     channel: 'cash',
   });
 
@@ -183,7 +183,7 @@ export default function Expenses() {
 
   const openAddModal = () => {
     setEditingExpense(null);
-    setFormData({ category: '', description: '', amount: 0, date: new Date().toISOString().split('T')[0], channel: 'cash' });
+    setFormData({ category: '', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
     setShowModal(true);
   };
 
@@ -193,7 +193,7 @@ export default function Expenses() {
       category: expense.category || '',
       description: expense.description || '',
       amount: Number(expense.amount || 0),
-      date: toYMD(expense.date) || new Date().toISOString().split('T')[0],
+      date: toYMD(expense.date) || formatLocalDate(new Date()),
       channel: getPaymentChannelMeta(expense.channel).id,
     });
     setShowModal(true);
@@ -202,7 +202,7 @@ export default function Expenses() {
   const closeExpenseModal = () => {
     setShowModal(false);
     setEditingExpense(null);
-    setFormData({ category: '', description: '', amount: 0, date: new Date().toISOString().split('T')[0], channel: 'cash' });
+    setFormData({ category: '', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
   };
 
   const handlePrintVoucher = async (expense: Expense) => {

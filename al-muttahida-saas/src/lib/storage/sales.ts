@@ -138,10 +138,11 @@ export async function createSale(sale: SaleDraft): Promise<Sale> {
 
   if (isApiMode()) {
     const res = await api.createSale(buildSaleApiPayload(sale, invoiceNumber, financing));
+    const resolvedInvoiceNumber = res.invoiceNumber || invoiceNumber;
     const newSale: Sale = {
       ...sale,
       id: res.id,
-      invoiceNumber,
+      invoiceNumber: resolvedInvoiceNumber,
       createdAt: new Date().toISOString(),
       version: 1,
       locked: false,

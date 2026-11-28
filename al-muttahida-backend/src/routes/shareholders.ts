@@ -1587,15 +1587,32 @@ async function autoCapitalizeDueShareholders(db: any): Promise<void> {
           const lockedDue = locked.next_payout_date ? toDatePart(locked.next_payout_date) : '';
           if (!lockedDue || lockedDue > todayStr || locked.payout_preference === 'cash') return;
 
+          const liveWithdrawnRow = await txDb.get(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM shareholder_transactions WHERE shareholder_id = ? AND type = 'profit_withdrawal'",
+            row.id,
+          );
+          const liveWithdrawn = roundMoney(Number(liveWithdrawnRow?.total || 0));
+          const snapshotWithdrawn = roundMoney(Number(partnerState?.totalWithdrawnProfits ?? 0));
+          const concurrentDelta = Math.max(0, roundMoney(liveWithdrawn - snapshotWithdrawn));
+          const finalAvailable = roundMoney(Math.max(0, available - concurrentDelta));
+          if (finalAvailable < 0.01) return;
+
           await txDb.run(
             `UPDATE shareholders
              SET capital = capital + ?, payout_preference = 'capitalize', next_payout_date = ?, updated_at = ?
              WHERE id = ?`,
-            available,
+            finalAvailable,
             nextDueDate,
             now,
             row.id
           );
+
+          const depositEffectiveDate = (() => {
+            const d = new Date(`${dueDate}T12:00:00Z`);
+            if (Number.isNaN(d.getTime())) return dueDate;
+            d.setUTCDate(d.getUTCDate() + 1);
+            return d.toISOString().slice(0, 10);
+          })();
 
           await txDb.run(
             `INSERT INTO shareholder_transactions (
@@ -1604,8 +1621,8 @@ async function autoCapitalizeDueShareholders(db: any): Promise<void> {
             uid(),
             row.id,
             locked.name,
-            available,
-            dueDate,
+            finalAvailable,
+            depositEffectiveDate,
             `رسملة تلقائية لدورة الأرباح المستحقة بتاريخ ${dueDate}`,
             'النظام التلقائي',
             now
@@ -1618,7 +1635,7 @@ async function autoCapitalizeDueShareholders(db: any): Promise<void> {
             uid(),
             row.id,
             locked.name,
-            available,
+            finalAvailable,
             dueDate,
             `تحويل ورسملة تلقائية للأرباح إلى رأس المال`,
             'النظام التلقائي',
@@ -2040,10 +2057,14 @@ router.put('/:id', async (req: AuthedRequest, res) => {
     const rawNextPayoutDate = req.body?.nextPayoutDate !== undefined
       ? (data.nextPayoutDate && String(data.nextPayoutDate).trim() ? toDatePart(data.nextPayoutDate) : null)
       : (existing.next_payout_date ? toDatePart(existing.next_payout_date) : null);
+    const prevPref = existing.payout_preference === 'cash' ? 'cash' : 'capitalize';
+    const prevCycle = existing.payout_cycle_months !== null && existing.payout_cycle_months !== undefined ? Number(existing.payout_cycle_months) : 1;
+    const prefOrCycleChanged = payoutPreference !== prevPref || payoutCycleMonths !== prevCycle;
     const nextPayoutDate =
-      payoutPreference === 'capitalize' && payoutCycleMonths > 0
+      payoutPreference === 'capitalize' && payoutCycleMonths > 0 && (!rawNextPayoutDate || prefOrCycleChanged)
         ? computeNextCycleEndDate(localTodayIso(), payoutCycleMonths)
         : rawNextPayoutDate;
+    const oldJoinedDate = toDatePart(existing.joined_date || existing.created_at);
     const capitalDelta = roundMoney(Number(data.capital || 0) - Number(existing.capital || 0));
 
     await db.withTransaction(async (txDb: any) => {
@@ -2068,6 +2089,17 @@ router.put('/:id', async (req: AuthedRequest, res) => {
         now,
         req.params.id,
       );
+
+      if (joinedDate && oldJoinedDate && joinedDate !== oldJoinedDate) {
+        await txDb.run(
+          `UPDATE shareholder_transactions
+           SET date = ?
+           WHERE shareholder_id = ? AND type = 'capital_deposit' AND date = ?`,
+          joinedDate,
+          req.params.id,
+          oldJoinedDate,
+        );
+      }
 
       if (data.name !== existing.name) {
         await txDb.run(
@@ -2208,6 +2240,8 @@ router.delete('/transactions/:id', requireAdmin, async (req: AuthedRequest, res)
       deletedTx = tx;
 
       const now = new Date().toISOString();
+      const isCapitalizationTx = String(tx.description || '').includes('رسملة');
+
       if (tx.type === 'capital_deposit') {
         await txDb.run(
           'UPDATE shareholders SET capital = CASE WHEN capital - ? < 0 THEN 0 ELSE capital - ? END, updated_at = ? WHERE id = ?',
@@ -2216,18 +2250,56 @@ router.delete('/transactions/:id', requireAdmin, async (req: AuthedRequest, res)
           now,
           tx.shareholder_id
         );
+        if (isCapitalizationTx) {
+          // Also remove paired profit_withdrawal leg created by capitalization
+          const paired = await txDb.get(
+            `SELECT TOP 1 id FROM shareholder_transactions
+             WHERE shareholder_id = ? AND type = 'profit_withdrawal' AND amount = ? AND description LIKE N'%رسملة%' AND id <> ?
+             ORDER BY ABS(DATEDIFF(SECOND, TRY_CONVERT(datetime2, created_at), TRY_CONVERT(datetime2, ?))) ASC`,
+            tx.shareholder_id,
+            tx.amount,
+            tx.id,
+            tx.created_at,
+          );
+          if (paired?.id) {
+            await txDb.run('DELETE FROM shareholder_transactions WHERE id = ?', paired.id);
+          }
+        }
       } else if (tx.type === 'capital_withdrawal') {
         await txDb.run('UPDATE shareholders SET capital = capital + ?, updated_at = ? WHERE id = ?', tx.amount, now, tx.shareholder_id);
       } else if (tx.type === 'profit_distribution') {
         await txDb.run('UPDATE shareholders SET current_balance = current_balance - ?, updated_at = ? WHERE id = ?', tx.amount, now, tx.shareholder_id);
       } else if (tx.type === 'profit_withdrawal') {
-        await txDb.run('UPDATE shareholders SET current_balance = current_balance + ?, updated_at = ? WHERE id = ?', tx.amount, now, tx.shareholder_id);
+        if (isCapitalizationTx) {
+          // Reverse the paired capital_deposit instead of touching current_balance
+          const paired = await txDb.get(
+            `SELECT TOP 1 id, amount FROM shareholder_transactions
+             WHERE shareholder_id = ? AND type = 'capital_deposit' AND amount = ? AND description LIKE N'%رسملة%' AND id <> ?
+             ORDER BY ABS(DATEDIFF(SECOND, TRY_CONVERT(datetime2, created_at), TRY_CONVERT(datetime2, ?))) ASC`,
+            tx.shareholder_id,
+            tx.amount,
+            tx.id,
+            tx.created_at,
+          );
+          if (paired?.id) {
+            await txDb.run(
+              'UPDATE shareholders SET capital = CASE WHEN capital - ? < 0 THEN 0 ELSE capital - ? END, updated_at = ? WHERE id = ?',
+              paired.amount,
+              paired.amount,
+              now,
+              tx.shareholder_id,
+            );
+            await txDb.run('DELETE FROM shareholder_transactions WHERE id = ?', paired.id);
+          }
+        } else {
+          await txDb.run('UPDATE shareholders SET current_balance = current_balance + ?, updated_at = ? WHERE id = ?', tx.amount, now, tx.shareholder_id);
+        }
       }
 
       // Reverse associated treasury payment if present
       await txDb.run("DELETE FROM payments WHERE reference_id = ? AND reference_type = 'other'", req.params.id);
       await txDb.run('DELETE FROM shareholder_transactions WHERE id = ?', req.params.id);
-      if (tx.type === 'capital_deposit' || tx.type === 'capital_withdrawal') {
+      if (tx.type === 'capital_deposit' || tx.type === 'capital_withdrawal' || isCapitalizationTx) {
         await recalculateFoundersPercentages(txDb);
       }
     });
@@ -2349,6 +2421,7 @@ router.post('/transactions', async (req: AuthedRequest, res) => {
       shareholderName = shareholder.name;
 
       // Re-verify withdrawal limits inside the locked transaction to prevent concurrent over-withdrawals
+      let lockedLiveAvailable = roundMoney(Number(livePartner.availableProfit || 0));
       if (data.type === 'capital_withdrawal') {
         const liveCapital = roundMoney(Number(shareholder.capital || 0));
         if (roundMoney(data.amount) > roundMoney(liveCapital + 0.01)) {
@@ -2357,14 +2430,20 @@ router.post('/transactions', async (req: AuthedRequest, res) => {
           throw err;
         }
       } else if (data.type === 'profit_withdrawal') {
-        const liveWithdrawnRow = await txDb.get(
-          "SELECT COALESCE(SUM(amount), 0) AS total FROM shareholder_transactions WHERE shareholder_id = ? AND type = 'profit_withdrawal'",
+        const liveTxTotals = await txDb.get(
+          `SELECT
+             COALESCE(SUM(CASE WHEN type = 'profit_withdrawal' THEN amount ELSE 0 END), 0) AS withdrawn,
+             COALESCE(SUM(CASE WHEN type = 'profit_distribution' THEN amount ELSE 0 END), 0) AS distributed
+           FROM shareholder_transactions
+           WHERE shareholder_id = ?`,
           data.shareholderId,
         );
-        const alreadyWithdrawn = roundMoney(Number(liveWithdrawnRow?.total || 0));
-        const liveAvailable = roundMoney(Math.max(0, livePartner.lifetimeNetEntitlement - alreadyWithdrawn));
-        if (roundMoney(data.amount) > roundMoney(liveAvailable + 0.01)) {
-          const err: any = new Error(`المبلغ المطلوب سحبه (${data.amount}) يتجاوز الأرباح المتاحة للسحب (${liveAvailable})`);
+        const alreadyWithdrawn = roundMoney(Number(liveTxTotals?.withdrawn || 0));
+        const liveDistributed = roundMoney(Number(liveTxTotals?.distributed || 0));
+        const earnedPool = roundMoney(Math.max(Math.max(0, Number(livePartner.lifetimeNetEntitlement || 0)), liveDistributed));
+        lockedLiveAvailable = roundMoney(Math.max(0, earnedPool - alreadyWithdrawn));
+        if (roundMoney(data.amount) > roundMoney(lockedLiveAvailable + 0.01)) {
+          const err: any = new Error(`المبلغ المطلوب سحبه (${data.amount}) يتجاوز الأرباح المتاحة للسحب (${lockedLiveAvailable})`);
           err.statusCode = 400;
           throw err;
         }
@@ -2396,7 +2475,7 @@ router.post('/transactions', async (req: AuthedRequest, res) => {
       } else if (data.type === 'profit_withdrawal') {
         const requestedAmt = roundMoney(Number(shareholder.requested_payout_amount || 0));
         const fulfilledRequest = requestedAmt > 0 && roundMoney(data.amount) >= roundMoney(requestedAmt - 0.01);
-        const depletedAvailable = roundMoney(livePartner.availableProfit - data.amount) <= 1;
+        const depletedAvailable = roundMoney(lockedLiveAvailable - data.amount) <= 1;
         const shouldResetToAuto =
           shareholder.payout_preference === 'cash' &&
           (fulfilledRequest || (requestedAmt <= 0 && depletedAvailable));
@@ -2526,8 +2605,21 @@ router.post('/capitalize-profits', async (req: AuthedRequest, res) => {
 
     await db.withTransaction(async (txDb: any) => {
       for (const partner of partnersToCapitalize) {
-        const profitToCapitalize = roundMoney(partner.availableProfit);
-        if (profitToCapitalize <= 0) continue;
+        const lockedPartner = await txDb.get(
+          'SELECT id, capital FROM shareholders WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
+          partner.id,
+        );
+        if (!lockedPartner) continue;
+        // Re-verify inside lock that another concurrent request did not already withdraw/capitalize this profit
+        const liveWithdrawnRow = await txDb.get(
+          "SELECT COALESCE(SUM(amount), 0) AS total FROM shareholder_transactions WHERE shareholder_id = ? AND type = 'profit_withdrawal'",
+          partner.id,
+        );
+        const liveWithdrawn = roundMoney(Number(liveWithdrawnRow?.total || 0));
+        const snapshotWithdrawn = roundMoney(Number(partner.totalWithdrawnProfits ?? 0));
+        const concurrentDelta = Math.max(0, roundMoney(liveWithdrawn - snapshotWithdrawn));
+        const profitToCapitalize = roundMoney(Math.max(0, partner.availableProfit - concurrentDelta));
+        if (profitToCapitalize <= 0.01) continue;
 
         const cycle = Number(partner.payoutCycleMonths || 0);
         const nextDate = cycle > 0 ? computeNextCycleEndDate(todayStr, cycle) : (partner.nextPayoutDate || null);
@@ -2579,6 +2671,10 @@ router.post('/capitalize-profits', async (req: AuthedRequest, res) => {
 
       await recalculateFoundersPercentages(txDb);
     });
+
+    if (totalCapitalized <= 0 || capitalizedDetails.length === 0) {
+      return res.status(400).json({ message: 'لا توجد أرباح متاحة للرسملة حالياً لدى الشركاء المحددين.' });
+    }
 
     await audit('shareholders.capitalize', 'shareholders', 'all', req.user?.name || 'system', {
       totalCapitalized,

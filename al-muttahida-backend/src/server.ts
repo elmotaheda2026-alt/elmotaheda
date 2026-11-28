@@ -13,7 +13,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import jwt from 'jsonwebtoken';
 import { subscribeSseClient, broadcastDataChange, initRealtimeSqlSync, stopRealtimeSqlSync } from './realtime.js';
 import { dbPromise, initDb, mssqlPool } from './db.js';
-import { extractApiPermissions, setRolePermissions, setUserAuthSnapshot } from './permissions.js';
+import { extractApiPermissions, getLiveUserAuth, setRolePermissions, setUserAuthSnapshot } from './permissions.js';
 import type { UserRole } from './types.js';
 import authRoutes from './routes/auth.js';
 import salesRoutes from './routes/sales.js';
@@ -237,7 +237,13 @@ async function bootstrap() {
       return res.status(401).json({ message: 'Unauthorized' });
     }
     try {
-      jwt.verify(token, config.jwtSecret);
+      const decoded = jwt.verify(token, config.jwtSecret) as { userId?: string };
+      if (decoded?.userId) {
+        const liveUser = getLiveUserAuth(decoded.userId);
+        if (liveUser.loaded && (!liveUser.user || !liveUser.user.isActive)) {
+          return res.status(401).json({ message: 'Account is inactive' });
+        }
+      }
     } catch {
       return res.status(401).json({ message: 'Invalid or expired token' });
     }

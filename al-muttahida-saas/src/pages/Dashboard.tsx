@@ -21,7 +21,8 @@ import { Permission } from '../types';
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user, settings } = useAuth();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const _now = new Date();
+  const todayStr = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`;
 
   const roleLabels: Record<string, string> = {
     admin: 'مدير النظام',

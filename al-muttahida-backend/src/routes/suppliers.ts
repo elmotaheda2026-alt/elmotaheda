@@ -354,11 +354,16 @@ router.put('/:id', requireAnyPermission('sales:write', 'purchases:manage'), asyn
     }
 
     const ledgerLinks = await db.get<{ cnt: number }>(
-      `SELECT (SELECT COUNT(*) FROM purchases WHERE supplier_id = ?) + (SELECT COUNT(*) FROM payments WHERE supplier_id = ? AND status = 'posted') AS cnt`,
+      `SELECT (SELECT COUNT(*) FROM purchases WHERE supplier_id = ?)
+            + (SELECT COUNT(*) FROM payments WHERE (supplier_id = ? OR (reference_type = 'supplier' AND reference_id = ?)) AND (status IS NULL OR status != 'voided')) AS cnt`,
+      req.params.id,
       req.params.id,
       req.params.id,
     );
-    const nextBalance = Number(ledgerLinks?.cnt || 0) > 0 ? Number(existing.balance || 0) : data.balance;
+    const hasExplicitBalance = req.body && Object.prototype.hasOwnProperty.call(req.body, 'balance') && req.body.balance !== undefined;
+    const nextBalance = Number(ledgerLinks?.cnt || 0) > 0 || !hasExplicitBalance
+      ? Number(existing.balance || 0)
+      : data.balance;
 
     await db.run(
       `UPDATE suppliers
@@ -394,6 +399,20 @@ router.delete('/:id', requireAnyPermission('users:manage', 'purchases:manage'), 
 
     if (Number(existing.balance || 0) !== 0) {
       return res.status(400).json({ message: 'لا يمكن حذف المورد لأن لديه رصيد مستحق' });
+    }
+
+    const linkedRecords = await db.get<{ purchases_cnt: number; payments_cnt: number }>(
+      `SELECT
+         (SELECT COUNT(*) FROM purchases WHERE supplier_id = ?) AS purchases_cnt,
+         (SELECT COUNT(*) FROM payments WHERE supplier_id = ? OR (reference_type = 'supplier' AND reference_id = ?)) AS payments_cnt`,
+      req.params.id,
+      req.params.id,
+      req.params.id,
+    );
+    if (Number(linkedRecords?.purchases_cnt || 0) > 0 || Number(linkedRecords?.payments_cnt || 0) > 0) {
+      return res.status(400).json({
+        message: 'لا يمكن حذف مورد لديه فواتير شراء أو حركات خزينة مسجلة حفاظاً على مطابقة الخزينة والمخزون.',
+      });
     }
 
     let purchaseIds: string[] = [];

@@ -5,6 +5,7 @@ import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import {
   extractApiPermissions,
+  getRolePermissions,
   parseStoredPermissionsObject,
   removeUserAuthSnapshot,
   upsertUserAuthSnapshot,
@@ -22,6 +23,8 @@ const userPermissionsSchema = z.object({
   'sales:read': z.boolean().default(false),
   'sales:write': z.boolean().default(false),
   'sales:reschedule': z.boolean().default(false),
+  'sales:transfer': z.boolean().default(false),
+  'sales:guarantors': z.boolean().default(false),
   'payments:read': z.boolean().default(false),
   'payments:write': z.boolean().default(false),
   'payments:reverse': z.boolean().default(false),
@@ -110,6 +113,15 @@ router.post('/', requirePermission('users:manage'), async (req: AuthedRequest, r
   if (data.role === 'admin' && req.user?.role !== 'admin') {
     return res.status(403).json({ message: 'إنشاء حساب مدير نظام يتطلب صلاحية المدير العام.' });
   }
+  if (req.user?.role !== 'admin') {
+    const restrictedKeys = ['users:manage', 'settings:manage', 'shareholders:manage', 'payments:reverse', 'payments:early_settlement'] as const;
+    const effectivePerms = data.permissions
+      ? Object.entries(data.permissions).filter(([, v]) => Boolean(v)).map(([k]) => k)
+      : (getRolePermissions()[data.role as UserRole] || []);
+    if (restrictedKeys.some((k) => effectivePerms.includes(k))) {
+      return res.status(403).json({ message: 'منح الصلاحيات الإدارية أو المالية الحساسة يتطلب صلاحية المدير العام.' });
+    }
+  }
   if (!data.password) {
     return res.status(400).json({ message: 'Password is required' });
   }
@@ -187,6 +199,18 @@ router.put('/:id', requirePermission('users:manage'), async (req: AuthedRequest,
     }
     if (current.role === 'admin' && req.user?.role !== 'admin') {
       return res.status(403).json({ message: 'تعديل حساب مدير نظام يتطلب صلاحية المدير العام.' });
+    }
+    if (req.user?.role !== 'admin') {
+      if (req.params.id === req.user?.userId && (data.permissions || data.role !== current.role)) {
+        return res.status(403).json({ message: 'لا يمكنك تعديل دور أو صلاحيات حسابك الشخصي.' });
+      }
+      const restrictedKeys = ['users:manage', 'settings:manage', 'shareholders:manage', 'payments:reverse', 'payments:early_settlement'] as const;
+      const effectivePerms = data.permissions
+        ? Object.entries(data.permissions).filter(([, v]) => Boolean(v)).map(([k]) => k)
+        : (getRolePermissions()[data.role as UserRole] || []);
+      if (restrictedKeys.some((k) => effectivePerms.includes(k))) {
+        return res.status(403).json({ message: 'منح الصلاحيات الإدارية أو المالية الحساسة يتطلب صلاحية المدير العام.' });
+      }
     }
 
     let hashedPassword = current.password_hash;

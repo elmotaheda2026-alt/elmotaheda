@@ -74,9 +74,23 @@ export function closePeriod(periodType: 'daily' | 'monthly', periodDate: string,
 }
 
 export function isDateClosed(date: string): boolean {
+  if (!date) return false;
+  const raw = String(date).trim();
+  let normalized = raw.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    const dmy = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (dmy) {
+      normalized = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    } else {
+      const parsed = new Date(raw);
+      if (!Number.isNaN(parsed.getTime())) {
+        normalized = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+      }
+    }
+  }
   const periods = getClosingPeriods();
-  const month = date.slice(0, 7);
-  return periods.some((p) => p.status === 'closed' && ((p.periodType === 'daily' && p.periodDate === date) || (p.periodType === 'monthly' && p.periodDate === month)));
+  const month = normalized.slice(0, 7);
+  return periods.some((p) => p.status === 'closed' && ((p.periodType === 'daily' && p.periodDate === normalized) || (p.periodType === 'monthly' && p.periodDate === month)));
 }
 
 export async function syncClosingPeriods(): Promise<void> {

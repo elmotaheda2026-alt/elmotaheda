@@ -155,6 +155,42 @@ export function generateSqlBackup(backup: DatabaseBackupFile): string {
         .join(', ');
 
       lines.push(`INSERT INTO ${tableName} (${colNames}) VALUES (${valStrings});`);
+
+      const sqlVal = (v: unknown) => {
+        if (v === null || v === undefined) return 'NULL';
+        if (typeof v === 'number') return String(v);
+        if (typeof v === 'boolean') return v ? '1' : '0';
+        if (typeof v === 'object') return `N'${JSON.stringify(v).replace(/'/g, "''")}'`;
+        return `N'${String(v).replace(/'/g, "''")}'`;
+      };
+      if (tableName === 'sales') {
+        if (Array.isArray(row.items)) {
+          for (const it of row.items) {
+            if (!it || typeof it !== 'object') continue;
+            const itCols = Object.keys(it);
+            if (itCols.length > 0) {
+              lines.push(`INSERT INTO sale_items (${itCols.join(', ')}) VALUES (${itCols.map((c) => sqlVal(it[c])).join(', ')});`);
+            }
+          }
+        }
+        if (Array.isArray(row.financing?.schedules)) {
+          for (const sch of row.financing.schedules) {
+            if (!sch || typeof sch !== 'object') continue;
+            const schCols = Object.keys(sch);
+            if (schCols.length > 0) {
+              lines.push(`INSERT INTO installment_schedules (${schCols.join(', ')}) VALUES (${schCols.map((c) => sqlVal(sch[c])).join(', ')});`);
+            }
+          }
+        }
+      } else if (tableName === 'purchases' && Array.isArray(row.items)) {
+        for (const it of row.items) {
+          if (!it || typeof it !== 'object') continue;
+          const itCols = Object.keys(it);
+          if (itCols.length > 0) {
+            lines.push(`INSERT INTO purchase_items (${itCols.join(', ')}) VALUES (${itCols.map((c) => sqlVal(it[c])).join(', ')});`);
+          }
+        }
+      }
     }
     lines.push('');
   }
@@ -162,7 +198,7 @@ export function generateSqlBackup(backup: DatabaseBackupFile): string {
   lines.push('COMMIT TRANSACTION;');
   lines.push('');
   lines.push('/* AL_MUTTAHIDA_SQL_BACKUP_PAYLOAD_START');
-  lines.push(JSON.stringify(backup));
+  lines.push(JSON.stringify(backup).replace(/\*\//g, '*\\/'));
   lines.push('AL_MUTTAHIDA_SQL_BACKUP_PAYLOAD_END */');
   lines.push('');
 

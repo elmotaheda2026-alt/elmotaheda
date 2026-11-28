@@ -69,6 +69,14 @@ export async function printHtmlDocument(
   }
 
   let preparedHtml = html;
+  const cspMeta = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\';">';
+  if (!preparedHtml.includes('Content-Security-Policy')) {
+    if (preparedHtml.includes('</head>')) {
+      preparedHtml = preparedHtml.replace('</head>', `${cspMeta}\n</head>`);
+    } else {
+      preparedHtml = `${cspMeta}\n${preparedHtml}`;
+    }
+  }
   if (options.paperSize === 'thermal-80mm' || options.paperSize === 'thermal-58mm') {
     const widthMm = options.paperSize === 'thermal-58mm' ? 58 : 80;
     preparedHtml = prepareBrowserThermalHtml(html, widthMm);

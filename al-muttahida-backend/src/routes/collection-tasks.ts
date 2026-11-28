@@ -118,30 +118,42 @@ router.put('/:id', requireAnyPermission('sales:write', 'payments:write'), async 
       return res.status(404).json({ message: 'Collection task not found' });
     }
 
-    // A collector can only edit tasks assigned to them
-    if (req.user?.role === 'collector' && existing.assigned_to_user_id !== req.user.userId) {
-      return res.status(403).json({ message: 'غير مصرح لك بتعديل هذه المهمة' });
+    // A collector can only edit tasks assigned to them and only update visit progress fields
+    if (req.user?.role === 'collector') {
+      if (existing.assigned_to_user_id !== req.user.userId) {
+        return res.status(403).json({ message: 'غير مصرح لك بتعديل هذه المهمة' });
+      }
+      await db.run(
+        `UPDATE collection_tasks
+         SET status = ?, visit_notes = ?, visit_result = ?, updated_at = ?
+         WHERE id = ?`,
+        data.status,
+        data.visitNotes || null,
+        data.visitResult || null,
+        now,
+        req.params.id,
+      );
+    } else {
+      await db.run(
+        `UPDATE collection_tasks
+         SET customer_id = ?, customer_name = ?, sale_id = ?, installment_id = ?, due_date = ?, amount = ?, status = ?,
+             assigned_to_user_id = ?, assigned_to_name = ?, visit_notes = ?, visit_result = ?, updated_at = ?
+         WHERE id = ?`,
+        data.customerId,
+        data.customerName,
+        data.saleId,
+        data.installmentId,
+        data.dueDate,
+        data.amount,
+        data.status,
+        data.assignedToUserId || null,
+        data.assignedToName || null,
+        data.visitNotes || null,
+        data.visitResult || null,
+        now,
+        req.params.id,
+      );
     }
-
-    await db.run(
-      `UPDATE collection_tasks
-       SET customer_id = ?, customer_name = ?, sale_id = ?, installment_id = ?, due_date = ?, amount = ?, status = ?,
-           assigned_to_user_id = ?, assigned_to_name = ?, visit_notes = ?, visit_result = ?, updated_at = ?
-       WHERE id = ?`,
-      data.customerId,
-      data.customerName,
-      data.saleId,
-      data.installmentId,
-      data.dueDate,
-      data.amount,
-      data.status,
-      data.assignedToUserId || null,
-      data.assignedToName || null,
-      data.visitNotes || null,
-      data.visitResult || null,
-      now,
-      req.params.id,
-    );
 
     await audit('collection_task.update', 'collection_task', req.params.id, req.user?.name || 'system', data);
     return res.json({ message: 'Collection task updated successfully' });

@@ -100,10 +100,16 @@ router.get('/db-config', requireAuth, requirePermission('settings:manage'), (_re
   }
 });
 
-// POST /db-config (Protected: allows unauthenticated ONLY on loopback during initial unconfigured setup)
+// POST /db-config (Protected: strictly loopback-only so remote clients can never overwrite the main server's config)
 router.post('/db-config', (req, res, next) => {
+  if (!isLoopbackRequest(req)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'تعديل إعدادات اتصال السيرفر مسموح فقط من الجهاز المحلي نفسه وليس عبر الشبكة.',
+    });
+  }
   const current = readConfig();
-  if (!current?.mode && isLoopbackRequest(req)) {
+  if (!current?.mode) {
     return next();
   }
   return requireAuth(req as any, res, () => requirePermission('settings:manage')(req as any, res, next));
@@ -113,15 +119,18 @@ router.post('/db-config', (req, res, next) => {
     const isServerMode = mode === 'server';
     const resolvedHost = isServerMode ? '127.0.0.1' : (host || '127.0.0.1');
     const current = readConfig() || {};
+    const resolvedDbPort = Number(port) || Number(current.db?.port || current.dbPort || 1433);
+    const resolvedApiPort = Number(current.port) && Number(current.port) !== 1433 ? Number(current.port) : 4000;
     const updated = {
       ...current,
       mode: isServerMode ? 'server' : 'client',
       host: resolvedHost,
-      port: Number(port) || current.port || 1433,
+      port: resolvedApiPort,
+      dbPort: resolvedDbPort,
       database: database || current.database || 'AlMuttahida_New',
       db: {
         host: resolvedHost,
-        port: Number(port) || current.port || 1433,
+        port: resolvedDbPort,
         database: database || current.database || 'AlMuttahida_New',
       },
       updatedAt: new Date().toISOString(),

@@ -160,7 +160,25 @@ router.post('/', requirePermission('purchases:manage'), async (req: AuthedReques
       // Verify supplier exists
       const supplier = await txDb.get('SELECT id FROM suppliers WHERE id = ?', data.supplierId);
       if (!supplier) {
-        throw new Error('المورد المحدد غير موجود في النظام');
+        throw Object.assign(new Error('المورد المحدد غير موجود في النظام'), { statusCode: 400 });
+      }
+
+      // Auto-generate unique purchase invoice number on collision or empty input (prevents multi-PC 409)
+      const existingPo = data.invoiceNumber?.trim()
+        ? await txDb.get('SELECT 1 FROM purchases WITH (UPDLOCK, HOLDLOCK) WHERE invoice_number = ?', data.invoiceNumber.trim())
+        : { exists: 1 };
+      if (existingPo || !data.invoiceNumber?.trim()) {
+        const prefixMatch = String(data.invoiceNumber || 'INV-PO-1000').match(/^([A-Za-z0-9_-]*?PO-)/i);
+        const prefix = prefixMatch ? prefixMatch[1] : 'INV-PO-';
+        const maxPo = (await txDb.get(
+          `SELECT MAX(TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 1, 32))) AS max_num
+           FROM purchases WITH (UPDLOCK, HOLDLOCK)
+           WHERE invoice_number LIKE ?`,
+          prefix,
+          `${prefix}%`,
+        )) as { max_num: number | null } | undefined;
+        const nextNum = Math.max(1000, Number(maxPo?.max_num || 0)) + 1;
+        data.invoiceNumber = `${prefix}${nextNum}`;
       }
 
       // Insert purchase invoice
@@ -297,30 +315,50 @@ router.delete('/:id', requirePermission('purchases:manage'), requireAdmin, async
     }
 
     await db.withTransaction(async (txDb) => {
-      const items = (await txDb.all(
-        'SELECT product_id, quantity FROM purchase_items WHERE purchase_id = ?',
+      const lockedPurchase = (await txDb.get(
+        'SELECT * FROM purchases WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
         req.params.id,
-      )) as Array<{ product_id: string; quantity: number }>;
+      )) as any;
+      if (!lockedPurchase) {
+        throw Object.assign(new Error('فاتورة الشراء غير موجودة أو تم حذفها بالفعل'), { statusCode: 404 });
+      }
+
+      const items = (await txDb.all(
+        'SELECT product_id, product_name, quantity FROM purchase_items WHERE purchase_id = ?',
+        req.params.id,
+      )) as Array<{ product_id: string; product_name?: string; quantity: number }>;
+
+      for (const item of items) {
+        const prod = (await txDb.get(
+          "SELECT id, name, quantity, fulfillment_type FROM products WITH (UPDLOCK, ROWLOCK) WHERE id = ?",
+          item.product_id,
+        )) as { id: string; name: string; quantity: number; fulfillment_type: string } | undefined;
+        if (prod && prod.fulfillment_type === 'stocked' && Number(prod.quantity || 0) < Number(item.quantity || 0)) {
+          throw Object.assign(
+            new Error(`لا يمكن حذف فاتورة الشراء لأن جزءاً من كمية الصنف «${prod.name}» تم بيعه بالفعل (المتاح: ${prod.quantity}، المطلوب خصمه: ${item.quantity}).`),
+            { statusCode: 409 },
+          );
+        }
+      }
 
       for (const item of items) {
         await txDb.run(
           `UPDATE products
-           SET quantity = CASE WHEN fulfillment_type = 'stocked' THEN CASE WHEN quantity - ? < 0 THEN 0 ELSE quantity - ? END ELSE quantity END,
+           SET quantity = CASE WHEN fulfillment_type = 'stocked' THEN quantity - ? ELSE quantity END,
                updated_at = ?
            WHERE id = ?`,
-          item.quantity,
           item.quantity,
           now,
           item.product_id,
         );
       }
 
-      if (Number(purchase.remaining || 0) !== 0) {
+      if (Number(lockedPurchase.remaining || 0) !== 0) {
         await txDb.run(
-          'UPDATE suppliers SET balance = balance - ?, updated_at = ? WHERE id = ?',
-          Number(purchase.remaining || 0),
+          'UPDATE suppliers SET balance = ROUND(balance - ?, 2), updated_at = ? WHERE id = ?',
+          Number(lockedPurchase.remaining || 0),
           now,
-          purchase.supplier_id,
+          lockedPurchase.supplier_id,
         );
       }
 

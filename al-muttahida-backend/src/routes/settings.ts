@@ -161,9 +161,6 @@ router.get('/', async (req: AuthedRequest, res) => {
         'شكراً للتعامل معنا - شركة المتحدة'
       );
       settings = await db.get<any>('SELECT TOP 1 * FROM settings');
-    } else if (Number(settings.tax_rate) === 14) {
-      await db.run('UPDATE settings SET tax_rate = 0');
-      settings.tax_rate = 0;
     }
 
     const waConfig = parseWhatsappConfig(settings.whatsapp_config_json);
@@ -409,6 +406,7 @@ router.post('/clear-data', requirePermission('settings:manage'), requireAdmin, a
     // Delete child tables before parent tables atomically inside a transaction
     await db.withTransaction(async (txDb) => {
       await txDb.run('DELETE FROM sale_items');
+      await txDb.run('DELETE FROM sale_guarantors');
       await txDb.run('DELETE FROM installment_schedules');
       await txDb.run('DELETE FROM reschedule_requests');
       await txDb.run('DELETE FROM payments');

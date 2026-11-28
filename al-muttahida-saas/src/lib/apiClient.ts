@@ -258,13 +258,18 @@ export function emitApiHealth(connected: boolean) {
         }
       }
       let errorMsg = payload.message || payload.error;
-      if (!errorMsg && payload.errors && typeof payload.errors === 'object') {
-        const firstField = Object.keys(payload.errors)[0];
-        const fieldErrors = payload.errors[firstField];
+      if (payload.errors && typeof payload.errors === 'object') {
+        const errorKeys = Object.keys(payload.errors).filter((k) => k !== '_errors');
+        const firstField = errorKeys[0] || Object.keys(payload.errors)[0];
+        const fieldErrors = firstField ? payload.errors[firstField] : null;
+        let detail = '';
         if (Array.isArray(fieldErrors?._errors) && fieldErrors._errors.length > 0) {
-          errorMsg = `${firstField}: ${fieldErrors._errors.join(', ')}`;
+          detail = fieldErrors._errors.join(', ');
         } else if (Array.isArray(fieldErrors) && fieldErrors.length > 0) {
-          errorMsg = `${firstField}: ${fieldErrors.join(', ')}`;
+          detail = fieldErrors.join(', ');
+        }
+        if (detail) {
+          errorMsg = detail;
         }
       }
       throw new Error(errorMsg || `Request failed with status ${response.status}`);
@@ -317,7 +322,7 @@ export function emitApiHealth(connected: boolean) {
       if (filters.strictDate) params.set('strictDate', 'true');
       if (filters.statusFilter) params.set('statusFilter', filters.statusFilter);
       if (filters.dateBasis) params.set('dateBasis', filters.dateBasis);
-      return requestArray<any>(`/sales/collection-due?${params.toString()}`, 'collection due');
+      return requestArray<any>(`/sales/collection-due?${params.toString()}`, 'collection due', options);
     },
     listDues: (filters: { from?: string; to?: string; search?: string; salesRepId?: string; hideSued?: boolean; includeOverdue?: boolean; strictDate?: boolean; statusFilter?: string; dateBasis?: string } = {}, options: RequestInit = {}) => {
       const params = new URLSearchParams();
@@ -330,9 +335,9 @@ export function emitApiHealth(connected: boolean) {
       if (filters.strictDate) params.set('strictDate', 'true');
       if (filters.statusFilter) params.set('statusFilter', filters.statusFilter);
       if (filters.dateBasis) params.set('dateBasis', filters.dateBasis);
-      return requestArray<any>(`/dues?${params.toString()}`, 'dues');
+      return requestArray<any>(`/dues?${params.toString()}`, 'dues', options);
     },
-    createSale: (payload: any) => request<{ id: string }>('/sales', { method: 'POST', body: JSON.stringify(payload) }),
+    createSale: (payload: any) => request<{ id: string; invoiceNumber?: string }>('/sales', { method: 'POST', body: JSON.stringify(payload) }),
     updateSale: (id: string, payload: any) =>
       request<{ message: string }>(`/sales/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
     deleteSale: (id: string) => request<{ message: string }>(`/sales/${id}`, { method: 'DELETE' }),

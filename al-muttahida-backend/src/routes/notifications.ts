@@ -96,23 +96,38 @@ function canViewNotification(user: AuthedRequest['user'], row: { title?: string;
     });
 
     // PUT /notifications/read-all
-    router.put('/read-all', requirePermission('notifications:read'), async (_req, res) => {
+    router.put('/read-all', requirePermission('notifications:read'), async (req: AuthedRequest, res) => {
       try {
         const db = await dbPromise;
-        await db.run('UPDATE notifications SET is_read = 1');
-        return res.json({ message: 'All notifications marked as read' });
+        const unread = await db.all<{ id: string; title: string; message: string }>(
+          'SELECT id, title, message FROM notifications WHERE is_read = 0',
+        );
+        const visibleIds = unread
+          .filter((row) => canViewNotification(req.user, row))
+          .map((row) => row.id);
+        if (visibleIds.length > 0) {
+          const placeholders = visibleIds.map(() => '?').join(',');
+          await db.run(`UPDATE notifications SET is_read = 1 WHERE id IN (${placeholders})`, ...visibleIds);
+        }
+        return res.json({ message: 'All visible notifications marked as read', updated: visibleIds.length });
       } catch (error: any) {
         return res.status(500).json({ message: error.message || 'Database error' });
       }
     });
 
     // PUT /notifications/:id/read
-    router.put('/:id/read', requirePermission('notifications:read'), async (req, res) => {
+    router.put('/:id/read', requirePermission('notifications:read'), async (req: AuthedRequest, res) => {
       try {
         const db = await dbPromise;
-        const existing = await db.get('SELECT id FROM notifications WHERE id = ?', req.params.id);
+        const existing = await db.get<{ id: string; title: string; message: string }>(
+          'SELECT id, title, message FROM notifications WHERE id = ?',
+          req.params.id,
+        );
         if (!existing) {
           return res.status(404).json({ message: 'Notification not found' });
+        }
+        if (!canViewNotification(req.user, existing)) {
+          return res.status(403).json({ message: 'غير مصرح لك بالوصول إلى هذا الإشعار' });
         }
 
         await db.run('UPDATE notifications SET is_read = 1 WHERE id = ?', req.params.id);

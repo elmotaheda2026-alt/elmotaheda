@@ -37,19 +37,25 @@ export function getConfigFilePath(): string {
 export function getSavedConfig(): any {
   try {
     const primaryPath = getConfigFilePath();
-    if (fs.existsSync(primaryPath)) {
-      const raw = fs.readFileSync(primaryPath, 'utf8').replace(/^\uFEFF/, '');
-      const data = JSON.parse(raw);
-      return data;
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    const userPath = path.join(appData, 'Al-Muttahida ERP', 'config.json');
+    const hasPrimary = fs.existsSync(primaryPath);
+    const hasUser = fs.existsSync(userPath);
+
+    let chosenPath: string | null = null;
+    if (hasPrimary && hasUser) {
+      const pMtime = fs.statSync(primaryPath).mtimeMs;
+      const uMtime = fs.statSync(userPath).mtimeMs;
+      chosenPath = uMtime >= pMtime ? userPath : primaryPath;
+    } else if (hasUser) {
+      chosenPath = userPath;
+    } else if (hasPrimary) {
+      chosenPath = primaryPath;
     }
 
-    // Fallback: Check legacy %APPDATA% location
-    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    const legacyPath = path.join(appData, 'Al-Muttahida ERP', 'config.json');
-    if (fs.existsSync(legacyPath)) {
-      const raw = fs.readFileSync(legacyPath, 'utf8').replace(/^\uFEFF/, '');
-      const data = JSON.parse(raw);
-      return data;
+    if (chosenPath) {
+      const raw = fs.readFileSync(chosenPath, 'utf8').replace(/^\uFEFF/, '');
+      return JSON.parse(raw);
     }
   } catch (err) {
     // Ignore read errors
@@ -58,20 +64,40 @@ export function getSavedConfig(): any {
 }
 
 /**
- * Safely saves/merges configuration in %PROGRAMDATA%\Al-Muttahida ERP\config.json
- * Creating the directory recursively if it does not exist.
+ * Safely saves/merges configuration in %APPDATA% (always user-writable)
+ * and best-effort mirrors to %PROGRAMDATA%\Al-Muttahida ERP\config.json.
  */
 export function saveAppConfig(newConfig: Record<string, any>): void {
+  const current = getSavedConfig() || {};
+  const merged = { ...current, ...newConfig };
+  const serialized = JSON.stringify(merged, null, 2);
+
+  let savedAnywhere = false;
+  try {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    const userDir = path.join(appData, 'Al-Muttahida ERP');
+    if (!fs.existsSync(userDir)) {
+      fs.mkdirSync(userDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(userDir, 'config.json'), serialized, 'utf8');
+    savedAnywhere = true;
+  } catch (err) {
+    console.warn('Could not save configuration to AppData:', err);
+  }
+
   try {
     const dir = getConfigDir();
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    const current = getSavedConfig() || {};
-    const merged = { ...current, ...newConfig };
-    fs.writeFileSync(getConfigFilePath(), JSON.stringify(merged, null, 2), 'utf8');
+    fs.writeFileSync(getConfigFilePath(), serialized, 'utf8');
+    savedAnywhere = true;
   } catch (err) {
     console.warn('Could not save configuration to ProgramData:', err);
+  }
+
+  if (!savedAnywhere) {
+    throw new Error('تعذر حفظ ملف الإعدادات في كلا المسارين (AppData و ProgramData).');
   }
 }
 

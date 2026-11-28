@@ -183,12 +183,12 @@ function startBackend() {
       }
     }
 
-    // Load config.json if present (overrides .env defaults; check %PROGRAMDATA% first, then %APPDATA%)
-    const configCandidates = [
-      path.join(process.env.PROGRAMDATA || 'C:\\ProgramData', 'Al-Muttahida ERP', 'config.json'),
-      path.join(getAppDataDir(), 'config.json'),
-    ];
-    for (const appConfigFile of configCandidates) {
+    // Load config.json if present (compare mtimeMs across %PROGRAMDATA% and %APPDATA% to pick newest)
+    const pdConfigFile = path.join(process.env.PROGRAMDATA || 'C:\\ProgramData', 'Al-Muttahida ERP', 'config.json');
+    const userConfigFile = path.join(getAppDataDir(), 'config.json');
+    const existingConfigs = [pdConfigFile, userConfigFile].filter((p) => fs.existsSync(p));
+    existingConfigs.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    for (const appConfigFile of existingConfigs) {
       try {
         if (fs.existsSync(appConfigFile)) {
           const raw = fs.readFileSync(appConfigFile, 'utf-8').replace(/^\uFEFF/, '');
@@ -252,6 +252,7 @@ function startBackend() {
       appendLog(`STDOUT: ${output}`);
       if (!started && output.includes('listening')) {
         started = true;
+        consecutiveCrashRestarts = 0;
         resolve(port);
       }
     });

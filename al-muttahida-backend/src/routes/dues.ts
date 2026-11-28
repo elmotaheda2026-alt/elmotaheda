@@ -287,7 +287,10 @@ export async function getCollectionDues(params: {
           TRY_CONVERT(date, s.created_at)
         ) AS parsed_due_date,
         COALESCE(s.monthly_installment_amount, s.total) AS installment_amount,
-        s.paid AS paid_amount,
+        CASE
+          WHEN s.monthly_installment_amount > 0 AND s.paid > s.monthly_installment_amount THEN s.monthly_installment_amount
+          ELSE s.paid
+        END AS paid_amount,
         CASE
           WHEN s.monthly_installment_amount > 0 AND s.remaining < s.monthly_installment_amount THEN s.remaining
           WHEN s.monthly_installment_amount > 0 THEN s.monthly_installment_amount
@@ -328,6 +331,7 @@ export async function getCollectionDues(params: {
         GROUP BY customer_id
       ) p_cust ON p_cust.customer_id = s.customer_id
       WHERE s.status NOT IN ('cancelled', 'settled_early')
+        AND (s.payment_method = 'installment' OR s.remaining >= 1.0)
         AND NOT EXISTS (
           SELECT 1 FROM installment_schedules WITH (NOLOCK) WHERE sale_id = s.id
         )
