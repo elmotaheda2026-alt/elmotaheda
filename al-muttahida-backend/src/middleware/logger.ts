@@ -12,8 +12,16 @@ const logger = winston.createLogger({
   transports: [new winston.transports.Console()]
 });
 
-// Express middleware to log each request
+// Express middleware to log each request (skipping noisy healthchecks & SSE streams)
 export const requestLogger = (req: Request, res: Response, next: NextFunction) => {
+  if (
+    req.path === '/health' ||
+    req.path === '/api/health' ||
+    req.path === '/events' ||
+    req.path === '/api/events'
+  ) {
+    return next();
+  }
   const start = Date.now();
   const { method, url } = req;
   const safeUrl = url.replace(/([?&]token=)[^&]+/gi, '$1[REDACTED]');

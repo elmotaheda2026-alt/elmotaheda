@@ -312,7 +312,7 @@ export default function CollectionStatement() {
 
     window.addEventListener('focus', handleSilentRefresh);
     document.addEventListener('visibilitychange', handleSilentRefresh);
-    const pollInterval = window.setInterval(handleSilentRefresh, 20000);
+    const pollInterval = window.setInterval(handleSilentRefresh, 90000);
 
     return () => {
       isCancelled = true;

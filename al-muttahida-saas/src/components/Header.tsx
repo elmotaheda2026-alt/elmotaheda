@@ -56,7 +56,11 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
     };
 
     void testConnection();
-    const interval = window.setInterval(testConnection, 5000);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void testConnection();
+      }
+    }, 25000);
     window.addEventListener('api-health-change', handleHealthEvent);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -118,7 +122,11 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
     };
 
     loadNotifications();
-    const interval = window.setInterval(loadNotifications, 30000);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadNotifications();
+      }
+    }, 60000);
     const handleNotificationsUpdated = () => {
       setNotifications(getNotifications().filter((n) => canViewNotification(user, n)).slice(0, 5));
     };

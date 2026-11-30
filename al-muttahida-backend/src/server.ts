@@ -2,6 +2,7 @@ import { startDiscoveryService } from './discovery.js';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -103,8 +104,44 @@ async function bootstrap() {
   app.use('/settings/restore-backup', express.json({ limit: '200mb' }));
   app.use('/api/settings/restore-backup', express.json({ limit: '200mb' }));
   app.use(express.json({ limit: '15mb' }));
+
+  // Lightweight gzip compression for JSON API payloads >= 1KB (never touches SSE /events)
+  app.use((req, res, next) => {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (
+      !acceptEncoding.includes('gzip') ||
+      req.path === '/events' ||
+      req.path === '/api/events'
+    ) {
+      return next();
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: any) => {
+      if (res.headersSent) return origJson(body);
+      try {
+        const jsonStr = JSON.stringify(body);
+        if (jsonStr && jsonStr.length >= 1024) {
+          const compressed = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'), { level: 4 });
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(compressed.length));
+          return res.end(compressed);
+        }
+      } catch {
+        // Fallback to standard uncompressed json on any error
+      }
+      return origJson(body);
+    }) as any;
+    return next();
+  });
+
   app.use(morgan('dev', {
-    skip: (req) => req.path === '/events' || req.path === '/api/events',
+    skip: (req) =>
+      req.path === '/events' ||
+      req.path === '/api/events' ||
+      req.path === '/health' ||
+      req.path === '/api/health',
   }));
   // Request logging
   app.use(requestLogger);

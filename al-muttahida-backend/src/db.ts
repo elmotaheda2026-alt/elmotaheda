@@ -1091,6 +1091,26 @@ export async function initDb(): Promise<void> {
         CREATE NONCLUSTERED INDEX IX_payments_receipt_number
         ON payments (receipt_number);
 
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_installment_status_type' AND object_id = OBJECT_ID('payments'))
+        CREATE NONCLUSTERED INDEX IX_payments_installment_status_type
+        ON payments (installment_id, status, type)
+        INCLUDE (amount, date, affects_customer_balance);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_customer_status_type' AND object_id = OBJECT_ID('payments'))
+        CREATE NONCLUSTERED INDEX IX_payments_customer_status_type
+        ON payments (customer_id, status, type)
+        INCLUDE (amount, date);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_status_type_date' AND object_id = OBJECT_ID('payments'))
+        CREATE NONCLUSTERED INDEX IX_payments_status_type_date
+        ON payments (status, type, date DESC)
+        INCLUDE (amount, sale_id, reference_type, reference_id, created_by, affects_customer_balance);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_expenses_date' AND object_id = OBJECT_ID('expenses'))
+        CREATE NONCLUSTERED INDEX IX_expenses_date
+        ON expenses (date DESC)
+        INCLUDE (amount, category, created_by);
+
       -- Covering index for sale_items queries
       IF EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_sale_items_sale_id' AND object_id = OBJECT_ID('sale_items'))
         DROP INDEX IX_sale_items_sale_id ON sale_items;
