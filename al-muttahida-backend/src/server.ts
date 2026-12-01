@@ -105,7 +105,7 @@ async function bootstrap() {
   app.use('/api/settings/restore-backup', express.json({ limit: '200mb' }));
   app.use(express.json({ limit: '15mb' }));
 
-  // Lightweight gzip compression for JSON API payloads >= 1KB (never touches SSE /events)
+  // Lightweight async gzip compression for JSON API payloads >= 1KB (never blocks event loop, never touches SSE /events)
   app.use((req, res, next) => {
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
     if (
@@ -121,13 +121,27 @@ async function bootstrap() {
       try {
         const jsonStr = JSON.stringify(body);
         if (jsonStr && jsonStr.length >= 1024) {
-          const compressed = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'), { level: 4 });
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Content-Encoding', 'gzip');
-          res.setHeader('Vary', 'Accept-Encoding');
-          res.setHeader('Content-Length', String(compressed.length));
-          return res.end(compressed);
+          zlib.gzip(Buffer.from(jsonStr, 'utf8'), { level: 4 }, (err, compressed) => {
+            if (res.headersSent || res.writableEnded || res.destroyed) return;
+            try {
+              if (err || !compressed) {
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(jsonStr);
+                return;
+              }
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Content-Encoding', 'gzip');
+              res.setHeader('Vary', 'Accept-Encoding');
+              res.setHeader('Content-Length', String(compressed.length));
+              res.end(compressed);
+            } catch {
+              // Ignore write errors if client disconnected mid-compression
+            }
+          });
+          return res;
         }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.end(jsonStr);
       } catch {
         // Fallback to standard uncompressed json on any error
       }

@@ -22,6 +22,13 @@ import {
   ExternalLink,
   RotateCcw,
   QrCode,
+  Wallet,
+  FileText,
+  MessageSquare,
+  Send,
+  Shield,
+  Database,
+  AlertTriangle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
@@ -637,43 +644,100 @@ export default function Settings() {
     }
   };
 
-  const tabs = [
-    { key: 'company' as const, label: 'معلومات الشركة' },
-    { key: 'backup' as const, label: 'النسخ الاحتياطي' },
-    { key: 'channels' as const, label: 'قنوات الدفع والخزائن' },
-    { key: 'whatsapp' as const, label: 'رسائل الواتساب' },
-    { key: 'telegram' as const, label: 'إشعارات تليجرام' },
-    { key: 'network' as const, label: 'اعدادات الشبكة' },
-    { key: 'documents' as const, label: 'قوالب المستندات' },
-    ...(user?.role === 'admin' ? [{ key: 'roles' as const, label: 'صلاحيات الأدوار' }] : []),
-    { key: 'balances' as const, label: 'الارصدة الافتتاحية' },
-    { key: 'danger' as const, label: 'منطقة الخطر' },
+  const tabGroups: Array<{
+    title: string;
+    items: Array<{
+      key: typeof activeTab;
+      label: string;
+      icon: React.ComponentType<{ size?: number; className?: string }>;
+      danger?: boolean;
+    }>;
+  }> = [
+    {
+      title: 'عام ومالي',
+      items: [
+        { key: 'company', label: 'معلومات الشركة', icon: Building },
+        { key: 'channels', label: 'قنوات الدفع والخزائن', icon: Wallet },
+        { key: 'documents', label: 'قوالب المستندات', icon: FileText },
+        { key: 'balances', label: 'الأرصدة الافتتاحية', icon: Landmark },
+      ],
+    },
+    {
+      title: 'التكامل والربط',
+      items: [
+        { key: 'whatsapp', label: 'رسائل الواتساب', icon: MessageSquare },
+        { key: 'telegram', label: 'إشعارات تليجرام', icon: Send },
+        { key: 'network', label: 'إعدادات الشبكة', icon: Wifi },
+      ],
+    },
+    {
+      title: 'النظام والأمان',
+      items: [
+        { key: 'backup', label: 'النسخ الاحتياطي', icon: Database },
+        ...(user?.role === 'admin' ? [{ key: 'roles' as const, label: 'صلاحيات الأدوار', icon: Shield }] : []),
+        { key: 'danger', label: 'منطقة الخطر', icon: AlertTriangle, danger: true },
+      ],
+    },
   ];
 
   return (
     <div className="space-y-4" dir="rtl">
-      <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
-        <h2 className="text-xl font-black text-slate-900">الاعدادات</h2>
-        <p className="text-slate-500 text-sm mt-0.5">ادارة اعدادات النظام والاتصال بالشبكة</p>
+      <div className="bg-white rounded-2xl px-6 py-4 shadow-xs border border-slate-200/80 flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-black text-slate-900">الإعدادات</h2>
+          <p className="text-slate-500 text-xs mt-0.5">إدارة إعدادات النظام، الفواتير، النسخ الاحتياطي، والاتصال بالشبكة</p>
+        </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
-        <div className="flex border-b border-slate-100 overflow-x-auto">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex-shrink-0 px-5 py-3 text-sm font-bold transition-colors ${
-                activeTab === tab.key
-                  ? 'border-b-2 border-blue-600 text-blue-700 bg-blue-50/50'
-                  : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {tab.label}
-            </button>
+      <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 overflow-hidden flex flex-col lg:flex-row min-h-[540px]">
+        {/* Vertical Settings Navigation Sidebar */}
+        <aside className="w-full lg:w-64 shrink-0 bg-slate-50/75 border-b lg:border-b-0 lg:border-l border-slate-200/80 p-3 space-y-4">
+          {tabGroups.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <p className="px-2.5 text-[11px] font-bold text-slate-400 tracking-wide">{group.title}</p>
+              <div className="flex flex-wrap lg:flex-col gap-1">
+                {group.items.map((tab) => {
+                  const Icon = tab.icon;
+                  const isActive = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setActiveTab(tab.key)}
+                      className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-bold transition-all cursor-pointer text-right lg:w-full ${
+                        isActive
+                          ? tab.danger
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200/90 shadow-2xs'
+                            : 'bg-white text-[#1e40af] border border-blue-200/90 shadow-2xs'
+                          : tab.danger
+                            ? 'text-rose-600/80 hover:bg-rose-50/60 hover:text-rose-700 border border-transparent'
+                            : 'text-slate-600 hover:bg-white/80 hover:text-slate-900 border border-transparent'
+                      }`}
+                    >
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          isActive
+                            ? tab.danger
+                              ? 'bg-rose-100 text-rose-600'
+                              : 'bg-blue-50 text-[#1e40af]'
+                            : tab.danger
+                              ? 'bg-rose-50 text-rose-500'
+                              : 'bg-slate-200/60 text-slate-500'
+                        }`}
+                      >
+                        <Icon size={15} />
+                      </span>
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ))}
-        </div>
+        </aside>
+
+        {/* Active Settings Content Area */}
+        <div className="flex-1 min-w-0 bg-white">
 
         {activeTab === 'company' && (
           <div className="p-6">
@@ -1684,6 +1748,7 @@ export default function Settings() {
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* Developer Credit Footer */}

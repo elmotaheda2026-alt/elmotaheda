@@ -304,21 +304,8 @@ export default function CollectionStatement() {
 
     void fetchDues(false);
 
-    const handleSilentRefresh = () => {
-      if (document.visibilityState === 'visible' && activeTab === 'due') {
-        void fetchDues(true);
-      }
-    };
-
-    window.addEventListener('focus', handleSilentRefresh);
-    document.addEventListener('visibilitychange', handleSilentRefresh);
-    const pollInterval = window.setInterval(handleSilentRefresh, 90000);
-
     return () => {
       isCancelled = true;
-      window.removeEventListener('focus', handleSilentRefresh);
-      document.removeEventListener('visibilitychange', handleSilentRefresh);
-      window.clearInterval(pollInterval);
     };
   }, [dueFromDate, dueToDate, debouncedDueSearchTerm, selectedSalesRepId, hideSuedCustomers, includeOverdue, dueStatusFilter, dueDateBasis, activeTab, duesRefreshTick]);
 
@@ -331,7 +318,7 @@ export default function CollectionStatement() {
       }
 
       let availableHeight = 0;
-      const stableRowHeight = 66;
+      const stableRowHeight = 60;
       if (tableContainerRef.current) {
         const containerHeight = tableContainerRef.current.clientHeight;
         const theadEl = tableContainerRef.current.querySelector('thead');
@@ -429,7 +416,7 @@ const loadCollectionData = async () => {
 
 useRealtimeSync(['sales', 'payments', 'customers'], () => {
   setDuesRefreshTick((t) => t + 1);
-  if (activeTab !== 'due' || hasLoadedFullCollectionRef.current) {
+  if (activeTab !== 'due') {
     void loadCollectionData();
   }
 });
@@ -443,13 +430,6 @@ useEffect(() => {
 }, [activeTab]);
 
 useEffect(() => {
-  // Reload when user comes back to this tab/page (only load heavy sales list if not on lightweight 'due' tab)
-  const handleVisibilityChange = () => {
-    if (document.visibilityState === 'visible' && activeTab !== 'due') {
-      void loadCollectionData();
-    }
-  };
-
   // Reload when localStorage changes (e.g. payment saved in another tab/component)
   const handleStorageChange = (e: StorageEvent) => {
     if (e.key === null || e.key?.includes('sales') || e.key?.includes('payments')) {
@@ -460,11 +440,9 @@ useEffect(() => {
     }
   };
 
-  document.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener('storage', handleStorageChange);
 
   return () => {
-    document.removeEventListener('visibilitychange', handleVisibilityChange);
     window.removeEventListener('storage', handleStorageChange);
   };
 }, [activeTab]);
@@ -526,7 +504,7 @@ useEffect(() => {
   }
 
   let cancelled = false;
-  const loadInvoiceSales = async () => {
+  const timer = window.setTimeout(async () => {
     setIsInvoiceLoading(true);
     try {
       const apiSales = await api.listSalesForCollection({
@@ -539,11 +517,11 @@ useEffect(() => {
     } finally {
       if (!cancelled) setIsInvoiceLoading(false);
     }
-  };
+  }, selectedCustomerId !== 'all' ? 0 : 250);
 
-  void loadInvoiceSales();
   return () => {
     cancelled = true;
+    window.clearTimeout(timer);
   };
 }, [activeTab, hasInvoiceLookup, invoiceLookupTerm, selectedCustomerId]);
 const customerMap = useMemo(() => {
@@ -1079,7 +1057,7 @@ return (
         </div>
 
         {/* Render filters inside this card based on activeTab */}
-        {!filtersCollapsed && activeTab === 'due' && (
+        {activeTab === 'due' && (
           <div className="space-y-2.5 pt-0.5">
             {/* Row 1: Status Capsule + Wide Search + Print Action */}
             <div className="flex flex-col md:flex-row md:items-center gap-2.5">
@@ -1169,6 +1147,7 @@ return (
             </div>
 
             {/* Row 2: Secondary Refinements (Date Range, Date Logic, Sales Rep, Toggles) */}
+            {!filtersCollapsed && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
               {/* Right: Date Range + Attached Date Basis (only in Paid tab) + Sales Rep */}
               <div className="flex items-center gap-2 flex-wrap">
@@ -1388,6 +1367,7 @@ return (
                 </button>
               </div>
             </div>
+            )}
           </div>
         )}
 

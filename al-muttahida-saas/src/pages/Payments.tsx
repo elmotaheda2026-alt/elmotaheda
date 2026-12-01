@@ -676,19 +676,43 @@ export default function Payments() {
     });
   }, [incomingForm.customerId, sales, selectedCustomer]);
 
+  const openCustomerSales = useMemo(
+    () => customerSales.filter((s) => Number(s.remaining || 0) > 1),
+    [customerSales],
+  );
+
   useEffect(() => {
     if (!incomingForm.customerId || customerSales.length === 0) return;
     const isCurrentValid = customerSales.some((s) => s.id === incomingForm.saleId);
-    if (!isCurrentValid) {
+    if (isCurrentValid) return;
+
+    // Only auto-select when there is a single open invoice (or a single invoice overall).
+    // If the customer has multiple open invoices, keep saleId empty so the user explicitly chooses the right invoice.
+    const autoTarget =
+      openCustomerSales.length === 1
+        ? openCustomerSales[0]
+        : openCustomerSales.length === 0 && customerSales.length === 1
+          ? customerSales[0]
+          : null;
+
+    if (autoTarget) {
       setIncomingForm((current) => ({
         ...current,
-        saleId: customerSales[0].id,
+        saleId: autoTarget.id,
+        installmentId: '',
+        amount: 0,
+        description: '',
+      }));
+    } else if (incomingForm.saleId) {
+      setIncomingForm((current) => ({
+        ...current,
+        saleId: '',
         installmentId: '',
         amount: 0,
         description: '',
       }));
     }
-  }, [incomingForm.customerId, incomingForm.saleId, customerSales]);
+  }, [incomingForm.customerId, incomingForm.saleId, customerSales, openCustomerSales]);
 
   const selectedSale = customerSales.find((sale) => sale.id === incomingForm.saleId) || null;
 
@@ -2813,7 +2837,7 @@ export default function Payments() {
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/45 p-3 sm:p-5">
           <div className="flex min-h-full items-center justify-center">
-            <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[30px] bg-white shadow-2xl">
+            <div className={`flex w-full max-w-5xl flex-col overflow-hidden rounded-[30px] bg-white shadow-2xl ${paymentType === 'in' ? 'h-[88vh] max-h-[760px]' : 'max-h-[92vh]'}`}>
               <div className={`px-6 py-5 text-white ${paymentType === 'in' ? 'bg-emerald-600' : 'bg-rose-600'}`}>
                 <h3 className="text-xl font-bold">{paymentType === 'in' ? 'تسجيل سداد عميل' : 'تسجيل دفعة مورد'}</h3>
                 <p className="mt-1 text-sm text-white/85">
@@ -3098,7 +3122,7 @@ export default function Payments() {
                             </div>
                           </Field>
 
-                          <Field label="الفاتورة">
+                          <Field label={openCustomerSales.length > 1 ? `الفاتورة (${openCustomerSales.length} فواتير مفتوحة)` : 'الفاتورة'}>
                             <select
                               value={incomingForm.saleId}
                               disabled={!incomingForm.customerId}
@@ -3111,13 +3135,19 @@ export default function Payments() {
                                   description: '',
                                 }))
                               }
-                              className="input-ui disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                              className={`input-ui disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed ${
+                                openCustomerSales.length > 1 && !incomingForm.saleId
+                                  ? 'border-amber-400 bg-amber-50/60 text-amber-900 ring-2 ring-amber-200/70 font-bold'
+                                  : ''
+                              }`}
                             >
-                              {(!incomingForm.customerId || customerSales.length === 0) && (
+                              {(!incomingForm.customerId || customerSales.length === 0 || (openCustomerSales.length > 1 && !incomingForm.saleId)) && (
                                 <option value="">
                                   {!incomingForm.customerId
                                     ? 'اختر العميل أولاً...'
-                                    : 'لا توجد فواتير لهذا العميل'}
+                                    : customerSales.length === 0
+                                      ? 'لا توجد فواتير لهذا العميل'
+                                      : `اختر الفاتورة (لدى العميل ${openCustomerSales.length} فواتير مفتوحة)...`}
                                 </option>
                               )}
                               {customerSales.map((sale) => (
@@ -3126,6 +3156,11 @@ export default function Payments() {
                                 </option>
                               ))}
                             </select>
+                            {openCustomerSales.length > 1 && !incomingForm.saleId && (
+                              <p className="mt-1 text-[11px] font-bold text-amber-700">
+                                تنبيه: العميل لديه {openCustomerSales.length} فواتير مفتوحة، اختر الفاتورة المطلوبة أولاً.
+                              </p>
+                            )}
                           </Field>
 
                           {paymentMode === 'normal' && (

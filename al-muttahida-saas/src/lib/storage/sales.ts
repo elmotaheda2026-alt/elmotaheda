@@ -14,18 +14,31 @@ export async function syncSales(): Promise<void> {
 
 export function getSales(): Sale[] {
   const sales = getStorage<Sale>(DB_KEYS.SALES);
+  if (isApiMode() || sales.length === 0) return sales;
+
   const payments = getStorage<Payment>(DB_KEYS.PAYMENTS);
+  if (payments.length === 0) return sales;
+
+  // O(N + M) pre-index upfront payments that do not affect customer balance
+  const upfrontBySaleId = new Map<string, number>();
+  for (let i = 0; i < payments.length; i++) {
+    const p = payments[i];
+    if (p.type === 'in' && p.status !== 'voided' && p.affectsCustomerBalance === false) {
+      const amt = Number(p.amount || 0);
+      if (amt <= 0) continue;
+      if (p.saleId) upfrontBySaleId.set(p.saleId, (upfrontBySaleId.get(p.saleId) || 0) + amt);
+      if (p.referenceId && p.referenceId !== p.saleId) {
+        upfrontBySaleId.set(p.referenceId, (upfrontBySaleId.get(p.referenceId) || 0) + amt);
+      }
+    }
+  }
+  if (upfrontBySaleId.size === 0) return sales;
+
   let changed = false;
 
   const fixedSales = sales.map((sale) => {
-    const upfrontPayments = payments.filter(
-      (payment) =>
-        payment.type === 'in' &&
-        payment.status !== 'voided' &&
-        payment.affectsCustomerBalance === false &&
-        (payment.saleId === sale.id || payment.referenceId === sale.id),
-    );
-    const duplicatedUpfront = upfrontPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const duplicatedUpfront = upfrontBySaleId.get(sale.id) || 0;
+    if (duplicatedUpfront <= 0) return sale;
     const schedulePaidTotal =
       sale.financing?.schedules?.reduce((sum, schedule) => sum + Number(schedule.paidAmount || 0), 0) || 0;
     const amountToFix = Math.min(duplicatedUpfront, schedulePaidTotal);

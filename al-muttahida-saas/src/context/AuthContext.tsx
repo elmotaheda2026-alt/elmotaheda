@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import { Permission, User, Setting, UserPermissions } from '../types';
 import * as db from '../lib/storage';
 import { api, clearApiToken, getApiUser, isApiMode, setApiSession, updateApiUser } from '../lib/apiClient';
@@ -113,10 +113,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Keep dynamic role permissions and payment channels in sync synchronously on render
-  setDynamicRolePermissions(settings?.rolePermissions);
-  setDynamicPaymentChannels(settings?.paymentChannels);
-
   useEffect(() => {
     setDynamicRolePermissions(settings?.rolePermissions);
     setDynamicPaymentChannels(settings?.paymentChannels);
@@ -195,17 +191,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSettings(newSettings);
   };
 
+  const contextValue = useMemo<AuthContextType>(() => ({
+    user,
+    isAuthenticated: !!user,
+    isLoading,
+    login,
+    logout,
+    settings,
+    updateSettings,
+    refreshSettings,
+  }), [user, isLoading, settings]);
+
   return (
-    <AuthContext.Provider value={{
-      user,
-      isAuthenticated: !!user,
-      isLoading,
-      login,
-      logout,
-      settings,
-      updateSettings,
-      refreshSettings,
-    }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

@@ -77,49 +77,53 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
             day: '2-digit',
           }).format(new Date());
 
-    const payRow = await db.get<any>(
-      `SELECT
-         COUNT(*) AS totalCount,
-         COUNT(CASE WHEN (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN 1 END) AS todayCount,
-         COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' THEN amount ELSE 0 END), 0) AS totalIn,
-         COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' THEN amount ELSE 0 END), 0) AS totalOut,
-         COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayIn,
-         COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayOut
-       FROM payments
-       WHERE COALESCE(created_by, '') != 'import'`,
-      todayDate,
-      todayDate,
-      todayDate,
-    );
-    const expRow = await db.get<any>(
-      `SELECT
-         COALESCE(SUM(e.amount), 0) AS totalExpenses,
-         COALESCE(SUM(CASE WHEN COALESCE(TRY_CONVERT(date, e.date), TRY_CONVERT(date, e.date, 103)) = TRY_CONVERT(date, ?, 23) THEN e.amount ELSE 0 END), 0) AS todayExpenses
-       FROM expenses e
-       WHERE COALESCE(e.created_by, '') != 'import'
-         AND NOT EXISTS (
-           SELECT 1 FROM payments p
-           WHERE p.reference_type = 'expense'
-             AND p.reference_id = e.id
-             AND (p.status IS NULL OR p.status != 'voided')
-         )`,
-      todayDate,
-    );
-
-    const channelRows = await db.all<any>(
-      `SELECT
-         ${NORMALIZED_CHANNEL_SQL} AS normChannel,
-         COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) AS totalIn,
-         COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) AS totalOut,
-         COALESCE(SUM(CASE WHEN type = 'in' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayIn,
-         COALESCE(SUM(CASE WHEN type = 'out' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayOut
-       FROM payments
-       WHERE (status IS NULL OR status != 'voided')
-         AND COALESCE(created_by, '') != 'import'
-       GROUP BY ${NORMALIZED_CHANNEL_SQL}`,
-      todayDate,
-      todayDate,
-    );
+    const [payRow, expRow, channelRows, configuredRow] = await Promise.all([
+      db.get<any>(
+        `SELECT
+           COUNT(*) AS totalCount,
+           COUNT(CASE WHEN (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN 1 END) AS todayCount,
+           COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' THEN amount ELSE 0 END), 0) AS totalIn,
+           COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' THEN amount ELSE 0 END), 0) AS totalOut,
+           COALESCE(SUM(CASE WHEN type = 'in' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayIn,
+           COALESCE(SUM(CASE WHEN type = 'out' AND (status IS NULL OR status != 'voided') AND COALESCE(reference_type, '') != 'internal_transfer' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayOut
+         FROM payments
+         WHERE COALESCE(created_by, '') != 'import'`,
+        todayDate,
+        todayDate,
+        todayDate,
+      ),
+      db.get<any>(
+        `SELECT
+           COALESCE(SUM(e.amount), 0) AS totalExpenses,
+           COALESCE(SUM(CASE WHEN COALESCE(TRY_CONVERT(date, e.date), TRY_CONVERT(date, e.date, 103)) = TRY_CONVERT(date, ?, 23) THEN e.amount ELSE 0 END), 0) AS todayExpenses
+         FROM expenses e
+         WHERE COALESCE(e.created_by, '') != 'import'
+           AND NOT EXISTS (
+             SELECT 1 FROM payments p
+             WHERE p.reference_type = 'expense'
+               AND p.reference_id = e.id
+               AND (p.status IS NULL OR p.status != 'voided')
+           )`,
+        todayDate,
+      ),
+      db.all<any>(
+        `SELECT
+           ${NORMALIZED_CHANNEL_SQL} AS normChannel,
+           COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) AS totalIn,
+           COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) AS totalOut,
+           COALESCE(SUM(CASE WHEN type = 'in' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayIn,
+           COALESCE(SUM(CASE WHEN type = 'out' AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) = TRY_CONVERT(date, ?, 23) THEN amount ELSE 0 END), 0) AS todayOut
+         FROM payments
+         WHERE (status IS NULL OR status != 'voided')
+           AND COALESCE(created_by, '') != 'import'
+         GROUP BY ${NORMALIZED_CHANNEL_SQL}`,
+        todayDate,
+        todayDate,
+      ),
+      db.get<{ payment_channels_json?: string | null; starting_cash_balance?: number }>(
+        'SELECT TOP 1 payment_channels_json, starting_cash_balance FROM settings',
+      ).catch(() => null),
+    ]);
 
     const totalIn = Number(payRow?.totalIn || 0);
     const totalOut = Number(payRow?.totalOut || 0);
@@ -128,9 +132,6 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
     const todayOut = Number(payRow?.todayOut || 0);
     const todayExpenses = Number(expRow?.todayExpenses || 0);
 
-    const configuredRow = await db.get<{ payment_channels_json?: string | null }>(
-      'SELECT TOP 1 payment_channels_json FROM settings',
-    ).catch(() => null);
     const configuredChannels = parsePaymentChannelsJson(configuredRow?.payment_channels_json);
 
     const makeEmptyChannel = () => ({
@@ -169,8 +170,7 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
       };
     }
 
-    const settingsRow = await db.get<{ starting_cash_balance?: number }>('SELECT TOP 1 starting_cash_balance FROM settings');
-    const startingCashBalance = roundMoney(Number(settingsRow?.starting_cash_balance || 0));
+    const startingCashBalance = roundMoney(Number(configuredRow?.starting_cash_balance || 0));
 
     if (totalExpenses !== 0 || todayExpenses !== 0 || startingCashBalance !== 0) {
       if (!channels.cash) channels.cash = makeEmptyChannel();
@@ -337,14 +337,17 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
     }
 
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const searchJoins = search
+      ? `LEFT JOIN customers c ON c.id = p.customer_id OR (p.reference_type = 'customer' AND c.id = p.reference_id)
+         LEFT JOIN suppliers s ON s.id = p.supplier_id OR (p.reference_type = 'supplier' AND s.id = p.reference_id)`
+      : '';
 
     const rows = await db.all<any>(
       `SELECT p.*
          FROM payments p
-         LEFT JOIN customers c ON c.id = p.customer_id OR (p.reference_type = 'customer' AND c.id = p.reference_id)
-         LEFT JOIN suppliers s ON s.id = p.supplier_id OR (p.reference_type = 'supplier' AND s.id = p.reference_id)
+         ${searchJoins}
          ${whereSql}
-         ORDER BY COALESCE(TRY_CONVERT(datetime2, p.created_at), TRY_CONVERT(datetime2, p.date), TRY_CONVERT(datetime2, '1900-01-01')) DESC, p.id DESC`,
+         ORDER BY p.created_at DESC, p.id DESC`,
       params,
       pagination,
     );
@@ -375,8 +378,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
       const countRow = await db.get<{ total: number }>(
         `SELECT COUNT(*) AS total
          FROM payments p
-         LEFT JOIN customers c ON c.id = p.customer_id OR (p.reference_type = 'customer' AND c.id = p.reference_id)
-         LEFT JOIN suppliers s ON s.id = p.supplier_id OR (p.reference_type = 'supplier' AND s.id = p.reference_id)
+         ${searchJoins}
          ${whereSql}`,
         ...params,
       );
@@ -505,11 +507,13 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
       finalCustomerId = sale.customer_id;
     }
 
+    const paymentSplits: Array<{ installmentId: string; amount: number; description: string; monthIndex?: number }> = [];
+
     // Run all DB mutations inside a single transaction with row-level locks to prevent double-payment races
     await db.withTransaction(async (tx) => {
+      paymentSplits.length = 0;
       receiptNumber = await nextReceiptNumber(tx);
       let liveRemainingForSettlement = saleRemainingBeforeSettlement;
-      const paymentSplits: Array<{ installmentId: string; amount: number; description: string }> = [];
       // 1. If paying installments/balance for a sale (not a down-payment treasury record), lock sale row & update installments
       if (data.type === 'in' && data.saleId && !isDownPayment) {
         const lockedSale = await tx.get(
@@ -616,7 +620,8 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
                   installmentId: schedule.id,
                   amount: applied,
                   description: data.description,
-                });
+                  monthIndex: Number(schedule.month_index || 0) || undefined,
+                } as any);
                 const subsequentSchedules = await tx.all(
                   `SELECT id, month_index, amount, paid_amount FROM installment_schedules
                    WHERE sale_id = ? AND status <> 'paid' AND id <> ? AND month_index > ?
@@ -647,7 +652,8 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
                     installmentId: nextSch.id,
                     amount: nextApplied,
                     description: `سداد القسط ${nextSch.month_index} (مرحل من القسط ${schedule.month_index}) من الفاتورة ${resolvedInvoiceNumber || ''}`.trim(),
-                  });
+                    monthIndex: Number(nextSch.month_index || 0) || undefined,
+                  } as any);
                 }
                 if (surplus > 0.01 && paymentSplits.length > 0) {
                   paymentSplits[paymentSplits.length - 1].amount = Number(
@@ -822,7 +828,14 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
       });
 
       let actionLabel = '';
-      if (data.description?.includes('مقدم') || data.description?.includes('دفعة مقدمة')) {
+      if (paymentSplits.length > 1) {
+        const splitLabels = paymentSplits.map((sp: any) => {
+          const match = sp.description?.match(/قسط\s+(\d+)/);
+          const idx = sp.monthIndex || (match ? match[1] : '');
+          return `${idx ? `القسط ${idx}` : 'قسط'}: ${formatMoney(sp.amount)}`;
+        });
+        actionLabel = `سداد الأقساط (${splitLabels.join(' + ')}) من الفاتورة ${resolvedInvoiceNumber || data.invoiceNumber || ''}`.trim();
+      } else if (data.description?.includes('مقدم') || data.description?.includes('دفعة مقدمة')) {
         actionLabel = `تحصيل دفعة مقدمة للفاتورة ${data.invoiceNumber || ''}`.trim();
       } else {
         const installmentMatch = data.description?.match(/قسط\s+(\d+)/);

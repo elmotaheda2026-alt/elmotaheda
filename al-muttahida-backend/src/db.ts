@@ -1111,6 +1111,36 @@ export async function initDb(): Promise<void> {
         ON expenses (date DESC)
         INCLUDE (amount, category, created_by);
 
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_ref_type_id' AND object_id = OBJECT_ID('payments'))
+        CREATE NONCLUSTERED INDEX IX_payments_ref_type_id
+        ON payments (reference_type, reference_id)
+        INCLUDE (channel, status, created_at, amount, type);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_created_at' AND object_id = OBJECT_ID('payments'))
+        CREATE NONCLUSTERED INDEX IX_payments_created_at
+        ON payments (created_at DESC);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_notifications_created_at' AND object_id = OBJECT_ID('notifications'))
+        CREATE NONCLUSTERED INDEX IX_notifications_created_at
+        ON notifications (created_at DESC);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_customers_phone' AND object_id = OBJECT_ID('customers'))
+        CREATE NONCLUSTERED INDEX IX_customers_phone
+        ON customers (phone);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_customers_national_id' AND object_id = OBJECT_ID('customers'))
+        CREATE NONCLUSTERED INDEX IX_customers_national_id
+        ON customers (national_id);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_purchases_created_at' AND object_id = OBJECT_ID('purchases'))
+        CREATE NONCLUSTERED INDEX IX_purchases_created_at
+        ON purchases (created_at DESC);
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_shareholder_tx_sh_type' AND object_id = OBJECT_ID('shareholder_transactions'))
+        CREATE NONCLUSTERED INDEX IX_shareholder_tx_sh_type
+        ON shareholder_transactions (shareholder_id, type)
+        INCLUDE (amount, date);
+
       -- Covering index for sale_items queries
       IF EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_sale_items_sale_id' AND object_id = OBJECT_ID('sale_items'))
         DROP INDEX IX_sale_items_sale_id ON sale_items;

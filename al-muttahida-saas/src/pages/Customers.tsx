@@ -218,10 +218,7 @@ export default function Customers() {
   useEffect(() => {
     if (!pendingRenderMeasureRef.current) return;
     pendingRenderMeasureRef.current = false;
-    requestAnimationFrame(() => {
-      console.timeEnd('Customers.initialRenderCommit');
-    });
-  });
+  }, [customers]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {

@@ -57,12 +57,6 @@ router.get('/', requireAnyPermission('inventory:manage', 'sales:read', 'purchase
       createdAt: formatDate(row.created_at),
       updatedAt: formatDate(row.updated_at),
     }));
-    const payloadBytes = Buffer.byteLength(JSON.stringify(mapped), 'utf8');
-    if (payloadBytes > 100 * 1024) {
-      console.warn(`/products list payload is ${payloadBytes} bytes for ${mapped.length} rows`);
-    } else {
-      console.info(`/products list payload is ${payloadBytes} bytes for ${mapped.length} rows`);
-    }
     return res.json(mapped);
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });

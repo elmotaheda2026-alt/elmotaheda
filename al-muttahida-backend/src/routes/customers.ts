@@ -287,8 +287,8 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
       now,
     );
 
-    await audit('customer.create', 'customer', id, req.user?.name || 'system', data);
-    broadcastDataChange('customers', 'create', id);
+    const { image: _img, idCardFront: _icf, idCardBack: _icb, ...auditPayload } = data;
+    await audit('customer.create', 'customer', id, req.user?.name || 'system', auditPayload);
     return res.status(201).json({ id, customerNumber: data.customerNumber });
   } catch (error: any) {
     if (error.message?.includes('UNIQUE')) {
@@ -391,8 +391,8 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       req.params.id,
     );
 
-    await audit('customer.update', 'customer', req.params.id, req.user?.name || 'system', data);
-    broadcastDataChange('customers', 'update', req.params.id);
+    const { image: _img, idCardFront: _icf, idCardBack: _icb, ...auditPayload } = data;
+    await audit('customer.update', 'customer', req.params.id, req.user?.name || 'system', auditPayload);
     return res.json({
       message: 'Customer updated successfully',
       customer: {
@@ -425,7 +425,7 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
   try {
     const db = await dbPromise;
     const existing = await db.get<any>(
-      'SELECT id, sued_date, image, id_card_front, id_card_back FROM customers WHERE id = ?',
+      'SELECT id, sued_date FROM customers WHERE id = ?',
       req.params.id,
     );
     if (!existing) {

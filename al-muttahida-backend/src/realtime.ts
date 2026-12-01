@@ -78,7 +78,7 @@ export async function initRealtimeSqlSync(db: any): Promise<void> {
     } finally {
       isPollingSql = false;
     }
-  }, 1200);
+  }, 3000);
 }
 
 export function stopRealtimeSqlSync(): void {
@@ -113,7 +113,22 @@ export function subscribeSseClient(req: Request, res: Response): void {
   });
 }
 
+const recentBroadcasts = new Map<string, number>();
+
 export function broadcastDataChange(entity: string, action = 'update', id?: string): void {
+  const now = Date.now();
+  const dedupeKey = `${entity}|${action}|${id || ''}`;
+  const lastAt = recentBroadcasts.get(dedupeKey) || 0;
+  if (now - lastAt < 250) {
+    return;
+  }
+  recentBroadcasts.set(dedupeKey, now);
+  if (recentBroadcasts.size > 200) {
+    for (const [k, ts] of recentBroadcasts.entries()) {
+      if (now - ts > 1000) recentBroadcasts.delete(k);
+    }
+  }
+
   broadcastLocalSse(entity, action, id);
   if (sqlDb) {
     void sqlDb
@@ -124,7 +139,7 @@ export function broadcastDataChange(entity: string, action = 'update', id?: stri
         entity,
         action,
         id || null,
-        Date.now()
+        now
       )
       .catch(() => {});
   }

@@ -65,7 +65,7 @@ export default function Suppliers() {
     setSuppliers(data);
   };
 
-  useRealtimeSync(['suppliers', 'payments', 'sales'], () => {
+  useRealtimeSync(['suppliers', 'purchases'], () => {
     void loadSuppliers();
   });
 
@@ -141,20 +141,25 @@ export default function Suppliers() {
     setFormData({ name: '', phone: '', address: '', notes: '', balance: 0 });
   };
 
-  const filteredSuppliers = suppliers.filter(supplier =>
-    supplier.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    supplier.phone.includes(searchTerm)
-  );
+  const filteredSuppliers = React.useMemo(() => {
+    const q = searchTerm.toLowerCase();
+    return suppliers.filter(supplier =>
+      supplier.name.toLowerCase().includes(q) ||
+      supplier.phone.includes(searchTerm)
+    );
+  }, [suppliers, searchTerm]);
 
   const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
-  const totalSuppliersPayable = suppliers.reduce(
-    (sum, s) => sum + (Number(s.balance || 0) > 0 ? Number(s.balance || 0) : 0),
-    0
-  );
-  const totalSuppliersCredit = suppliers.reduce(
-    (sum, s) => sum + (Number(s.balance || 0) < 0 ? Math.abs(Number(s.balance || 0)) : 0),
-    0
-  );
+  const { totalSuppliersPayable, totalSuppliersCredit } = React.useMemo(() => {
+    let payable = 0;
+    let credit = 0;
+    for (let i = 0; i < suppliers.length; i++) {
+      const bal = Number(suppliers[i].balance || 0);
+      if (bal > 0) payable += bal;
+      else if (bal < 0) credit += Math.abs(bal);
+    }
+    return { totalSuppliersPayable: payable, totalSuppliersCredit: credit };
+  }, [suppliers]);
 
   return (
     <div className="desktop-view-container">

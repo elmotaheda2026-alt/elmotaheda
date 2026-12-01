@@ -689,7 +689,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read', 'reports:rea
       SELECT s.*${countSelect}
       FROM sales s
       ${where}
-      ORDER BY COALESCE(TRY_CONVERT(datetime2, s.created_at), TRY_CONVERT(datetime2, s.date), TRY_CONVERT(datetime2, '1900-01-01')) DESC, s.id DESC
+      ORDER BY s.created_at DESC, s.id DESC
     `;
 
     const rows = await db.all<SaleRow & { total_count_metadata?: number }>(

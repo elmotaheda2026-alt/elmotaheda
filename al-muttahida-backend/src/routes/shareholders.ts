@@ -607,17 +607,8 @@ async function recalculateFoundersPercentages(txDb: any): Promise<void> {
   }
 }
 
-/**
- * Computes full CPA-grade time-weighted shareholder metrics, realized vs accrual reconciliation, & ledger.
- */
-export async function computeShareholdersEngine(
-  db: any,
-  periodFrom: string | null,
-  periodTo: string | null,
-  profitBasis: 'realized' | 'accrual' = 'realized',
-  evalCeilingDate: string | null = null
-) {
-  const [salesRows, saleItemsRows, salePaymentsRows, rescheduleRows, expensesRows, shareholdersRows, transactionsRows, suppliersDebtRow, settlementsRows] = await Promise.all([
+async function fetchShareholdersEngineData(db: any) {
+  return Promise.all([
     db.all(`SELECT id, invoice_number, date, subtotal, discount, tax, total, paid, remaining, status, payment_method, upfront_amount FROM sales WHERE status <> 'cancelled'`),
     db.all(
       `SELECT si.sale_id, si.quantity, si.unit_price, si.discount, si.fulfillment_type,
@@ -645,6 +636,21 @@ export async function computeShareholdersEngine(
     db.get(`SELECT COALESCE(SUM(balance), 0) AS total_debt FROM suppliers`),
     db.all(`SELECT * FROM closing_periods WHERE period_type = 'shareholders_settlement' ORDER BY period_date DESC`),
   ]);
+}
+
+/**
+ * Computes full CPA-grade time-weighted shareholder metrics, realized vs accrual reconciliation, & ledger.
+ */
+export async function computeShareholdersEngine(
+  db: any,
+  periodFrom: string | null,
+  periodTo: string | null,
+  profitBasis: 'realized' | 'accrual' = 'realized',
+  evalCeilingDate: string | null = null,
+  preloadedData?: Awaited<ReturnType<typeof fetchShareholdersEngineData>>
+) {
+  const [salesRows, saleItemsRows, salePaymentsRows, rescheduleRows, expensesRows, shareholdersRows, transactionsRows, suppliersDebtRow, settlementsRows] =
+    preloadedData || (await fetchShareholdersEngineData(db));
 
   const reschedulesBySaleId = new Map<string, Array<{ paidBefore: number; extraInterest: number }>>();
   for (const r of rescheduleRows as any[]) {
@@ -1693,9 +1699,11 @@ router.get('/live-trading', async (req, res) => {
         : null;
     const profitBasis = req.query.profitBasis === 'accrual' ? 'accrual' : 'realized';
 
+    // Load the 9 tables ONCE and reuse across both realized & accrual computations (halves SQL load)
+    const sharedData = await fetchShareholdersEngineData(db);
     const [result, counterpart] = await Promise.all([
-      computeShareholdersEngine(db, startDate, endDate, profitBasis),
-      computeShareholdersEngine(db, startDate, endDate, profitBasis === 'realized' ? 'accrual' : 'realized'),
+      computeShareholdersEngine(db, startDate, endDate, profitBasis, null, sharedData),
+      computeShareholdersEngine(db, startDate, endDate, profitBasis === 'realized' ? 'accrual' : 'realized', null, sharedData),
     ]);
 
     const realizedEngine = profitBasis === 'realized' ? result : counterpart;

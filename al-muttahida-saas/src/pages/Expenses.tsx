@@ -135,7 +135,7 @@ export default function Expenses() {
     void loadData();
   }, []);
 
-  useRealtimeSync(['expenses', 'payments'], () => {
+  useRealtimeSync(['expenses'], () => {
     void loadData(true);
   });
 

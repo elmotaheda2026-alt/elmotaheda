@@ -221,8 +221,8 @@ export default function Shareholders() {
     return `-${formatCurrency(val)}`;
   };
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       if (isApiMode()) {
         const liveData = await api.getShareholdersLiveTrading({
@@ -267,28 +267,13 @@ export default function Shareholders() {
   };
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profitBasis, reportPeriodFrom, reportPeriodTo]);
 
   useRealtimeSync(['shareholders', 'sales', 'payments', 'expenses', 'suppliers', 'products'], () => {
-    void loadData();
+    void loadData(true);
   });
-
-  useEffect(() => {
-    const handleFocus = () => {
-      void loadData();
-    };
-    window.addEventListener('focus', handleFocus);
-    const interval = setInterval(() => {
-      void loadData();
-    }, 15000);
-    return () => {
-      window.removeEventListener('focus', handleFocus);
-      clearInterval(interval);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profitBasis, reportPeriodFrom, reportPeriodTo]);
 
   // Compute time-weighted metrics locally or merge with backend metrics
   const computedState = useMemo(() => {
@@ -1760,7 +1745,7 @@ export default function Shareholders() {
           {/* Icon-Only Refresh Button */}
           <button
             type="button"
-            onClick={loadData}
+            onClick={() => void loadData(false)}
             disabled={isLoading}
             className="h-8 w-8 flex items-center justify-center bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0"
             title={`تحديث • آخر مزامنة: ${lastSynced.toLocaleTimeString('ar-EG')}`}

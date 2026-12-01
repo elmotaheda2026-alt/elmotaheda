@@ -176,11 +176,19 @@ export default function Accounts() {
     setSyncTick((t) => t + 1);
   });
 
+  const prevRangeRef = React.useRef(`${startDate}|${endDate}`);
+
   // Fetch metrics whenever dates change
   React.useEffect(() => {
     let active = true;
+    const rangeKey = `${startDate}|${endDate}`;
+    const isRangeChange = prevRangeRef.current !== rangeKey;
+    prevRangeRef.current = rangeKey;
+
     async function loadMetrics() {
-      setLoading(true);
+      if (!metrics || isRangeChange) {
+        setLoading(true);
+      }
       setError(null);
       try {
         if (isApiMode()) {

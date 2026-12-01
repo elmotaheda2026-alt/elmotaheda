@@ -46,11 +46,12 @@ function startFallbackPoll() {
   if (fallbackPollTimer || typeof window === 'undefined') return;
   fallbackPollTimer = window.setInterval(() => {
     if (document.visibilityState !== 'visible' || !getApiToken()) return;
-    const isStale = Date.now() - lastSseActivityAt > 10000;
+    // Server sends SSE heartbeats every ~25s; only treat SSE as stale after 45s of silence
+    const isStale = Date.now() - lastSseActivityAt > 45000;
     if (!sseConnected || isStale) {
       window.dispatchEvent(new CustomEvent('erp:data-changed', { detail: { entity: '*', action: 'poll' } }));
     }
-  }, 8000);
+  }, 30000);
 }
 
 export function startRealtimeSync() {
@@ -140,27 +141,38 @@ export function useRealtimeSync(entities: string[], onSync: () => void) {
   useEffect(() => {
     if (!isApiMode()) return;
     const allowed = new Set(entitiesKey.split(',').filter(Boolean));
+    let coalesceTimer: number | null = null;
+    let lastFocusTriggerAt = 0;
+
+    const scheduleSync = () => {
+      if (coalesceTimer) window.clearTimeout(coalesceTimer);
+      coalesceTimer = window.setTimeout(() => {
+        coalesceTimer = null;
+        onSyncRef.current();
+      }, 150);
+    };
+
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ entity?: string }>).detail;
       if (detail?.entity === '*' || (detail?.entity && allowed.has(detail.entity))) {
-        onSyncRef.current();
+        scheduleSync();
       }
     };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        onSyncRef.current();
-      }
-    };
-    const handleFocus = () => {
-      onSyncRef.current();
+    const triggerOnResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusTriggerAt < 2500) return;
+      lastFocusTriggerAt = now;
+      scheduleSync();
     };
     window.addEventListener('erp:data-changed', handler);
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', triggerOnResume);
+    document.addEventListener('visibilitychange', triggerOnResume);
     return () => {
+      if (coalesceTimer) window.clearTimeout(coalesceTimer);
       window.removeEventListener('erp:data-changed', handler);
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', triggerOnResume);
+      document.removeEventListener('visibilitychange', triggerOnResume);
     };
   }, [entitiesKey]);
 }

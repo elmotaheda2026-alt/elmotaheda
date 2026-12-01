@@ -17,14 +17,17 @@ export default function ServerOfflineOverlay() {
   const lastFailureProbeRef = useRef(0);
   const mountedAtRef = useRef(Date.now());
 
-  const markConnected = useCallback(() => {
+  const markConnected = useCallback((shouldEmit = true) => {
     const wasOffline = isOfflineRef.current;
+    if (!wasOffline) return;
     isOfflineRef.current = false;
     setIsOffline(false);
     setIsChecking(false);
-    emitApiHealth(true);
+    if (shouldEmit) {
+      emitApiHealth(true);
+    }
 
-    if (wasOffline && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('server-reconnected'));
       startRealtimeSync();
       window.setTimeout(() => {
@@ -77,7 +80,7 @@ export default function ServerOfflineOverlay() {
       const handleHealthEvent = (event: Event) => {
         const healthy = (event as CustomEvent<boolean>).detail;
         if (healthy === true) {
-          markConnected();
+          markConnected(false);
           return;
         }
         if (healthy === false) {

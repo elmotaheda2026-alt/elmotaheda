@@ -90,12 +90,14 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
                 : 'مستخدم';
 
   const canReadNotifications = hasPermission(user, 'notifications:read');
+  const showNotificationsRef = useRef(showNotifications);
+  showNotificationsRef.current = showNotifications;
 
   useRealtimeSync(['notifications', 'sales', 'payments'], () => {
     if (!canReadNotifications) return;
     void syncNotifications()
       .then(() => {
-        if (!showNotifications) {
+        if (!showNotificationsRef.current) {
           setNotifications(getNotifications().filter((n) => canViewNotification(user, n)).slice(0, 5));
         }
       })
@@ -116,7 +118,7 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
       } catch (error) {
         console.error('Failed to sync notifications:', error);
       }
-      if (active && !showNotifications) {
+      if (active && !showNotificationsRef.current) {
         setNotifications(getNotifications().filter((n) => canViewNotification(user, n)).slice(0, 5));
       }
     };
@@ -137,7 +139,7 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
       window.clearInterval(interval);
       window.removeEventListener('notifications-updated', handleNotificationsUpdated);
     };
-  }, [showNotifications, user, canReadNotifications]);
+  }, [user, canReadNotifications]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
