@@ -319,7 +319,7 @@ export default function Expenses() {
   };
 
   const categories = useMemo(() => {
-    const defaultCats = ['رواتب', 'إيجار', 'مرافق', 'نقل', 'صيانة', 'تسويق', 'أخرى'];
+    const defaultCats = ['رواتب', 'إيجار', 'مرافق', 'نقل', 'صيانة', 'تسويق', 'مصاريف مخزن', 'أخرى'];
     const expenseCats = expenses.map(e => e.category).filter(Boolean) as string[];
     return Array.from(new Set([...defaultCats, ...expenseCats]));
   }, [expenses]);
@@ -745,6 +745,11 @@ export default function Expenses() {
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
+                {formData.category === 'مصاريف مخزن' && (
+                  <p className="mt-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                    مصاريف المخزن تُخصم من خزينة وصافي ربح الشركة ومن أرباح المخزن/المؤسسين فقط، ولا تُخصم من المستثمرين غير المشاركين في أرباح المخزن.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">الوصف / البيان</label>

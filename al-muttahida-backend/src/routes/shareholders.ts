@@ -189,10 +189,15 @@ function getPartnerCapitalOnDate(partner: StakeholderModel, dateStr: string): nu
  * Runs chronological Time-Weighted Capital Tranche profit allocation over [evalStart, evalEnd].
  * Guarantees 0.00 variance between company net profit and sum of partner entitlements + pre-capital pool.
  */
+function isWarehouseExpenseCategory(category?: string | null): boolean {
+  const norm = String(category || '').trim().toLowerCase();
+  return norm === 'مصاريف مخزن' || norm === 'مصاريف المخزن' || norm === 'مخزن' || norm === 'warehouse';
+}
+
 function runTrancheAllocation(params: {
   partners: StakeholderModel[];
   profitEvents: ProfitEvent[];
-  expenseEvents: Array<{ date: string; amount: number }>;
+  expenseEvents: Array<{ date: string; amount: number; isWarehouseExpense?: boolean }>;
   profitBasis: 'realized' | 'accrual';
   evalStart: string | null;
   evalEnd: string;
@@ -307,13 +312,19 @@ function runTrancheAllocation(params: {
         trancheEvents.reduce((sum, ev) => sum + getWarehouseProfitValue(ev), 0)
       );
       const grossProfit = roundMoney(financingGross + warehouseGross);
+      const trancheExpenseEvents = relevantExpenses.filter(
+        (ex) => ex.date >= range.fromDate && ex.date <= range.toDate
+      );
       const expenses = roundMoney(
-        relevantExpenses
-          .filter((ex) => ex.date >= range.fromDate && ex.date <= range.toDate)
+        trancheExpenseEvents.reduce((sum, ex) => sum + ex.amount, 0)
+      );
+      const generalExpenses = roundMoney(
+        trancheExpenseEvents
+          .filter((ex) => !ex.isWarehouseExpense)
           .reduce((sum, ex) => sum + ex.amount, 0)
       );
       const netProfit = roundMoney(grossProfit - expenses);
-      const financingNetProfit = roundMoney(financingGross - expenses);
+      const financingNetProfit = roundMoney(financingGross - generalExpenses);
 
       if (displayDays === 0 && financingGross === 0 && warehouseGross === 0 && expenses === 0) {
         continue;
@@ -1022,6 +1033,7 @@ export async function computeShareholdersEngine(
   const allExpenseEvents = expensesRows.map((e: any) => ({
     date: toDatePart(e.date),
     amount: roundMoney(e.amount),
+    isWarehouseExpense: isWarehouseExpenseCategory(e.category),
   }));
 
   const filteredExpensesTotal = roundMoney(
