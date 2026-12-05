@@ -36,6 +36,7 @@ import collectionTasksRoutes from './routes/collection-tasks.js';
 import duesRoutes from './routes/dues.js';
 import systemRoutes from './routes/system.js';
 import documentTemplatesRoutes from './routes/document-templates.js';
+import legalCasesRoutes from './routes/legal-cases.js';
 import { startAutoBackupScheduler } from './autoBackupService.js';
 import { startTelegramRetryWorker } from './telegramService.js';
 
@@ -390,6 +391,9 @@ async function bootstrap() {
 
   app.use('/customers', customersRoutes);
   app.use('/api/customers', customersRoutes);
+
+  app.use('/legal-cases', legalCasesRoutes);
+  app.use('/api/legal-cases', legalCasesRoutes);
 
   app.use('/suppliers', suppliersRoutes);
   app.use('/api/suppliers', suppliersRoutes);

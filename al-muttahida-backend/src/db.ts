@@ -560,12 +560,44 @@ export async function initDb(): Promise<void> {
       OR sued_date LIKE '0001%'
     );
 
-    -- Ensure id_card_front and id_card_back columns exist
+    -- Ensure id_card_front, id_card_back, and legal case columns exist
     IF COL_LENGTH('customers', 'id_card_front') IS NULL
       ALTER TABLE customers ADD id_card_front NVARCHAR(MAX) NULL;
     IF COL_LENGTH('customers', 'id_card_back') IS NULL
       ALTER TABLE customers ADD id_card_back NVARCHAR(MAX) NULL;
+    IF COL_LENGTH('customers', 'case_number') IS NULL
+      ALTER TABLE customers ADD case_number NVARCHAR(100) NULL;
+    IF COL_LENGTH('customers', 'case_year') IS NULL
+      ALTER TABLE customers ADD case_year NVARCHAR(20) NULL;
+    IF COL_LENGTH('customers', 'case_court') IS NULL
+      ALTER TABLE customers ADD case_court NVARCHAR(255) NULL;
+    IF COL_LENGTH('customers', 'case_notes') IS NULL
+      ALTER TABLE customers ADD case_notes NVARCHAR(1000) NULL;
   END
+
+  IF OBJECT_ID('legal_cases', 'U') IS NULL
+  CREATE TABLE legal_cases (
+    id NVARCHAR(64) PRIMARY KEY,
+    customer_id NVARCHAR(64) NULL,
+    customer_name NVARCHAR(255) NULL,
+    party_type NVARCHAR(20) NOT NULL DEFAULT 'customer',
+    defendant_name NVARCHAR(255) NOT NULL,
+    defendant_phone NVARCHAR(64) NULL,
+    case_number NVARCHAR(100) NOT NULL,
+    case_year NVARCHAR(20) NOT NULL,
+    case_court NVARCHAR(255) NOT NULL,
+    status NVARCHAR(30) NOT NULL DEFAULT 'open',
+    filing_date NVARCHAR(40) NULL,
+    notes NVARCHAR(1000) NULL,
+    created_by NVARCHAR(120) NULL,
+    created_at NVARCHAR(40) NOT NULL,
+    updated_at NVARCHAR(40) NOT NULL
+  );
+
+  IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_legal_cases_customer_id' AND object_id = OBJECT_ID('legal_cases'))
+    CREATE NONCLUSTERED INDEX IX_legal_cases_customer_id ON legal_cases (customer_id);
+  IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_legal_cases_case_number' AND object_id = OBJECT_ID('legal_cases'))
+    CREATE NONCLUSTERED INDEX IX_legal_cases_case_number ON legal_cases (case_number, case_year);
 
   -- 3. Suppliers
   IF OBJECT_ID('suppliers', 'U') IS NULL

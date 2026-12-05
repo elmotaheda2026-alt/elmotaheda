@@ -23,6 +23,7 @@ const Settings = lazy(routeImporters['/settings']);
 const Notifications = lazy(routeImporters['/notifications']);
 const SalesReps = lazy(routeImporters['/sales-reps']);
 const CollectionStatement = lazy(routeImporters['/collection-statement']);
+const LegalCases = lazy(routeImporters['/legal-cases']);
 const Shareholders = lazy(routeImporters['/shareholders']);
 const ProductsInventory = lazy(routeImporters['/products-inventory']);
 const OnboardingWizard = lazy(routeImporters['/onboarding']);
@@ -131,6 +132,7 @@ function AppRoutes() {
           <Route path="notifications" element={<ProtectedRoute permission="notifications:read"><Notifications /></ProtectedRoute>} />
           <Route path="sales-reps" element={<ProtectedRoute permission="sales:read"><SalesReps /></ProtectedRoute>} />
           <Route path="collection-statement" element={<ProtectedRoute permission="payments:read"><CollectionStatement /></ProtectedRoute>} />
+          <Route path="legal-cases" element={<ProtectedRoute anyPermissions={['payments:read', 'sales:read']}><LegalCases /></ProtectedRoute>} />
           <Route path="shareholders" element={<ProtectedRoute permission="shareholders:manage"><Shareholders /></ProtectedRoute>} />
         </Route>
       </Routes>

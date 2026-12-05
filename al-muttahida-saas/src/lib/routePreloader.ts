@@ -12,6 +12,7 @@ export const routeImporters = {
   '/notifications': () => import('../pages/Notifications'),
   '/sales-reps': () => import('../pages/SalesReps'),
   '/collection-statement': () => import('../pages/CollectionStatement'),
+  '/legal-cases': () => import('../pages/LegalCases'),
   '/shareholders': () => import('../pages/Shareholders'),
   '/products-inventory': () => import('../pages/ProductsInventory'),
   '/onboarding': () => import('../pages/OnboardingWizard'),

@@ -14,6 +14,7 @@ import {
   ChevronsRight,
   ClipboardList,
   FileSearch,
+  Gavel,
   Package,
   PieChart,
   Pin,
@@ -61,6 +62,7 @@ const menuGroups: {
       items: [
         { icon: Warehouse, label: 'الرئيسية', path: '/', permission: 'dashboard:view' },
         { icon: UserCircle, label: 'العملاء', path: '/customers', permission: 'sales:read' },
+        { icon: Gavel, label: 'الشئون القانونية', path: '/legal-cases', anyPermissions: ['payments:read', 'sales:read'] },
         { icon: Receipt, label: 'إصدار فاتورة', path: '/invoices', permission: 'sales:read' },
         { icon: Truck, label: 'الموردين', path: '/suppliers', anyPermissions: ['sales:read', 'purchases:manage'] },
         { icon: UserCheck, label: 'المناديب', path: '/sales-reps', permission: 'sales:read' },

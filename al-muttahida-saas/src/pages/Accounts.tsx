@@ -19,6 +19,7 @@ import {
 import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import { DatePicker } from '../components/DatePicker';
+import MonthPickerPopover from '../components/MonthPickerPopover';
 import { formatWholeCurrency } from '../lib/utils';
 import { calculateTotalCashBalance } from '../lib/accounting';
 import { getSettings, getPayments, getExpenses, getOpeningBalances } from '../lib/storage';
@@ -295,7 +296,23 @@ export default function Accounts() {
 
           {/* Quick Date Preset Buttons */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <CalendarDays size={15} className="text-slate-400 ml-1 shrink-0" />
+            <MonthPickerPopover
+              fromDate={startDate}
+              toDate={endDate}
+              allowClear
+              label="اختر شهر"
+              align="left"
+              onSelectRange={(from, to) => {
+                setCustomStart(from);
+                setCustomEnd(to);
+                setActivePreset('custom');
+              }}
+              onClear={() => {
+                setCustomStart('');
+                setCustomEnd('');
+                setActivePreset('all');
+              }}
+            />
             {presets.map((preset) => (
               <button
                 key={preset.key}

@@ -295,6 +295,8 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
 
     // Extract query parameters
     const date = typeof req.query.date === 'string' ? req.query.date.slice(0, 10) : '';
+    const startDate = typeof req.query.startDate === 'string' ? req.query.startDate.slice(0, 10) : '';
+    const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.slice(0, 10) : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const channel = typeof req.query.channel === 'string' ? req.query.channel.trim() : '';
     const includeMeta = req.query.includeMeta === '1' || req.query.includeMeta === 'true';
@@ -310,7 +312,10 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
     const where: string[] = [];
     const params: any[] = [];
 
-    if (date) {
+    if (startDate && endDate) {
+      where.push('COALESCE(TRY_CONVERT(date, p.date), TRY_CONVERT(date, p.date, 103)) BETWEEN TRY_CONVERT(date, ?, 23) AND TRY_CONVERT(date, ?, 23)');
+      params.push(startDate, endDate);
+    } else if (date) {
       where.push('COALESCE(TRY_CONVERT(date, p.date), TRY_CONVERT(date, p.date, 103)) = TRY_CONVERT(date, ?, 23)');
       params.push(date);
     }

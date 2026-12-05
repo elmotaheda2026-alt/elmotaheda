@@ -47,26 +47,52 @@ export async function createCustomer(customer: Omit<Customer, 'id' | 'createdAt'
   return newCustomer;
 }
 
-export async function toggleCustomerSued(id: string, isSued: boolean, suedDate?: string): Promise<Customer | null> {
+export interface LegalCaseDetails {
+  caseNumber?: string | null;
+  caseYear?: string | null;
+  caseCourt?: string | null;
+  caseNotes?: string | null;
+}
+
+export async function toggleCustomerSued(
+  id: string,
+  isSued: boolean,
+  suedDate?: string,
+  caseDetails?: LegalCaseDetails,
+): Promise<Customer | null> {
   const customers = getStorage<Customer>(DB_KEYS.CUSTOMERS);
   const index = customers.findIndex(c => c.id === id);
 
   const now = new Date().toISOString();
   const finalSuedDate = isSued ? (suedDate || now) : undefined;
+  const finalCase = isSued
+    ? {
+        caseNumber: caseDetails?.caseNumber?.trim() || undefined,
+        caseYear: caseDetails?.caseYear?.trim() || undefined,
+        caseCourt: caseDetails?.caseCourt?.trim() || undefined,
+        caseNotes: caseDetails?.caseNotes?.trim() || undefined,
+      }
+    : {
+        caseNumber: undefined,
+        caseYear: undefined,
+        caseCourt: undefined,
+        caseNotes: undefined,
+      };
 
   if (isApiMode()) {
-    await api.toggleCustomerSued(id, isSued, finalSuedDate);
+    await api.toggleCustomerSued(id, isSued, finalSuedDate, caseDetails);
     if (index !== -1) {
       customers[index] = {
         ...customers[index],
         isSued,
         suedDate: finalSuedDate,
+        ...finalCase,
         updatedAt: now,
       };
       setStorage(DB_KEYS.CUSTOMERS, customers);
       return customers[index];
     }
-    return { id, isSued, suedDate: finalSuedDate, updatedAt: now } as Customer;
+    return { id, isSued, suedDate: finalSuedDate, ...finalCase, updatedAt: now } as Customer;
   }
 
   if (index === -1) return null;
@@ -75,6 +101,7 @@ export async function toggleCustomerSued(id: string, isSued: boolean, suedDate?:
     ...customers[index],
     isSued,
     suedDate: finalSuedDate,
+    ...finalCase,
     updatedAt: now,
   };
   setStorage(DB_KEYS.CUSTOMERS, customers);

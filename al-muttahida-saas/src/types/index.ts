@@ -79,6 +79,30 @@ export interface Customer {
   guarantors: [Guarantor | null, Guarantor | null, Guarantor | null];
   isSued?: boolean;
   suedDate?: string;
+  caseNumber?: string | null;
+  caseYear?: string | null;
+  caseCourt?: string | null;
+  caseNotes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LegalCase {
+  id: string;
+  customerId?: string | null;
+  customerNumber?: string | null;
+  customerName?: string | null;
+  partyType: 'customer' | 'guarantor';
+  defendantName: string;
+  defendantPhone?: string;
+  caseNumber: string;
+  caseYear: string;
+  caseCourt: string;
+  status: 'open' | 'verdict' | 'settled' | 'closed';
+  filingDate?: string;
+  notes?: string;
+  customerBalance?: number;
+  createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -6,6 +6,7 @@ import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import { useAuth } from '../context/AuthContext';
 import { DatePicker } from '../components/DatePicker';
+import MonthPickerPopover from '../components/MonthPickerPopover';
 import { formatDateDisplay } from '../lib/dateUtils';
 import { formatWholeCurrency } from '../lib/utils';
 import LoadingState from '../components/LoadingState';
@@ -329,8 +330,21 @@ export default function Sales() {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Unified Date Range Pill */}
-            <div className="flex h-9 items-center gap-1.5 bg-slate-50/70 border border-slate-200/90 rounded-xl px-2.5 text-xs">
-              <span className="text-[11px] font-semibold text-slate-500">الفترة:</span>
+            <div className="flex h-9 items-center gap-1.5 bg-slate-50/70 border border-slate-200/90 rounded-xl px-1.5 text-xs">
+              <MonthPickerPopover
+                fromDate={dateFrom}
+                toDate={dateTo}
+                allowClear
+                onSelectRange={(from, to) => {
+                  setDateFrom(from);
+                  setDateTo(to);
+                }}
+                onClear={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="h-7 border-0 bg-transparent hover:bg-blue-50"
+              />
               <DatePicker
                 value={dateFrom}
                 onChange={setDateFrom}

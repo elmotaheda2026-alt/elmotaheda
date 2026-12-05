@@ -469,11 +469,13 @@ export function emitApiHealth(connected: boolean) {
       const query = params.toString();
       return requestArray<any>(`/payments${query ? `?${query}` : ''}`, 'payments');
     },
-    listPaymentsPaged: (filters: { page?: number; limit?: number; date?: string; search?: string; channel?: string } = {}) => {
+    listPaymentsPaged: (filters: { page?: number; limit?: number; date?: string; startDate?: string; endDate?: string; search?: string; channel?: string } = {}) => {
       const params = new URLSearchParams({ includeMeta: '1' });
       params.set('page', String(filters.page || 1));
       params.set('limit', String(filters.limit || 100));
       if (filters.date) params.set('date', filters.date);
+      if (filters.startDate) params.set('startDate', filters.startDate);
+      if (filters.endDate) params.set('endDate', filters.endDate);
       if (filters.search) params.set('search', filters.search);
       if (filters.channel) params.set('channel', filters.channel);
       return request<{ total: number; page: number; limit: number; totalPages: number; payments: any[] }>(`/payments?${params.toString()}`);
@@ -538,13 +540,42 @@ export function emitApiHealth(connected: boolean) {
     },
     createCustomer: (payload: any) => request<{ id: string }>('/customers', { method: 'POST', body: JSON.stringify(payload) }),
     updateCustomer: (id: string, payload: any) => request<{ message: string }>(`/customers/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
-    toggleCustomerSued: (id: string, isSued: boolean, suedDate?: string) =>
-      request<{ message: string; id: string; isSued: boolean; suedDate: string | null }>(`/customers/${id}/toggle-sued`, {
+    toggleCustomerSued: (
+      id: string,
+      isSued: boolean,
+      suedDate?: string,
+      caseDetails?: { caseNumber?: string | null; caseYear?: string | null; caseCourt?: string | null; caseNotes?: string | null },
+    ) =>
+      request<{
+        message: string;
+        id: string;
+        isSued: boolean;
+        suedDate: string | null;
+        caseNumber?: string | null;
+        caseYear?: string | null;
+        caseCourt?: string | null;
+        caseNotes?: string | null;
+      }>(`/customers/${id}/toggle-sued`, {
         method: 'PATCH',
-        body: JSON.stringify({ isSued, suedDate }),
+        body: JSON.stringify({
+          isSued,
+          suedDate,
+          ...(caseDetails || {}),
+        }),
       }),
     deleteCustomer: (id: string) => request<{ message: string }>(`/customers/${id}`, { method: 'DELETE' }),
     getCustomer: (id: string) => request<any>(`/customers/${id}`),
+    listLegalCases: (params?: { search?: string; status?: string; partyType?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.partyType) qs.set('partyType', params.partyType);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return requestArray<any>(`/legal-cases${suffix}`, 'legalCases');
+    },
+    createLegalCase: (payload: any) => request<{ id: string }>('/legal-cases', { method: 'POST', body: JSON.stringify(payload) }),
+    updateLegalCase: (id: string, payload: any) => request<{ message: string; id: string }>(`/legal-cases/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+    deleteLegalCase: (id: string) => request<{ message: string }>(`/legal-cases/${id}`, { method: 'DELETE' }),
     listSuppliers: () => requestArray<any>('/suppliers', 'suppliers'),
     getSupplierStatement: (id: string) => request<any>(`/suppliers/${id}/statement`),
     createSupplier: (payload: any) => request<{ id: string }>('/suppliers', { method: 'POST', body: JSON.stringify(payload) }),

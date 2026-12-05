@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Plus, Edit, Trash2, Search, Save, X, Camera, Upload, User,
   MapPin, Phone, Calendar, FileText, AlertTriangle, Gavel,
@@ -15,6 +16,7 @@ import { formatWholeCurrency } from '../lib/utils';
 import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import PersonRiskAlert from '../components/PersonRiskAlert';
+import LegalReferralModal from '../components/LegalReferralModal';
 
 const CUSTOMER_RENDER_LIMIT = 40;
 const SEARCH_MODAL_LIMIT = 50;
@@ -89,6 +91,7 @@ const getBirthDateFromEgyptianNationalId = (nationalId: string): string => {
 };
 
 export default function Customers() {
+  const navigate = useNavigate();
   const { confirmDialog, showToast } = useDialog();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -137,11 +140,16 @@ export default function Customers() {
     guarantors: [null, null, null] as [Guarantor | null, Guarantor | null, Guarantor | null],
     isSued: false,
     suedDate: '',
+    caseNumber: '',
+    caseYear: '',
+    caseCourt: '',
+    caseNotes: '',
     idCardFront: '',
     idCardBack: '',
   };
 
   const [formData, setFormData] = useState(emptyForm);
+  const [showLegalCaseModal, setShowLegalCaseModal] = useState(false);
   const { settings, user } = useAuth();
   const canDelete = isAdmin(user);
   const canModify = hasPermission(user, 'sales:write');
@@ -292,12 +300,19 @@ export default function Customers() {
       image: undefined,
       guarantors: formData.guarantors,
       isSued: formData.isSued,
-      suedDate: formData.isSued ? (formData.suedDate || new Date().toISOString()) : undefined
+      suedDate: formData.isSued ? (formData.suedDate || new Date().toISOString()) : undefined,
+      caseNumber: formData.isSued ? (formData.caseNumber || null) : null,
+      caseYear: formData.isSued ? (formData.caseYear || null) : null,
+      caseCourt: formData.isSued ? (formData.caseCourt || null) : null,
+      caseNotes: formData.isSued ? (formData.caseNotes || null) : null,
     };
 
     try {
       if (isEditing && selectedCustomer) {
-        await updateCustomer(selectedCustomer.id, customerData);
+        await updateCustomer(selectedCustomer.id, {
+          ...customerData,
+          customerNumber: selectedCustomer.customerNumber,
+        });
       } else {
         await createCustomer({
           ...customerData,
@@ -340,6 +355,10 @@ export default function Customers() {
       guarantors: fullCustomer.guarantors || [null, null, null],
       isSued: fullCustomer.isSued || false,
       suedDate: fullCustomer.suedDate || '',
+      caseNumber: fullCustomer.caseNumber || '',
+      caseYear: fullCustomer.caseYear || '',
+      caseCourt: fullCustomer.caseCourt || '',
+      caseNotes: fullCustomer.caseNotes || '',
       idCardFront: fullCustomer.idCardFront || '',
       idCardBack: fullCustomer.idCardBack || '',
     });
@@ -685,6 +704,16 @@ export default function Customers() {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {filterTab === 'sued' && (
+            <button
+              type="button"
+              onClick={() => navigate('/legal-cases')}
+              className="flex items-center gap-1.5 bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-lg hover:bg-rose-100 transition-colors text-xs font-bold cursor-pointer"
+            >
+              <Gavel size={14} />
+              <span>سجل الشئون القانونية الكامل</span>
+            </button>
+          )}
           {canModify && (
             <button
               onClick={handleNew}
@@ -719,7 +748,12 @@ export default function Customers() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs h-20 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => navigate('/legal-cases')}
+          title="فتح سجل الشئون القانونية الكامل"
+          className="bg-white rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50/30 p-3 shadow-xs h-20 flex items-center justify-between text-right transition-colors cursor-pointer"
+        >
           <div className="min-w-0">
             <span className="text-xs font-bold text-slate-500 block truncate">قضايا ونزاعات</span>
             <span className="text-xl font-black text-rose-600 tabular-nums">{suedCustomersCount}</span>
@@ -727,7 +761,7 @@ export default function Customers() {
           <div className="w-10 h-10 bg-rose-50 rounded-xl flex items-center justify-center text-rose-600 shrink-0 border border-rose-100">
             <Gavel size={20} />
           </div>
-        </div>
+        </button>
 
         {user?.role !== 'accountant' && (
           <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs h-20 flex items-center justify-between">
@@ -1398,29 +1432,96 @@ export default function Customers() {
                       </div>
 
                       {/* Legal Status Toggle */}
-                      <div className="p-4 rounded-xl border border-red-200 bg-red-50 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-red-100 text-red-600 rounded-full flex items-center justify-center shrink-0">
-                            <Gavel size={20} />
+                      <div className="p-4 rounded-xl border border-red-200 bg-red-50 space-y-3">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-red-100 text-red-600 rounded-full flex items-center justify-center shrink-0">
+                              <Gavel size={20} />
+                            </div>
+                            <div>
+                              <h4 className="font-bold text-red-800 text-sm">الشئون القانونية والنزاعات</h4>
+                              <p className="text-xs text-red-600">تفعيل هذا الخيار سيضع العميل في القائمة السوداء ويمنع التعامل معه.</p>
+                            </div>
                           </div>
-                          <div>
-                            <h4 className="font-bold text-red-800 text-sm">الشئون القانونية والنزاعات</h4>
-                            <p className="text-xs text-red-600">تفعيل هذا الخيار سيضع العميل في القائمة السوداء ويمنع التعامل معه.</p>
-                          </div>
+                          <label className="flex items-center cursor-pointer">
+                            <div className="relative">
+                              <input
+                                type="checkbox"
+                                className="sr-only"
+                                checked={formData.isSued}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setShowLegalCaseModal(true);
+                                  } else {
+                                    setFormData({
+                                      ...formData,
+                                      isSued: false,
+                                      suedDate: '',
+                                      caseNumber: '',
+                                      caseYear: '',
+                                      caseCourt: '',
+                                      caseNotes: '',
+                                    });
+                                  }
+                                }}
+                              />
+                              <div className={`block w-14 h-8 rounded-full transition-colors ${formData.isSued ? 'bg-red-500' : 'bg-gray-300'}`}></div>
+                              <div className={`dot absolute left-1 top-1 bg-white w-6 h-6 rounded-full transition-transform ${formData.isSued ? 'transform translate-x-6' : ''}`}></div>
+                            </div>
+                          </label>
                         </div>
-                        <label className="flex items-center cursor-pointer">
-                          <div className="relative">
-                            <input 
-                              type="checkbox" 
-                              className="sr-only" 
-                              checked={formData.isSued} 
-                              onChange={(e) => setFormData({...formData, isSued: e.target.checked})} 
-                            />
-                            <div className={`block w-14 h-8 rounded-full transition-colors ${formData.isSued ? 'bg-red-500' : 'bg-gray-300'}`}></div>
-                            <div className={`dot absolute left-1 top-1 bg-white w-6 h-6 rounded-full transition-transform ${formData.isSued ? 'transform translate-x-6' : ''}`}></div>
+
+                        {formData.isSued && (
+                          <div className="pt-2.5 border-t border-red-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2 text-red-900 font-bold">
+                              {formData.caseNumber ? (
+                                <span className="px-2.5 py-1 rounded-lg bg-white border border-red-200">
+                                  رقم القضية: {formData.caseNumber}{formData.caseYear ? ` لسنة ${formData.caseYear}` : ''}
+                                </span>
+                              ) : (
+                                <span className="text-red-700/80 font-semibold">لم يتم تسجيل رقم القضية بعد</span>
+                              )}
+                              {formData.caseCourt && (
+                                <span className="px-2.5 py-1 rounded-lg bg-white border border-red-200 text-slate-700">
+                                  {formData.caseCourt}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowLegalCaseModal(true)}
+                              className="px-3 py-1 rounded-lg bg-white hover:bg-red-100 text-red-700 border border-red-200 font-bold transition-colors cursor-pointer"
+                            >
+                              تعديل بيانات القضية
+                            </button>
                           </div>
-                        </label>
+                        )}
                       </div>
+
+                      <LegalReferralModal
+                        open={showLegalCaseModal}
+                        customerName={formData.name || selectedCustomer?.name || 'العميل'}
+                        isEditing={formData.isSued}
+                        initialValues={{
+                          caseNumber: formData.caseNumber,
+                          caseYear: formData.caseYear,
+                          caseCourt: formData.caseCourt,
+                          caseNotes: formData.caseNotes,
+                        }}
+                        onClose={() => setShowLegalCaseModal(false)}
+                        onConfirm={(vals) => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            isSued: true,
+                            suedDate: prev.suedDate || new Date().toISOString(),
+                            caseNumber: vals.caseNumber,
+                            caseYear: vals.caseYear,
+                            caseCourt: vals.caseCourt,
+                            caseNotes: vals.caseNotes,
+                          }));
+                          setShowLegalCaseModal(false);
+                        }}
+                      />
                     </div>
                   </div>
 

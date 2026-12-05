@@ -40,6 +40,10 @@ const customerSchema = z.object({
   guarantors: z.array(guarantorSchema).length(3).optional().nullable(),
   isSued: z.boolean().optional().default(false),
   suedDate: z.string().optional().nullable(),
+  caseNumber: z.string().optional().nullable(),
+  caseYear: z.string().optional().nullable(),
+  caseCourt: z.string().optional().nullable(),
+  caseNotes: z.string().optional().nullable(),
 });
 
 // GET /customers (lightweight list: omits heavy base64 images; supports optional server-side pagination)
@@ -75,7 +79,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req,
     const baseColumns = `id, customer_number, name, phone, email, address, gender,
               city, governorate, region, date_of_birth, national_id, age,
               pension_date, balance, balance_type, notes, guarantors,
-              is_sued, sued_date, created_at, updated_at`;
+              is_sued, sued_date, case_number, case_year, case_court, case_notes, created_at, updated_at`;
     const listSql = `SELECT ${baseColumns}
        FROM customers
        ${whereSql}
@@ -127,6 +131,10 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req,
       nationalId: row.national_id || '',
       pensionDate: formatDate(row.pension_date),
       suedDate: row.sued_date || null,
+      caseNumber: row.case_number || null,
+      caseYear: row.case_year || null,
+      caseCourt: row.case_court || null,
+      caseNotes: row.case_notes || null,
       createdAt: row.created_at || null,
       updatedAt: row.updated_at || null,
     }));
@@ -201,6 +209,10 @@ router.get('/:id', requireAnyPermission('sales:read', 'payments:read'), async (r
       nationalId: row.national_id,
       pensionDate: formatDate(row.pension_date),
       suedDate: row.sued_date || null,
+      caseNumber: row.case_number || null,
+      caseYear: row.case_year || null,
+      caseCourt: row.case_court || null,
+      caseNotes: row.case_notes || null,
       createdAt: row.created_at || null,
       updatedAt: row.updated_at || null,
     });
@@ -300,7 +312,10 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
 
 // PUT /customers/:id
 router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, res) => {
-  const parsed = customerSchema.safeParse(req.body);
+  const updateCustomerSchema = customerSchema.extend({
+    customerNumber: z.string().min(1).optional(),
+  });
+  const parsed = updateCustomerSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid customer payload', errors: parsed.error.format() });
   }
@@ -311,7 +326,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
   try {
     const db = await dbPromise;
     const existing = await db.get<any>(
-      'SELECT id, sued_date, image, id_card_front, id_card_back FROM customers WHERE id = ?',
+      'SELECT id, customer_number, sued_date, case_number, case_year, case_court, case_notes, image, id_card_front, id_card_back FROM customers WHERE id = ?',
       req.params.id,
     );
     if (!existing) {
@@ -364,9 +379,10 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
        SET customer_number = ?, name = ?, phone = ?, email = ?, address = ?, gender = ?,
            city = ?, governorate = ?, region = ?, date_of_birth = ?, national_id = ?, age = ?,
            pension_date = ?, balance_type = ?, notes = ?,
-           image = ?, id_card_front = ?, id_card_back = ?, guarantors = ?, is_sued = ?, sued_date = ?, updated_at = ?
+           image = ?, id_card_front = ?, id_card_back = ?, guarantors = ?, is_sued = ?, sued_date = ?,
+           case_number = ?, case_year = ?, case_court = ?, case_notes = ?, updated_at = ?
        WHERE id = ?`,
-      data.customerNumber,
+      data.customerNumber || existing.customer_number,
       data.name,
       data.phone,
       data.email || null,
@@ -387,6 +403,10 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       data.guarantors ? JSON.stringify(data.guarantors) : null,
       data.isSued ? 1 : 0,
       finalSuedDate,
+      data.isSued ? (data.caseNumber !== undefined ? (data.caseNumber?.trim() || null) : (existing.case_number || null)) : null,
+      data.isSued ? (data.caseYear !== undefined ? (data.caseYear?.trim() || null) : (existing.case_year || null)) : null,
+      data.isSued ? (data.caseCourt !== undefined ? (data.caseCourt?.trim() || null) : (existing.case_court || null)) : null,
+      data.isSued ? (data.caseNotes !== undefined ? (data.caseNotes?.trim() || null) : (existing.case_notes || null)) : null,
       now,
       req.params.id,
     );
@@ -407,11 +427,15 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
   }
 });
 
-// PATCH /customers/:id/toggle-sued - Quick toggle for legal referral (isSued)
+// PATCH /customers/:id/toggle-sued - Quick toggle for legal referral (isSued + case details)
 router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: AuthedRequest, res) => {
   const toggleSchema = z.object({
     isSued: z.boolean(),
     suedDate: z.string().optional().nullable(),
+    caseNumber: z.string().optional().nullable(),
+    caseYear: z.string().optional().nullable(),
+    caseCourt: z.string().optional().nullable(),
+    caseNotes: z.string().optional().nullable(),
   });
 
   const parsed = toggleSchema.safeParse(req.body);
@@ -419,13 +443,13 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
     return res.status(400).json({ message: 'Invalid payload', errors: parsed.error.format() });
   }
 
-  const { isSued, suedDate } = parsed.data;
+  const { isSued, suedDate, caseNumber, caseYear, caseCourt, caseNotes } = parsed.data;
   const now = new Date().toISOString();
 
   try {
     const db = await dbPromise;
     const existing = await db.get<any>(
-      'SELECT id, sued_date FROM customers WHERE id = ?',
+      'SELECT id, name, phone, sued_date, case_number, case_year, case_court, case_notes FROM customers WHERE id = ?',
       req.params.id,
     );
     if (!existing) {
@@ -438,23 +462,77 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
       return !isNaN(d.getTime()) && d.getFullYear() > 1970;
     };
 
-    // When toggling off (إلغاء النزاع), clear sued_date = null.
+    // When toggling off (إلغاء النزاع), clear sued_date & case details.
     // When isSued is true, keep existing valid sued_date; if none, record new timestamp.
     const finalSuedDate = isSued
       ? (isValidDate(existing.sued_date) ? existing.sued_date : (isValidDate(suedDate) ? suedDate : now))
       : null;
+    const finalCaseNumber = isSued ? (caseNumber !== undefined ? (caseNumber?.trim() || null) : (existing.case_number || null)) : null;
+    const finalCaseYear = isSued ? (caseYear !== undefined ? (caseYear?.trim() || null) : (existing.case_year || null)) : null;
+    const finalCaseCourt = isSued ? (caseCourt !== undefined ? (caseCourt?.trim() || null) : (existing.case_court || null)) : null;
+    const finalCaseNotes = isSued ? (caseNotes !== undefined ? (caseNotes?.trim() || null) : (existing.case_notes || null)) : null;
 
     await db.run(
       `UPDATE customers
-       SET is_sued = ?, sued_date = ?, updated_at = ?
+       SET is_sued = ?, sued_date = ?, case_number = ?, case_year = ?, case_court = ?, case_notes = ?, updated_at = ?
        WHERE id = ?`,
       isSued ? 1 : 0,
       finalSuedDate,
+      finalCaseNumber,
+      finalCaseYear,
+      finalCaseCourt,
+      finalCaseNotes,
       now,
       req.params.id
     );
 
-    await audit('customer.toggle_sued', 'customer', req.params.id, req.user?.name || 'system', { isSued, suedDate: finalSuedDate });
+    // Keep legal_cases register in sync when a case number is provided
+    if (isSued && finalCaseNumber && finalCaseCourt) {
+      const existingCase = await db.get<any>(
+        `SELECT id FROM legal_cases WHERE customer_id = ? AND party_type = 'customer' AND case_number = ? AND case_year = ?`,
+        req.params.id,
+        finalCaseNumber,
+        finalCaseYear || String(new Date().getFullYear()),
+      );
+      if (existingCase) {
+        await db.run(
+          `UPDATE legal_cases SET case_court = ?, notes = ?, status = 'open', updated_at = ? WHERE id = ?`,
+          finalCaseCourt,
+          finalCaseNotes,
+          now,
+          existingCase.id,
+        );
+      } else {
+        await db.run(
+          `INSERT INTO legal_cases (
+            id, customer_id, customer_name, party_type, defendant_name, defendant_phone,
+            case_number, case_year, case_court, status, filing_date, notes,
+            created_by, created_at, updated_at
+          ) VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
+          uid(),
+          req.params.id,
+          existing.name || null,
+          existing.name || '',
+          existing.phone || null,
+          finalCaseNumber,
+          finalCaseYear || String(new Date().getFullYear()),
+          finalCaseCourt,
+          finalSuedDate || now,
+          finalCaseNotes,
+          req.user?.name || 'system',
+          now,
+          now,
+        );
+      }
+    }
+
+    await audit('customer.toggle_sued', 'customer', req.params.id, req.user?.name || 'system', {
+      isSued,
+      suedDate: finalSuedDate,
+      caseNumber: finalCaseNumber,
+      caseYear: finalCaseYear,
+      caseCourt: finalCaseCourt,
+    });
     broadcastDataChange('customers', 'toggle_sued', req.params.id);
 
     return res.json({
@@ -462,6 +540,10 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
       id: req.params.id,
       isSued,
       suedDate: finalSuedDate,
+      caseNumber: finalCaseNumber,
+      caseYear: finalCaseYear,
+      caseCourt: finalCaseCourt,
+      caseNotes: finalCaseNotes,
       updatedAt: now,
     });
   } catch (error: any) {

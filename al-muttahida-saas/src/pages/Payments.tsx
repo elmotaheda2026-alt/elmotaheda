@@ -33,6 +33,7 @@ import { useDialog } from '../context/DialogContext';
 import { hasPermission, isAdmin } from '../lib/permissions';
 import { formatDateDisplay } from '../lib/dateUtils';
 import { DatePicker } from '../components/DatePicker';
+import MonthPickerPopover from '../components/MonthPickerPopover';
 import { formatWholeCurrency } from '../lib/utils';
 import { calculateTotalCashBalance } from '../lib/accounting';
 import LoadingState from '../components/LoadingState';
@@ -132,6 +133,7 @@ export default function Payments() {
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
   const [autoSuggestedSaleId, setAutoSuggestedSaleId] = useState<string | null>(null);
   const [historyDateFilter, setHistoryDateFilter] = useState<string>(today());
+  const [historyDateTo, setHistoryDateTo] = useState<string>('');
   const [channelFilter, setChannelFilter] = useState<TreasuryChannel | ''>('');
   const [showChannelsBreakdown, setShowChannelsBreakdown] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
@@ -256,18 +258,25 @@ export default function Payments() {
     targetDate = toYYYYMMDD(historyDateFilter),
     targetSearch = debouncedHistorySearch,
     targetChannel = channelFilter,
+    targetDateTo = toYYYYMMDD(historyDateTo),
   ) => {
     if (!isApiMode()) return;
     try {
+      const isRange = Boolean(targetDate && targetDateTo);
       const [pagedRes, summaryRes] = await Promise.all([
         api.listPaymentsPaged({
           page: targetPage,
           limit: 150,
-          date: targetDate || undefined,
+          date: isRange ? undefined : (targetDate || undefined),
+          startDate: isRange ? targetDate : undefined,
+          endDate: isRange ? targetDateTo : undefined,
           search: targetSearch || undefined,
           channel: targetChannel || undefined,
         }),
-        api.getPaymentsSummary(targetDate || today()),
+        api.getPaymentsSummary(
+          targetDate || today(),
+          isRange ? { startDate: targetDate, endDate: targetDateTo } : undefined
+        ),
       ]);
       setPayments(pagedRes.payments || []);
       setDailyPayments(pagedRes.payments || []);
@@ -297,15 +306,23 @@ export default function Payments() {
     if (isApiMode()) {
       try {
         // Fetch paged payments + SQL summary directly from API to avoid large payloads & localStorage quota issues
+        const startD = toYYYYMMDD(historyDateFilter);
+        const endD = toYYYYMMDD(historyDateTo);
+        const isRange = Boolean(startD && endD);
         const [pagedRes, summaryRes] = await Promise.all([
           api.listPaymentsPaged({
             page: targetPage,
             limit: 150,
-            date: toYYYYMMDD(historyDateFilter) || undefined,
+            date: isRange ? undefined : (startD || undefined),
+            startDate: isRange ? startD : undefined,
+            endDate: isRange ? endD : undefined,
             search: debouncedHistorySearch || undefined,
             channel: channelFilter || undefined,
           }),
-          api.getPaymentsSummary(toYYYYMMDD(historyDateFilter) || today()),
+          api.getPaymentsSummary(
+            startD || today(),
+            isRange ? { startDate: startD, endDate: endD } : undefined
+          ),
         ]);
 
         setPayments(pagedRes.payments || []);
@@ -353,7 +370,7 @@ export default function Payments() {
 
   useEffect(() => {
     setPaymentPage(1);
-  }, [historyDateFilter, channelFilter]);
+  }, [historyDateFilter, historyDateTo, channelFilter]);
 
   useEffect(() => {
     if (!isApiMode()) return;
@@ -361,9 +378,9 @@ export default function Payments() {
       skipInitialPagedFetchRef.current = false;
       return;
     }
-    void loadPaymentsPage(paymentPage, toYYYYMMDD(historyDateFilter), debouncedHistorySearch, channelFilter);
+    void loadPaymentsPage(paymentPage, toYYYYMMDD(historyDateFilter), debouncedHistorySearch, channelFilter, toYYYYMMDD(historyDateTo));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentPage, historyDateFilter, debouncedHistorySearch, channelFilter]);
+  }, [paymentPage, historyDateFilter, historyDateTo, debouncedHistorySearch, channelFilter]);
 
   useRealtimeSync(['payments', 'sales', 'expenses', 'customers', 'suppliers'], () => {
     void loadData(paymentPage, true);
@@ -1037,10 +1054,16 @@ export default function Payments() {
   const filteredPayments = useMemo(() => {
     const normSearch = normalizeArabic(historySearch.trim());
     const targetDate = toYYYYMMDD(historyDateFilter);
+    const targetDateTo = toYYYYMMDD(historyDateTo);
 
     return payments.filter((payment) => {
       if (!showVoidedPayments && payment.status === 'voided') return false;
-      if (targetDate && toYYYYMMDD(payment.date) !== targetDate) return false;
+      if (targetDate && targetDateTo) {
+        const pDate = toYYYYMMDD(payment.date);
+        if (pDate < targetDate || pDate > targetDateTo) return false;
+      } else if (targetDate && toYYYYMMDD(payment.date) !== targetDate) {
+        return false;
+      }
       if (channelFilter && normalizePaymentChannel(payment.channel) !== channelFilter) return false;
       if (!normSearch) return true;
 
@@ -1055,7 +1078,7 @@ export default function Payments() {
       );
       return haystack.includes(normSearch);
     });
-  }, [payments, historySearch, historyDateFilter, channelFilter, showVoidedPayments, customers, suppliers]);
+  }, [payments, historySearch, historyDateFilter, historyDateTo, channelFilter, showVoidedPayments, customers, suppliers]);
 
   const openModal = (type: PaymentType) => {
     setPaymentType(type);
@@ -2504,26 +2527,59 @@ export default function Payments() {
               className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-9 pl-3 text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
             />
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <MonthPickerPopover
+              fromDate={historyDateFilter}
+              toDate={historyDateTo || historyDateFilter}
+              allowClear
+              onSelectRange={(from, to) => {
+                setHistoryDateFilter(from);
+                setHistoryDateTo(to);
+              }}
+              onClear={() => {
+                setHistoryDateFilter('');
+                setHistoryDateTo('');
+              }}
+            />
             <DatePicker
               value={historyDateFilter}
-              onChange={(date) => setHistoryDateFilter(date)}
-              placeholder="كل التواريخ"
-              className="w-40 border-slate-200 bg-white px-2.5 py-1 text-xs"
+              onChange={(date) => {
+                setHistoryDateFilter(date);
+                if (!date) setHistoryDateTo('');
+              }}
+              placeholder="من تاريخ"
+              className="w-36 border-slate-200 bg-white px-2.5 py-1 text-xs"
             />
-            {historyDateFilter !== today() && (
+            {historyDateTo && (
+              <>
+                <span className="text-[11px] font-bold text-slate-400">←</span>
+                <DatePicker
+                  value={historyDateTo}
+                  onChange={(date) => setHistoryDateTo(date)}
+                  placeholder="إلى تاريخ"
+                  className="w-36 border-slate-200 bg-white px-2.5 py-1 text-xs"
+                />
+              </>
+            )}
+            {(historyDateFilter !== today() || historyDateTo) && (
               <button
                 type="button"
-                onClick={() => setHistoryDateFilter(today())}
+                onClick={() => {
+                  setHistoryDateFilter(today());
+                  setHistoryDateTo('');
+                }}
                 className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
               >
                 اليوم
               </button>
             )}
-            {historyDateFilter && (
+            {(historyDateFilter || historyDateTo) && (
               <button
                 type="button"
-                onClick={() => setHistoryDateFilter('')}
+                onClick={() => {
+                  setHistoryDateFilter('');
+                  setHistoryDateTo('');
+                }}
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
                 كل الأيام

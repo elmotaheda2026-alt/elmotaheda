@@ -49,6 +49,7 @@ import { calculateCostOfGoodsSold } from '../lib/accounting';
 import { hasPermission } from '../lib/permissions';
 import PaymentChannelSelector from '../components/PaymentChannelSelector';
 import { DatePicker } from '../components/DatePicker';
+import MonthPickerPopover from '../components/MonthPickerPopover';
 import CurrencyText from '../components/CurrencyText';
 import { formatWholeCurrency } from '../lib/utils';
 import { escapeHtml } from '../lib/htmlUtils';
@@ -2346,7 +2347,21 @@ export default function Shareholders() {
                 <span>الأساس المعتمد: الأرباح المحصلة كاش</span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-slate-200 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-slate-200 text-xs">
+                <MonthPickerPopover
+                  fromDate={reportPeriodFrom}
+                  toDate={reportPeriodTo}
+                  allowClear
+                  onSelectRange={(from, to) => {
+                    setReportPeriodFrom(from);
+                    setReportPeriodTo(to);
+                  }}
+                  onClear={() => {
+                    setReportPeriodFrom('');
+                    setReportPeriodTo('');
+                  }}
+                  className="h-7 border-0 bg-transparent hover:bg-blue-50"
+                />
                 <span className="font-bold text-slate-500">من:</span>
                 <DatePicker
                   value={reportPeriodFrom}
@@ -3731,3 +3746,4 @@ export default function Shareholders() {
     </div>
   );
 }
+                                                      
