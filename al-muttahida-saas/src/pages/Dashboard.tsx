@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Receipt,
@@ -11,11 +11,15 @@ import {
   Plus,
   Calendar,
   ArrowLeft,
+  Lock,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { formatDateDisplay } from '../lib/dateUtils';
-import { hasPermission } from '../lib/permissions';
+import { hasPermission, isAdmin } from '../lib/permissions';
+import { api, isApiMode } from '../lib/apiClient';
 import CompanyLogo from '../components/CompanyLogo';
+import rasheedAvatar from '../assets/rasheed-avatar.jpg';
 import { Permission } from '../types';
 
 export default function Dashboard() {
@@ -94,6 +98,35 @@ export default function Dashboard() {
   ];
   const quickCards = allQuickCards.filter((card) => !card.permission || hasPermission(user, card.permission));
 
+  const canViewAiBrief =
+    isApiMode() &&
+    isAdmin(user) &&
+    Boolean(settings.aiEnabled && settings.aiHasKey);
+  const [aiBrief, setAiBrief] = useState<string | null>(null);
+  const [aiBriefLoading, setAiBriefLoading] = useState(false);
+
+  const loadAiBrief = async (refresh = false) => {
+    if (!canViewAiBrief) return;
+    setAiBriefLoading(true);
+    try {
+      const res = await api.aiDailyBrief(refresh);
+      if (res.enabled && res.brief) {
+        setAiBrief(res.brief);
+      }
+    } catch {
+      // Non-critical widget — fail silently
+    } finally {
+      setAiBriefLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (canViewAiBrief) {
+      void loadAiBrief(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canViewAiBrief]);
+
   return (
     <div className="space-y-6 pb-6 animate-fadeIn">
       {/* 1. Executive Branded Hero Section with Calm Matte Palette */}
@@ -170,6 +203,118 @@ export default function Dashboard() {
           })}
         </div>
       </section>
+
+      {/* 3. Rasheed Daily Executive Brief (Read-Only AI, shown below Quick Access for Admin) */}
+      {canViewAiBrief && (
+        <section className="rounded-2xl border border-slate-200/90 border-r-4 border-r-[#1e40af] bg-white p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative shrink-0">
+                <img
+                  src={rasheedAvatar}
+                  alt={settings.aiAssistantName || 'رشيد'}
+                  className="w-11 h-11 rounded-full object-cover object-top ring-2 ring-blue-100 shadow-2xs"
+                />
+                <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-black text-slate-900">
+                    ملخص اليوم الذكي — {settings.aiAssistantName || 'رشيد'}
+                  </h2>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                    <Lock size={10} />
+                    قراءة فقط
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">نظرة تنفيذية فورية على السيولة، الأرباح، والتحصيل</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAiBrief(true)}
+              disabled={aiBriefLoading}
+              className="h-8 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 text-xs font-bold text-slate-600 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw size={13} className={aiBriefLoading ? 'animate-spin' : ''} />
+              <span>تحديث</span>
+            </button>
+          </div>
+
+          {aiBriefLoading && !aiBrief ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 animate-pulse">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="h-20 rounded-xl bg-slate-100 border border-slate-200/60" />
+              ))}
+            </div>
+          ) : aiBrief ? (
+            (() => {
+              const rawLines = aiBrief
+                .split('\n')
+                .map((l) => l.trim())
+                .filter((l) => l && !/^(\*\*)?\s*ملخص\s+(اليوم|تنفيذي)/i.test(l.replace(/^#+\s*/, '')));
+
+              const items = rawLines
+                .map((line) => {
+                  const cleanLine = line.replace(/^([•*-]|\d+\.)\s+/, '').trim();
+                  const titleMatch = cleanLine.match(/^\*\*([^*]+?):?\*\*:?\s*(.*)$/);
+                  if (titleMatch) {
+                    return {
+                      title: titleMatch[1].replace(/:$/, '').trim(),
+                      body: titleMatch[2].replace(/\*\*/g, '').trim(),
+                    };
+                  }
+                  const colonIdx = cleanLine.indexOf(':');
+                  if (colonIdx > 0 && colonIdx < 40) {
+                    return {
+                      title: cleanLine.slice(0, colonIdx).replace(/\*\*/g, '').trim(),
+                      body: cleanLine.slice(colonIdx + 1).replace(/\*\*/g, '').trim(),
+                    };
+                  }
+                  return { title: '', body: cleanLine.replace(/\*\*/g, '').trim() };
+                })
+                .filter((item) => Boolean(item.body));
+
+              const accents = [
+                { dot: 'bg-blue-600', bg: 'bg-blue-50/40 border-blue-100/90', title: 'text-blue-900' },
+                { dot: 'bg-emerald-600', bg: 'bg-emerald-50/40 border-emerald-100/90', title: 'text-emerald-900' },
+                { dot: 'bg-indigo-600', bg: 'bg-indigo-50/40 border-indigo-100/90', title: 'text-indigo-900' },
+                { dot: 'bg-amber-600', bg: 'bg-amber-50/40 border-amber-100/90', title: 'text-amber-900' },
+                { dot: 'bg-rose-600', bg: 'bg-rose-50/40 border-rose-100/90', title: 'text-rose-900' },
+              ];
+
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {items.map((item, idx) => {
+                    const tone = accents[idx % accents.length];
+                    const isLastOdd = items.length % 2 === 1 && idx === items.length - 1;
+                    return (
+                      <div
+                        key={idx}
+                        className={`rounded-xl border p-3.5 transition-colors ${tone.bg} ${isLastOdd ? 'md:col-span-2' : ''}`}
+                      >
+                        {item.title && (
+                          <div className={`flex items-center gap-2 text-xs font-black mb-1 ${tone.title}`}>
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${tone.dot}`} />
+                            <span>{item.title}</span>
+                          </div>
+                        )}
+                        <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed font-medium">
+                          {item.body}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          ) : (
+            <div className="rounded-xl bg-slate-50 border border-slate-100 p-4 text-center text-xs font-bold text-slate-500">
+              اضغط «تحديث» لتوليد ملخص اليوم الذكي.
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

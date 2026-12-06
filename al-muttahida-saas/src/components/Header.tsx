@@ -4,9 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getNotifications, markAllNotificationsRead, syncNotifications } from '../lib/storage';
 import { checkBackendHealth, isMobileDevice } from '../lib/apiClient';
-import { canViewNotification, hasPermission } from '../lib/permissions';
+import { canViewNotification, hasPermission, isAdmin } from '../lib/permissions';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import HelpGuideDrawer from './HelpGuideDrawer';
+import RasheedDrawer from './RasheedDrawer';
+import rasheedAvatar from '../assets/rasheed-avatar.jpg';
 
 interface HeaderProps {
   onMenuClick: () => void;
@@ -14,7 +16,7 @@ interface HeaderProps {
 }
 
 export default function Header({ onMenuClick, title }: HeaderProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, settings } = useAuth();
   const navigate = useNavigate();
   const [isConnected, setIsConnected] = useState<boolean | null>(true);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -29,6 +31,8 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
   }, []);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showHelpGuide, setShowHelpGuide] = useState(false);
+  const [showRasheed, setShowRasheed] = useState(false);
+  const canUseAi = isAdmin(user);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const [notifications, setNotifications] = useState(() =>
@@ -231,6 +235,23 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
             )}
           </button>
 
+          {canUseAi && (
+            <button
+              type="button"
+              onClick={() => setShowRasheed(true)}
+              title={`اسأل ${settings.aiAssistantName || 'رشيد'} — مساعدك الذكي (قراءة فقط)`}
+              className="flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full text-xs font-bold text-white shadow-2xs transition-all cursor-pointer hover:opacity-95 active:scale-95 border border-blue-400/30"
+              style={{ background: 'linear-gradient(135deg, #0f1f4a 0%, #1e40af 70%, #2563eb 100%)' }}
+            >
+              <img
+                src={rasheedAvatar}
+                alt={settings.aiAssistantName || 'رشيد'}
+                className="w-6 h-6 rounded-full object-cover object-top ring-1 ring-white/60 bg-white shrink-0"
+              />
+              <span className="font-black">{settings.aiAssistantName || 'رشيد'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowHelpGuide(true)}
@@ -342,6 +363,7 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
         </div>
       </div>
       <HelpGuideDrawer isOpen={showHelpGuide} onClose={() => setShowHelpGuide(false)} />
+      {canUseAi && <RasheedDrawer open={showRasheed} onClose={() => setShowRasheed(false)} />}
     </header>
   );
 }

@@ -58,6 +58,7 @@ import { scanLanForServer } from '../lib/lanDiscovery';
 import DocumentTemplatesManager from '../components/DocumentTemplatesManager';
 import WhatsappControlCenter from '../components/WhatsappControlCenter';
 import TelegramNotificationsManager from '../components/TelegramNotificationsManager';
+import AiAssistantSettings from '../components/AiAssistantSettings';
 import PaymentChannelsManager from '../components/PaymentChannelsManager';
 
 async function fetchNetworkInfo(retries = 2, delayMs = 600) {
@@ -191,16 +192,16 @@ export default function Settings() {
   });
 
   const [searchParams] = useSearchParams();
-  const requestedTab = searchParams.get('tab') as 'company' | 'channels' | 'documents' | 'network' | 'backup' | 'balances' | 'whatsapp' | 'telegram' | 'roles' | 'danger' | null;
-  const [activeTab, setActiveTab] = useState<'company' | 'channels' | 'documents' | 'network' | 'backup' | 'balances' | 'whatsapp' | 'telegram' | 'roles' | 'danger'>(() => {
-    if (requestedTab && ['company', 'channels', 'documents', 'network', 'backup', 'balances', 'whatsapp', 'telegram', 'roles', 'danger'].includes(requestedTab)) {
+  const requestedTab = searchParams.get('tab') as 'company' | 'channels' | 'documents' | 'network' | 'backup' | 'balances' | 'whatsapp' | 'telegram' | 'ai' | 'roles' | 'danger' | null;
+  const [activeTab, setActiveTab] = useState<'company' | 'channels' | 'documents' | 'network' | 'backup' | 'balances' | 'whatsapp' | 'telegram' | 'ai' | 'roles' | 'danger'>(() => {
+    if (requestedTab && ['company', 'channels', 'documents', 'network', 'backup', 'balances', 'whatsapp', 'telegram', 'ai', 'roles', 'danger'].includes(requestedTab)) {
       return requestedTab;
     }
     return 'company';
   });
 
   useEffect(() => {
-    if (requestedTab && ['company', 'channels', 'documents', 'network', 'backup', 'balances', 'whatsapp', 'telegram', 'roles', 'danger'].includes(requestedTab)) {
+    if (requestedTab && ['company', 'channels', 'documents', 'network', 'backup', 'balances', 'whatsapp', 'telegram', 'ai', 'roles', 'danger'].includes(requestedTab)) {
       setActiveTab(requestedTab);
     }
   }, [requestedTab]);
@@ -665,6 +666,7 @@ export default function Settings() {
     {
       title: 'التكامل والربط',
       items: [
+        ...(user?.role === 'admin' ? [{ key: 'ai' as const, label: 'المساعد الذكي (رشيد)', icon: Shield }] : []),
         { key: 'whatsapp', label: 'رسائل الواتساب', icon: MessageSquare },
         { key: 'telegram', label: 'إشعارات تليجرام', icon: Send },
         { key: 'network', label: 'إعدادات الشبكة', icon: Wifi },
@@ -1683,6 +1685,8 @@ export default function Settings() {
             canManage={hasPermission(user, 'settings:manage')}
           />
         )}
+
+        {activeTab === 'ai' && user?.role === 'admin' && <AiAssistantSettings />}
 
         {activeTab === 'telegram' && (
           <TelegramNotificationsManager canManage={hasPermission(user, 'settings:manage')} />

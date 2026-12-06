@@ -134,6 +134,46 @@ export default function Payments() {
   const [autoSuggestedSaleId, setAutoSuggestedSaleId] = useState<string | null>(null);
   const [historyDateFilter, setHistoryDateFilter] = useState<string>(today());
   const [historyDateTo, setHistoryDateTo] = useState<string>('');
+  const [isScanningReceipt, setIsScanningReceipt] = useState(false);
+  const aiReceiptInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleScanReceiptWithAi = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsScanningReceipt(true);
+    try {
+      const base64: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.readAsDataURL(file);
+      });
+      const res = await api.aiExtractDocument({
+        documentType: 'payment_receipt',
+        imageBase64: base64,
+        imageMimeType: file.type || 'image/jpeg',
+      });
+      const d = res?.data || {};
+      const parsedAmount = Number(d.amount || 0);
+      const parsedDate = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '';
+      const extraNote = [d.senderName ? `المرسل: ${d.senderName}` : '', d.reference ? `مرجع: ${d.reference}` : '', d.notes || '']
+        .filter(Boolean)
+        .join(' | ');
+      setIncomingForm((prev) => ({
+        ...prev,
+        amount: parsedAmount > 0 ? parsedAmount : prev.amount,
+        date: parsedDate || prev.date,
+        channel: typeof d.channel === 'string' && d.channel ? d.channel : prev.channel,
+        description: extraNote || prev.description,
+      }));
+      showToast('تمت قراءة الإيصال للمراجعة — راجع البيانات واضغط حفظ', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر قراءة صورة الإيصال', 'error');
+    } finally {
+      setIsScanningReceipt(false);
+    }
+  };
   const [channelFilter, setChannelFilter] = useState<TreasuryChannel | ''>('');
   const [showChannelsBreakdown, setShowChannelsBreakdown] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
@@ -2894,13 +2934,35 @@ export default function Payments() {
         <div className="fixed inset-0 z-50 bg-black/45 p-3 sm:p-5">
           <div className="flex min-h-full items-center justify-center">
             <div className={`flex w-full max-w-5xl flex-col overflow-hidden rounded-[30px] bg-white shadow-2xl ${paymentType === 'in' ? 'h-[88vh] max-h-[760px]' : 'max-h-[92vh]'}`}>
-              <div className={`px-6 py-5 text-white ${paymentType === 'in' ? 'bg-emerald-600' : 'bg-rose-600'}`}>
-                <h3 className="text-xl font-bold">{paymentType === 'in' ? 'تسجيل سداد عميل' : 'تسجيل دفعة مورد'}</h3>
-                <p className="mt-1 text-sm text-white/85">
-                  {paymentType === 'in'
-                    ? 'اختر العميل والفاتورة والقسط، ثم احفظ السداد مع ربطه بالشهر الصحيح.'
-                    : 'سجل دفعة المورد بسرعة مع تفاصيل أساسية فقط.'}
-                </p>
+              <div className={`px-6 py-5 text-white flex flex-wrap items-center justify-between gap-3 ${paymentType === 'in' ? 'bg-emerald-600' : 'bg-rose-600'}`}>
+                <div>
+                  <h3 className="text-xl font-bold">{paymentType === 'in' ? 'تسجيل سداد عميل' : 'تسجيل دفعة مورد'}</h3>
+                  <p className="mt-1 text-sm text-white/85">
+                    {paymentType === 'in'
+                      ? 'اختر العميل والفاتورة والقسط، ثم احفظ السداد مع ربطه بالشهر الصحيح.'
+                      : 'سجل دفعة المورد بسرعة مع تفاصيل أساسية فقط.'}
+                  </p>
+                </div>
+                {paymentType === 'in' && isAdmin(user) && Boolean(settings?.aiEnabled && settings?.aiHasKey) && (
+                  <>
+                    <input
+                      ref={aiReceiptInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleScanReceiptWithAi(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isScanningReceipt}
+                      onClick={() => aiReceiptInputRef.current?.click()}
+                      className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                      title="قراءة إيصال إنستاباي أو فودافون كاش (للمراجعة قبل الحفظ)"
+                    >
+                      {isScanningReceipt ? 'جاري قراءة الإيصال...' : '📎 قراءة إيصال تحويل (رشيد)'}
+                    </button>
+                  </>
+                )}
               </div>
 
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">

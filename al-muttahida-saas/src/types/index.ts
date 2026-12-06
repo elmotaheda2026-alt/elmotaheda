@@ -404,6 +404,11 @@ export interface Setting {
   whatsappAutoSkipInvalid?: boolean;
   rolePermissions?: Partial<Record<User['role'], Permission[]>>;
   paymentChannels?: PaymentChannelConfig[];
+  aiEnabled?: boolean;
+  aiAssistantName?: string;
+  aiModel?: string;
+  aiHasKey?: boolean;
+  aiCustomPrompts?: string[];
   isConfigured?: boolean;
 }
 

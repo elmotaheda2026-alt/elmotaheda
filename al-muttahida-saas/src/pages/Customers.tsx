@@ -164,6 +164,43 @@ export default function Customers() {
   const [webcamSide, setWebcamSide] = useState<'front' | 'back' | null>(null);
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null);
   const [, setIsProcessingImage] = useState(false);
+  const [isScanningIdCard, setIsScanningIdCard] = useState(false);
+  const aiIdCardInputRef = useRef<HTMLInputElement>(null);
+
+  const handleScanIdCardWithAi = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsScanningIdCard(true);
+    try {
+      const compressed = await compressImageFile(file, 1280, 960, 0.85);
+      const res = await api.aiExtractDocument({
+        documentType: 'id_card',
+        imageBase64: compressed,
+        imageMimeType: 'image/jpeg',
+      });
+      const d = res?.data || {};
+      const cleanNationalId = typeof d.nationalId === 'string' ? d.nationalId.replace(/\D/g, '').slice(0, 14) : '';
+      const derivedDob = cleanNationalId.length === 14 ? getBirthDateFromEgyptianNationalId(cleanNationalId) : '';
+      const derivedAge = derivedDob ? String(calculateAgeFromDate(derivedDob)) : '';
+      setFormData((prev) => ({
+        ...prev,
+        name: d.name ? String(d.name).trim() : prev.name,
+        nationalId: cleanNationalId || prev.nationalId,
+        dateOfBirth: derivedDob || prev.dateOfBirth,
+        age: derivedAge || prev.age,
+        address: d.address ? String(d.address).trim() : prev.address,
+        governorate: d.governorate ? String(d.governorate).trim() : prev.governorate,
+        gender: d.gender === 'female' ? 'female' : d.gender === 'male' ? 'male' : prev.gender,
+        idCardFront: prev.idCardFront || compressed,
+      }));
+      showToast('تمت قراءة بيانات البطاقة للمراجعة — اضغط حفظ بعد التأكد', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر قراءة صورة البطاقة', 'error');
+    } finally {
+      setIsScanningIdCard(false);
+    }
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1126,6 +1163,27 @@ export default function Customers() {
                 </h2>
               </div>
               <div className="flex items-center gap-2">
+                {isAdmin(user) && Boolean(settings.aiEnabled && settings.aiHasKey) && (
+                  <>
+                    <input
+                      ref={aiIdCardInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleScanIdCardWithAi(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isScanningIdCard}
+                      onClick={() => aiIdCardInputRef.current?.click()}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white transition-colors text-xs font-bold cursor-pointer disabled:opacity-60"
+                      title="قراءة تلقائية للبطاقة (للمراجعة قبل الحفظ)"
+                    >
+                      <Camera size={14} />
+                      <span>{isScanningIdCard ? 'جاري قراءة البطاقة...' : 'قراءة من صورة البطاقة'}</span>
+                    </button>
+                  </>
+                )}
                 {isEditing && canDelete && (
                   <button
                     type="button"

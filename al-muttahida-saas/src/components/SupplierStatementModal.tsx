@@ -29,6 +29,7 @@ import { formatDateDisplay, today } from '../lib/dateUtils';
 import { api, isApiMode } from '../lib/apiClient';
 import { createPayment } from '../lib/storage/payments';
 import { DatePicker } from './DatePicker';
+import MonthPickerPopover from './MonthPickerPopover';
 import { printHtmlDocument } from '../lib/printHelper';
 
 interface SupplierStatementModalProps {
@@ -809,21 +810,35 @@ export default function SupplierStatementModal({
               </button>
             </div>
 
-            {/* Date Range Filters using DatePicker (يوم/شهر/سنة) */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Date Range Filters using MonthPickerPopover + DatePicker */}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <MonthPickerPopover
+                fromDate={startDate}
+                toDate={endDate}
+                allowClear
+                align="left"
+                onSelectRange={(from, to) => {
+                  setStartDate(from);
+                  setEndDate(to);
+                }}
+                onClear={() => {
+                  setStartDate('');
+                  setEndDate('');
+                }}
+              />
               <span className="text-[11px] text-slate-500 font-bold">من:</span>
               <DatePicker
                 value={startDate}
                 onChange={setStartDate}
                 placeholder="يوم/شهر/سنة"
-                className="h-8 text-xs font-bold w-[110px]"
+                className="h-8 text-xs font-bold w-[124px]"
               />
               <span className="text-[11px] text-slate-500 font-bold">إلى:</span>
               <DatePicker
                 value={endDate}
                 onChange={setEndDate}
                 placeholder="يوم/شهر/سنة"
-                className="h-8 text-xs font-bold w-[110px]"
+                className="h-8 text-xs font-bold w-[124px]"
               />
               {(startDate || endDate || searchQuery || typeFilter !== 'all') && (
                 <button

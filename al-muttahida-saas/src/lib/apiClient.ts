@@ -775,6 +775,67 @@ export function emitApiHealth(connected: boolean) {
     deleteDocumentTemplate: (id: string) =>
       request<{ message: string }>(`/document-templates/${id}`, { method: 'DELETE' }),
 
+    // AI Assistant (Rasheed — Strict Read-Only)
+    getAiSettings: () =>
+      request<{
+        enabled: boolean;
+        provider: 'groq' | 'gemini';
+        assistantName: string;
+        model: string;
+        hasApiKey: boolean;
+        apiKeyPreview: string;
+        customPrompts: string[];
+        defaultPrompts: string[];
+        securityMode: 'strict_read_only';
+      }>('/settings/ai'),
+    updateAiSettings: (payload: {
+      enabled: boolean;
+      provider: 'groq' | 'gemini';
+      assistantName: string;
+      model: string;
+      apiKey?: string;
+      clearApiKey?: boolean;
+      customPrompts?: string[];
+    }) =>
+      request<{
+        message: string;
+        enabled: boolean;
+        provider: 'groq' | 'gemini';
+        assistantName: string;
+        model: string;
+        hasApiKey: boolean;
+        apiKeyPreview: string;
+        customPrompts: string[];
+      }>('/settings/ai', { method: 'PUT', body: JSON.stringify(payload) }),
+    testAiConnection: (payload?: { provider?: 'groq' | 'gemini'; apiKey?: string; model?: string }) =>
+      request<{ ok: boolean; provider?: string; model: string; message: string; sampleReply?: string }>('/ai/test', {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      }),
+    aiChat: (payload: {
+      message: string;
+      history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+      imageBase64?: string;
+      imageMimeType?: string;
+    }) =>
+      request<{ reply: string; assistantName: string; mode: 'read_only'; snapshotAt: string }>('/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    aiDailyBrief: (refresh = false) =>
+      request<{ enabled: boolean; configured: boolean; assistantName?: string; brief: string | null; cached?: boolean }>(
+        `/ai/daily-brief${refresh ? '?refresh=1' : ''}`,
+      ),
+    aiExtractDocument: (payload: {
+      documentType: 'id_card' | 'payment_receipt' | 'legal_cases_sheet';
+      imageBase64: string;
+      imageMimeType?: string;
+    }) =>
+      request<{ ok: boolean; mode: 'read_only'; data: any }>('/ai/extract-document', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
     // Current Authenticated Session Info
     getMe: () =>
       request<{

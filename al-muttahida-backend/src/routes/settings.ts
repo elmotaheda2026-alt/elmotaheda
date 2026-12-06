@@ -7,6 +7,7 @@ import { clearNonAdminUserPermissionOverrides, getRolePermissions, hasPermission
 import { broadcastDataChange } from '../realtime.js';
 import type { Permission, UserRole } from '../types.js';
 import { invalidateTelegramConfigCache, parseTelegramConfig, testTelegramConnection } from '../telegramService.js';
+import { DEFAULT_AI_PROMPTS, maskApiKey, parseAiConfig } from './ai.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -110,6 +111,10 @@ async function ensureWhatsappConfigColumn(db: any) {
     BEGIN
       ALTER TABLE settings ADD telegram_config_json NVARCHAR(MAX) NULL;
     END
+    IF COL_LENGTH('settings', 'ai_config_json') IS NULL
+    BEGIN
+      ALTER TABLE settings ADD ai_config_json NVARCHAR(MAX) NULL;
+    END
   `);
 }
 
@@ -169,6 +174,7 @@ router.get('/', async (req: AuthedRequest, res) => {
     const canManageSettings = Boolean(
       req.user && hasPermission(req.user.role, 'settings:manage', req.user.permissions)
     );
+    const aiCfg = parseAiConfig(settings.ai_config_json);
 
     return res.json({
       companyName: settings.company_name,
@@ -199,6 +205,11 @@ router.get('/', async (req: AuthedRequest, res) => {
       whatsappAutoSkipInvalid: waConfig.whatsappAutoSkipInvalid !== false,
       rolePermissions: effectiveRolePermissions,
       paymentChannels: parsePaymentChannelsJson(settings.payment_channels_json),
+      aiEnabled: aiCfg.enabled,
+      aiAssistantName: aiCfg.assistantName,
+      aiModel: aiCfg.model,
+      aiHasKey: Boolean(aiCfg.apiKey),
+      aiCustomPrompts: aiCfg.customPrompts,
     });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
@@ -539,6 +550,119 @@ router.put('/payment-channels', requirePermission('settings:manage'), async (req
     await audit('settings.payment_channels.update', 'settings', 'payment_channels', req.user?.name || 'system', sanitized);
     broadcastDataChange('settings', 'update');
     return res.json({ message: 'تم حفظ قنوات الدفع بنجاح', paymentChannels: sanitized });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || 'Database error' });
+  }
+});
+
+const aiSettingsUpdateSchema = z.object({
+  enabled: z.boolean(),
+  provider: z.enum(['groq', 'gemini']).default('groq'),
+  assistantName: z.string().trim().min(1).max(40).default('رشيد'),
+  model: z.string().trim().min(1).max(80).default('llama-3.3-70b-versatile'),
+  apiKey: z.string().trim().max(256).optional(),
+  clearApiKey: z.boolean().optional(),
+  customPrompts: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
+});
+
+// GET /settings/ai (Admin only — returns masked key preview, never raw key)
+router.get('/ai', requireAdmin, async (_req: AuthedRequest, res) => {
+  try {
+    const db = await dbPromise;
+    await ensureWhatsappConfigColumn(db);
+    const row = await db.get<any>('SELECT TOP 1 ai_config_json FROM settings');
+    const cfg = parseAiConfig(row?.ai_config_json);
+    return res.json({
+      enabled: cfg.enabled,
+      provider: cfg.provider,
+      assistantName: cfg.assistantName,
+      model: cfg.model,
+      hasApiKey: Boolean(cfg.apiKey),
+      apiKeyPreview: maskApiKey(cfg.apiKey),
+      customPrompts: cfg.customPrompts,
+      defaultPrompts: DEFAULT_AI_PROMPTS,
+      securityMode: 'strict_read_only',
+    });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || 'Database error' });
+  }
+});
+
+// PUT /settings/ai (Admin only)
+router.put('/ai', requireAdmin, async (req: AuthedRequest, res) => {
+  const parsed = aiSettingsUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'بيانات إعدادات الذكاء الاصطناعي غير صالحة', errors: parsed.error.format() });
+  }
+
+  try {
+    const db = await dbPromise;
+    await ensureWhatsappConfigColumn(db);
+    const row = await db.get<any>('SELECT TOP 1 company_name, ai_config_json FROM settings');
+    const current = parseAiConfig(row?.ai_config_json);
+
+    let nextApiKey = current.apiKey;
+    if (parsed.data.clearApiKey) {
+      nextApiKey = '';
+    } else if (typeof parsed.data.apiKey === 'string' && parsed.data.apiKey.trim()) {
+      nextApiKey = parsed.data.apiKey.trim();
+    }
+
+    const nextProvider = nextApiKey.startsWith('gsk_')
+      ? 'groq'
+      : nextApiKey.startsWith('AIza')
+        ? 'gemini'
+        : parsed.data.provider || current.provider;
+
+    const nextConfig = {
+      enabled: Boolean(parsed.data.enabled),
+      provider: nextProvider,
+      assistantName: parsed.data.assistantName || 'رشيد',
+      model: parsed.data.model || (nextProvider === 'groq' ? 'llama-3.3-70b-versatile' : 'gemini-2.5-flash'),
+      apiKey: nextApiKey,
+      customPrompts:
+        parsed.data.customPrompts && parsed.data.customPrompts.length > 0
+          ? parsed.data.customPrompts
+          : current.customPrompts,
+    };
+
+    const jsonPayload = JSON.stringify(nextConfig);
+    if (row) {
+      await db.run('UPDATE settings SET ai_config_json = ?', jsonPayload);
+    } else {
+      await db.run(
+        `INSERT INTO settings (company_name, company_address, company_phone, company_email, tax_rate, currency, invoice_prefix, invoice_footer, ai_config_json)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+        'شركة المتحدة',
+        'الشارع المقابل للبوابة الخلفية للمستشفى العام',
+        '01001207474',
+        'info@almuttahida.com',
+        'جنيه',
+        'INV',
+        'شكراً للتعامل معنا - شركة المتحدة',
+        jsonPayload,
+      );
+    }
+
+    await audit('settings.ai.update', 'settings', 'ai', req.user?.name || 'admin', {
+      enabled: nextConfig.enabled,
+      provider: nextConfig.provider,
+      assistantName: nextConfig.assistantName,
+      model: nextConfig.model,
+      hasApiKey: Boolean(nextConfig.apiKey),
+      securityMode: 'strict_read_only',
+    });
+    broadcastDataChange('settings', 'update');
+    return res.json({
+      message: 'تم حفظ إعدادات المساعد الذكي بنجاح',
+      enabled: nextConfig.enabled,
+      provider: nextConfig.provider,
+      assistantName: nextConfig.assistantName,
+      model: nextConfig.model,
+      hasApiKey: Boolean(nextConfig.apiKey),
+      apiKeyPreview: maskApiKey(nextConfig.apiKey),
+      customPrompts: nextConfig.customPrompts,
+    });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
   }

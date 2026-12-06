@@ -310,7 +310,7 @@ export default function Accounts() {
               onClear={() => {
                 setCustomStart('');
                 setCustomEnd('');
-                setActivePreset('all');
+                setActivePreset('custom');
               }}
             />
             {presets.map((preset) => (

@@ -5,6 +5,7 @@ import { requireAnyPermission, requireAuth, requirePermission, type AuthedReques
 import { audit } from '../audit.js';
 import { uid } from '../utils.js';
 import { broadcastDataChange } from '../realtime.js';
+import { createSystemNotification } from '../financialNotifications.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -173,6 +174,12 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
       caseYear: data.caseYear,
       caseCourt: data.caseCourt,
     });
+    await createSystemNotification(
+      'warning',
+      'تسجيل قضية جديدة',
+      `${data.partyType === 'guarantor' ? 'ضامن' : 'عميل'}: ${data.defendantName} — قضية رقم ${data.caseNumber} لسنة ${data.caseYear} (${data.caseCourt})`,
+    );
+    broadcastDataChange('legal_cases', 'create', id);
     broadcastDataChange('customers', 'update', data.customerId || id);
     return res.status(201).json({ id });
   } catch (error: any) {
@@ -234,6 +241,12 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       caseYear: data.caseYear,
       status: data.status,
     });
+    await createSystemNotification(
+      'info',
+      'تحديث بيانات قضية',
+      `${data.defendantName} — قضية رقم ${data.caseNumber} لسنة ${data.caseYear} (${data.caseCourt})`,
+    );
+    broadcastDataChange('legal_cases', 'update', req.params.id);
     broadcastDataChange('customers', 'update', data.customerId || req.params.id);
     return res.json({ message: 'تم تحديث بيانات القضية بنجاح', id: req.params.id });
   } catch (error: any) {
@@ -256,6 +269,12 @@ router.delete('/:id', requirePermission('sales:write'), async (req: AuthedReques
       caseNumber: existing.case_number,
       caseYear: existing.case_year,
     });
+    await createSystemNotification(
+      'warning',
+      'حذف قضية من السجل',
+      `تم حذف القضية رقم ${existing.case_number} لسنة ${existing.case_year} (${existing.defendant_name})`,
+    );
+    broadcastDataChange('legal_cases', 'delete', req.params.id);
     broadcastDataChange('customers', 'update', existing.customer_id || req.params.id);
     return res.json({ message: 'تم حذف القضية بنجاح' });
   } catch (error: any) {
