@@ -2,11 +2,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 try {
   let apiBaseUrl = 'http://127.0.0.1:4000';
+  let machineMode = null;
   try {
     apiBaseUrl = ipcRenderer.sendSync('get-api-url');
   } catch (_) {}
+  try {
+    machineMode = ipcRenderer.sendSync('get-machine-mode');
+  } catch (_) {}
 
   contextBridge.exposeInMainWorld('__API_BASE_URL__', apiBaseUrl);
+  contextBridge.exposeInMainWorld('__MACHINE_MODE__', machineMode);
 
   contextBridge.exposeInMainWorld('electronAPI', {
     // 1. SQL Server engine, SSMS & setup
@@ -23,9 +28,11 @@ try {
       return () => ipcRenderer.removeListener('sql-install-progress', handler);
     },
 
-    // 2. Network scan & client probe
+    // 2. Network scan, machine mode & client probe
     scanNetwork: () => ipcRenderer.invoke('scan-network'),
     testServerIp: (ip) => ipcRenderer.invoke('test-server-ip', ip),
+    getMachineConfig: () => ipcRenderer.invoke('get-machine-config'),
+    saveConfig: (cfg) => ipcRenderer.invoke('save-config', cfg),
 
     // 3. Application start & lifecycle
     startApp: (config) => ipcRenderer.send('start-app', config),

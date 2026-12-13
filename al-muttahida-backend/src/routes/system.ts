@@ -65,7 +65,9 @@ router.get('/network-info', (req, res) => {
 
     res.json({
       ok: true,
-      mode: isServer ? 'server' : 'client',
+      mode: isLoopback ? (isServer ? 'server' : 'client') : 'client',
+      serverMode: isServer ? 'server' : 'client',
+      isLoopback,
       localIp: net.primary,
       allIps: net.all,
       hostname: os.hostname(),

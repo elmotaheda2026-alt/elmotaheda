@@ -5,6 +5,46 @@ export function isMobileDevice(): boolean {
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) || window.innerWidth < 768;
 }
 
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.startsWith('http') ? url : `http://${url}`);
+    const h = parsed.hostname.toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+  } catch {
+    return url.includes('localhost') || url.includes('127.0.0.1');
+  }
+}
+
+// Reconcile stale localStorage with Electron's authoritative config.json once on startup
+if (typeof window !== 'undefined' && (window as any).electronAPI) {
+  const electronMode = (window as any).__MACHINE_MODE__;
+  const electronUrl = (window as any).__API_BASE_URL__;
+  if (electronMode === 'server') {
+    const saved = localStorage.getItem('server_api_url');
+    if (saved && !isLoopbackUrl(saved)) {
+      localStorage.removeItem('server_api_url');
+    }
+  } else if (electronMode === 'client' && electronUrl && !isLoopbackUrl(electronUrl)) {
+    localStorage.setItem('server_api_url', electronUrl);
+  }
+}
+
+export function detectLocalMachineMode(): 'server' | 'client' {
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('server_api_url');
+    if (saved && !isLoopbackUrl(saved)) {
+      return 'client';
+    }
+    const electronMode = (window as any).__MACHINE_MODE__;
+    if (electronMode === 'server' || electronMode === 'client') {
+      return electronMode;
+    }
+    const base = resolveApiBaseUrl();
+    return isLoopbackUrl(base) ? 'server' : 'client';
+  }
+  return 'server';
+}
+
 export function resolveApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
     // 1. Saved custom server URL in localStorage (configured via OnboardingWizard or Settings)
@@ -83,16 +123,32 @@ export async function testServerUrl(url: string, timeoutMs = 3000): Promise<{ ok
   if (!cleanUrl.includes(':', 6)) {
     cleanUrl = `${cleanUrl}:4000`;
   }
+  const validateHealthPayload = async (res: Response): Promise<{ ok: boolean; message?: string }> => {
+    if (!res.ok) return { ok: false, message: 'تعذر الوصول إلى الخادم على هذا العنوان' };
+    try {
+      const data = await res.json();
+      if (data?.mode === 'client' || data?.isPrimaryServer === false) {
+        return { ok: false, message: 'هذا العنوان يخص جهازاً فرعياً وليس الجهاز الرئيسي' };
+      }
+      if (data?.database && data.database.connected === false) {
+        return { ok: false, message: 'السيرفر على هذا العنوان غير متصل بقاعدة البيانات حالياً' };
+      }
+    } catch {
+      // Non-JSON 200 OK fallback
+    }
+    return { ok: true };
+  };
+
   try {
     const res = await fetch(`${cleanUrl}/health`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (res.ok) return { ok: true };
+    if (res.ok) return validateHealthPayload(res);
   } catch {
     // Try /api/health fallback
   }
 
   try {
     const res2 = await fetch(`${cleanUrl}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (res2.ok) return { ok: true };
+    if (res2.ok) return validateHealthPayload(res2);
   } catch {
     // Unreachable
   }

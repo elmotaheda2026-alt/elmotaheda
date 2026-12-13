@@ -1,13 +1,14 @@
 import { startDiscoveryService } from './discovery.js';
 import express from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import { config } from './config.js';
+import { config, getSavedConfig } from './config.js';
 import rateLimit from 'express-rate-limit';
 import { requestLogger } from './middleware/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -229,14 +230,21 @@ async function bootstrap() {
   };
 
   // Health check endpoints (both /health and /api/health)
-  const healthHandler = (_req: express.Request, res: express.Response) =>
-    res.json({
+  const healthHandler = (_req: express.Request, res: express.Response) => {
+    const saved = getSavedConfig();
+    const mode: 'server' | 'client' = saved?.mode === 'client' ? 'client' : 'server';
+    const isPrimaryServer = mode === 'server' && dbStatus.connected;
+    return res.json({
       ok: true,
       service: 'al-muttahida-backend',
       status: 'running',
+      mode,
+      isPrimaryServer,
+      hostname: os.hostname(),
       database: dbStatus,
-      time: new Date().toISOString()
+      time: new Date().toISOString(),
     });
+  };
   app.get('/health', healthHandler);
   app.get('/api/health', healthHandler);
 
@@ -472,7 +480,7 @@ async function bootstrap() {
   app.listen(port, '0.0.0.0', () => {
     // eslint-disable-next-line no-console
     console.log(`Backend listening on http://0.0.0.0:${port}`);
-    startDiscoveryService();
+    startDiscoveryService(4001, () => dbStatus.connected);
   });
 
   const syncRolePermissionsFromDb = async () => {

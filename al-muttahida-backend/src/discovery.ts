@@ -1,6 +1,6 @@
 import dgram from 'dgram';
 import os from 'os';
-import { config } from './config.js';
+import { config, getSavedConfig } from './config.js';
 
 const VIRTUAL_ADAPTER_REGEX = /vEthernet|WSL|VMware|VirtualBox|Hyper-V|Docker|Loopback|ZeroTier|Tailscale|Hamachi|Teredo|Bluetooth/i;
 
@@ -38,7 +38,7 @@ function pickBestIpForRequester(localIps: string[], requesterIp: string): string
   return localIps[0];
 }
 
-export function startDiscoveryService(udpPort = 4001): void {
+export function startDiscoveryService(udpPort = 4001, isServerReady?: () => boolean): void {
   const server = dgram.createSocket({ type: 'udp4', reuseAddr: true });
 
   server.on('error', (err) => {
@@ -48,11 +48,24 @@ export function startDiscoveryService(udpPort = 4001): void {
   server.on('message', (msg, rinfo) => {
     const messageStr = msg.toString().trim();
     if (messageStr === 'ALMUTTAHIDA_DISCOVERY_PING' || messageStr.includes('ALMUTTAHIDA_PING')) {
+      // Never answer LAN discovery if this machine is configured as a client
+      // or if the primary SQL Server database is not connected yet.
+      const saved = getSavedConfig();
+      if (saved?.mode === 'client') {
+        return;
+      }
+      if (isServerReady && !isServerReady()) {
+        return;
+      }
+
       const localIps = getLocalIpAddresses();
       const primaryIp = pickBestIpForRequester(localIps, rinfo.address);
 
       const responsePayload = JSON.stringify({
         service: 'al-muttahida-backend',
+        mode: 'server',
+        isPrimaryServer: true,
+        dbConnected: true,
         hostname: os.hostname(),
         serverIp: primaryIp,
         allIps: localIps,

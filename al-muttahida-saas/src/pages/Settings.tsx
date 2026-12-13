@@ -52,6 +52,8 @@ import {
   clearServerApiUrl,
   getServerApiUrl,
   testServerUrl,
+  detectLocalMachineMode,
+  isLoopbackUrl,
 } from '../lib/apiClient';
 import { hasPermission, isAdmin } from '../lib/permissions';
 import { scanLanForServer } from '../lib/lanDiscovery';
@@ -219,7 +221,7 @@ export default function Settings() {
   } | null>(null);
   const [networkLoading, setNetworkLoading] = useState(false);
   const [networkError, setNetworkError] = useState<string | null>(null);
-  const [machineMode, setMachineMode] = useState<'server' | 'client'>('server');
+  const [machineMode, setMachineMode] = useState<'server' | 'client'>(() => detectLocalMachineMode());
   const [allowModeSwitch, setAllowModeSwitch] = useState(false);
   const [clientIp, setClientIp] = useState(() => {
     const saved = localStorage.getItem('server_api_url');
@@ -365,6 +367,28 @@ export default function Settings() {
     setNetworkLoading(true);
     setNetworkError(null);
     try {
+      // 1. Always determine THIS machine's actual role locally first (never trust remote server's mode)
+      const electronApi = (window as any)?.electronAPI;
+      let resolvedLocalMode: 'server' | 'client' = detectLocalMachineMode();
+      if (electronApi?.getMachineConfig) {
+        try {
+          const localCfg = await electronApi.getMachineConfig();
+          if (localCfg?.mode === 'server' || localCfg?.mode === 'client') {
+            resolvedLocalMode = localCfg.mode;
+          }
+          if (localCfg?.mode === 'client' && localCfg?.serverIp && !clientIp) {
+            setClientIp(String(localCfg.serverIp));
+          }
+        } catch {
+          // Fallback to URL-based detection
+        }
+      }
+      const activeBase = getServerApiUrl();
+      if (!isLoopbackUrl(activeBase)) {
+        resolvedLocalMode = 'client';
+      }
+      setMachineMode(resolvedLocalMode);
+
       const data = await fetchNetworkInfo();
       setNetworkInfo({
         localIp: data.localIp,
@@ -372,14 +396,9 @@ export default function Settings() {
         frontendUrl: data.frontendUrl || `http://${data.localIp}:4000`,
         apiUrl: data.apiUrl || `http://${data.localIp}:4000`,
       });
-      if (data.mode) {
-        setMachineMode(data.mode);
-      } else if (data.dbConfig?.mode) {
-        setMachineMode(data.dbConfig.mode as 'server' | 'client');
-      }
     } catch {
       const saved = localStorage.getItem('server_api_url');
-      if (saved) {
+      if (saved && !isLoopbackUrl(saved)) {
         setMachineMode('client');
       }
     } finally {
@@ -484,8 +503,16 @@ export default function Settings() {
     setNetworkError(null);
     try {
       clearServerApiUrl();
+      const electronApi = (window as any)?.electronAPI;
+      if (electronApi?.saveConfig) {
+        const res = await electronApi.saveConfig({ mode: 'server' });
+        if (res && res.ok === false) {
+          throw new Error(res.error || 'تعذر تفعيل وضع الجهاز الرئيسي');
+        }
+      }
       await saveDbConfig({ host: '127.0.0.1', port: 1433, database: 'AlMuttahida_New', mode: 'server' });
       setMachineMode('server');
+      setAllowModeSwitch(false);
       setConnSaved(true);
       setTimeout(() => setConnSaved(false), 3000);
       showToast('تم حفظ وضع الجهاز الرئيسي بنجاح', 'success');
@@ -508,9 +535,14 @@ export default function Settings() {
       if (!testRes.ok) throw new Error(testRes.message || 'connection failed');
       const electronApi = (window as any)?.electronAPI;
       if (electronApi?.saveConfig) {
-        await electronApi.saveConfig({ mode: 'client', serverUrl: clientIp.trim(), host: clientIp.trim() });
+        const saveRes = await electronApi.saveConfig({ mode: 'client', serverIp: clientIp.trim(), serverUrl: clientIp.trim(), host: clientIp.trim() });
+        if (saveRes && saveRes.ok === false) {
+          throw new Error(saveRes.error || 'تعذر حفظ وضع الجهاز الفرعي');
+        }
       }
       setServerApiUrl(clientIp);
+      setMachineMode('client');
+      setAllowModeSwitch(false);
       setConnStatus('connected');
       setConnSaved(true);
       showToast('تم ربط الجهاز الفرعي بالخادم الرئيسي وحفظ الإعدادات بنجاح', 'success');
@@ -530,8 +562,14 @@ export default function Settings() {
       const discoveredUrl = await scanLanForServer();
       if (discoveredUrl) {
         const cleanHost = discoveredUrl.replace(/^https?:\/\//, '').replace(/:4000$/, '');
+        const electronApi = (window as any)?.electronAPI;
+        if (electronApi?.saveConfig) {
+          await electronApi.saveConfig({ mode: 'client', serverIp: cleanHost, serverUrl: discoveredUrl, host: cleanHost });
+        }
         setClientIp(cleanHost);
         setServerApiUrl(discoveredUrl);
+        setMachineMode('client');
+        setAllowModeSwitch(false);
         setConnStatus('connected');
         setConnSaved(true);
         setTimeout(() => setConnSaved(false), 4000);

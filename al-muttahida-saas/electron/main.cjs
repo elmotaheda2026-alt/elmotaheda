@@ -192,6 +192,50 @@ ipcMain.on('get-api-url', (event) => {
   event.returnValue = currentApiUrl;
 });
 
+ipcMain.on('get-machine-mode', (event) => {
+  const cfg = appConfig || loadConfig();
+  event.returnValue = cfg?.mode || null;
+});
+
+ipcMain.handle('get-machine-config', () => {
+  const cfg = appConfig || loadConfig();
+  return {
+    mode: cfg?.mode || null,
+    serverIp: cfg?.serverIp || cfg?.host || '',
+    port: Number(cfg?.port || 4000),
+    apiUrl: currentApiUrl,
+  };
+});
+
+ipcMain.handle('save-config', async (_event, nextCfg = {}) => {
+  try {
+    const requestedMode = nextCfg?.mode === 'client' ? 'client' : 'server';
+    if (requestedMode === 'client') {
+      const rawTarget = String(nextCfg?.serverIp || nextCfg?.serverUrl || nextCfg?.host || '').trim();
+      const cleanHost = rawTarget.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').split(':')[0];
+      if (!cleanHost) {
+        return { ok: false, error: 'عنوان IP الخادم الرئيسي غير صالح' };
+      }
+      const apiUrl = buildCleanApiUrl(rawTarget, 4000);
+      // Stop any local backend immediately so a client machine never broadcasts or serves port 4000
+      stopBackend();
+      currentApiUrl = apiUrl;
+      saveConfig({ mode: 'client', serverIp: cleanHost, host: cleanHost });
+      return { ok: true, mode: 'client', serverIp: cleanHost, apiUrl };
+    }
+
+    // Server mode
+    ensureFirewallRules();
+    const port = (await startBackend()) || 4000;
+    const apiUrl = `http://127.0.0.1:${port}`;
+    currentApiUrl = apiUrl;
+    saveConfig({ mode: 'server', port, host: '127.0.0.1' });
+    return { ok: true, mode: 'server', port, apiUrl };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'تعذر حفظ إعدادات وضع الجهاز' };
+  }
+});
+
 ipcMain.handle('select-directory', async () => {
   try {
     const parent = mainWindow || setupWindow;
@@ -1053,7 +1097,16 @@ ipcMain.handle('test-server-ip', async (_event, ip) => {
       res.on('end', () => {
         try {
           const parsed = JSON.parse(body);
-          resolve({ ok: res.statusCode === 200, data: parsed });
+          if (res.statusCode !== 200) {
+            return resolve({ ok: false, error: `رد غير صالح من الخادم (${res.statusCode})` });
+          }
+          if (parsed?.mode === 'client' || parsed?.isPrimaryServer === false) {
+            return resolve({ ok: false, error: 'هذا العنوان يخص جهازاً فرعياً وليس الجهاز الرئيسي' });
+          }
+          if (parsed?.database && parsed.database.connected === false) {
+            return resolve({ ok: false, error: 'السيرفر على هذا العنوان غير متصل بقاعدة البيانات حالياً' });
+          }
+          resolve({ ok: true, data: parsed });
         } catch {
           resolve({ ok: res.statusCode === 200 });
         }
@@ -1104,7 +1157,10 @@ ipcMain.handle('scan-network', async () => {
           activeRequests.delete(req);
           try {
             const parsed = JSON.parse(body);
-            if (parsed && (parsed.service === 'al-muttahida-backend' || parsed.ok === true)) {
+            const isBackend = parsed && (parsed.service === 'al-muttahida-backend' || parsed.ok === true);
+            const isNotClient = parsed?.mode !== 'client' && parsed?.isPrimaryServer !== false;
+            const hasDbConnected = !parsed?.database || parsed.database.connected === true;
+            if (isBackend && isNotClient && hasDbConnected) {
               return res(targetIp);
             }
           } catch (_) { }
@@ -1164,14 +1220,16 @@ ipcMain.handle('scan-network', async () => {
       if (finished) return;
       try {
         const data = JSON.parse(msg.toString());
+        if (data.mode === 'client' || data.isPrimaryServer === false || data.dbConnected === false) {
+          return;
+        }
         if (data.service === 'al-muttahida-backend' || data.serverIp) {
           const candidates = [rinfo.address, data.serverIp, ...(Array.isArray(data.allIps) ? data.allIps : [])]
-            .filter((ip, idx, arr) => ip && ip !== '127.0.0.1' && arr.indexOf(ip) === idx);
+            .filter((ip, idx, arr) => ip && ip !== '127.0.0.1' && !ownIps.has(ip) && arr.indexOf(ip) === idx);
           for (const candidate of candidates) {
             const ok = await probe(candidate, 900);
             if (ok) return finish(ok);
           }
-          finish(rinfo.address || data.serverIp);
         }
       } catch (_) { }
     });
@@ -1368,8 +1426,9 @@ async function initAndLaunch() {
     return;
   }
 
-  // If client mode
+  // If client mode: always ensure no orphan local backend is running on port 4000
   if (appConfig.mode === 'client') {
+    stopBackend();
     const remoteIp = appConfig.serverIp || appConfig.host;
     const apiUrl = buildCleanApiUrl(remoteIp || '127.0.0.1', 4000);
     createMainWindow(apiUrl);
