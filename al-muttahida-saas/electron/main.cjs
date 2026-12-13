@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, dialog, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog, powerMonitor, powerSaveBlocker, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -83,6 +83,35 @@ let setupWindow = null;
 let mainWindow = null;
 let appConfig = null;
 let currentApiUrl = 'http://127.0.0.1:4000';
+let sleepBlockerId = null;
+
+function stopPowerSaveBlocker() {
+  if (sleepBlockerId !== null) {
+    try {
+      if (powerSaveBlocker.isStarted(sleepBlockerId)) {
+        powerSaveBlocker.stop(sleepBlockerId);
+      }
+    } catch (_) { }
+    sleepBlockerId = null;
+  }
+}
+
+function syncPowerSaveBlocker() {
+  const cfg = appConfig || loadConfig();
+  const shouldBlock = cfg?.mode === 'server' && cfg?.preventSleep !== false;
+  if (shouldBlock) {
+    if (sleepBlockerId === null || !powerSaveBlocker.isStarted(sleepBlockerId)) {
+      try {
+        sleepBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+        console.log('[Power] Prevented system sleep while running in server mode (id:', sleepBlockerId, ')');
+      } catch (err) {
+        console.warn('[Power] Failed to start powerSaveBlocker:', err?.message || err);
+      }
+    }
+  } else {
+    stopPowerSaveBlocker();
+  }
+}
 
 function ensureFirewallRules() {
   if (process.platform !== 'win32') return;
@@ -221,6 +250,7 @@ ipcMain.handle('save-config', async (_event, nextCfg = {}) => {
       stopBackend();
       currentApiUrl = apiUrl;
       saveConfig({ mode: 'client', serverIp: cleanHost, host: cleanHost });
+      syncPowerSaveBlocker();
       return { ok: true, mode: 'client', serverIp: cleanHost, apiUrl };
     }
 
@@ -230,9 +260,49 @@ ipcMain.handle('save-config', async (_event, nextCfg = {}) => {
     const apiUrl = `http://127.0.0.1:${port}`;
     currentApiUrl = apiUrl;
     saveConfig({ mode: 'server', port, host: '127.0.0.1' });
+    syncPowerSaveBlocker();
     return { ok: true, mode: 'server', port, apiUrl };
   } catch (err) {
     return { ok: false, error: err?.message || 'تعذر حفظ إعدادات وضع الجهاز' };
+  }
+});
+
+ipcMain.handle('get-prevent-sleep', () => {
+  const cfg = appConfig || loadConfig();
+  return {
+    enabled: cfg?.preventSleep !== false,
+    active: sleepBlockerId !== null && powerSaveBlocker.isStarted(sleepBlockerId),
+    mode: cfg?.mode || null,
+  };
+});
+
+ipcMain.handle('set-prevent-sleep', (_event, enabled) => {
+  saveConfig({ preventSleep: Boolean(enabled) });
+  syncPowerSaveBlocker();
+  return {
+    ok: true,
+    enabled: Boolean(enabled),
+    active: sleepBlockerId !== null && powerSaveBlocker.isStarted(sleepBlockerId),
+  };
+});
+
+ipcMain.handle('get-zoom-factor', (event) => {
+  try {
+    return event.sender.getZoomFactor();
+  } catch (_) {
+    return 1;
+  }
+});
+
+ipcMain.handle('set-zoom-factor', (event, factor) => {
+  const numeric = Number(factor);
+  const clamped = Number.isFinite(numeric) ? Math.min(1.25, Math.max(0.85, Math.round(numeric * 100) / 100)) : 1;
+  try {
+    event.sender.setZoomFactor(clamped);
+    saveConfig({ uiZoomFactor: clamped });
+    return { ok: true, factor: clamped };
+  } catch (err) {
+    return { ok: false, factor: 1, error: err?.message || 'تعذر تطبيق نسبة التكبير' };
   }
 });
 
@@ -1429,6 +1499,7 @@ async function initAndLaunch() {
   // If client mode: always ensure no orphan local backend is running on port 4000
   if (appConfig.mode === 'client') {
     stopBackend();
+    stopPowerSaveBlocker();
     const remoteIp = appConfig.serverIp || appConfig.host;
     const apiUrl = buildCleanApiUrl(remoteIp || '127.0.0.1', 4000);
     createMainWindow(apiUrl);
@@ -1436,6 +1507,7 @@ async function initAndLaunch() {
   }
 
   // Server mode: open UI window immediately while launching backend in parallel
+  syncPowerSaveBlocker();
   try {
     const apiPort = Number(appConfig?.port || 4000);
     createMainWindow(`http://127.0.0.1:${apiPort}`);
@@ -1930,6 +2002,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  stopPowerSaveBlocker();
   stopBackend();
   if (process.platform !== 'darwin') {
     app.quit();
@@ -1938,6 +2011,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isAppQuitting = true;
+  stopPowerSaveBlocker();
   if (whatsappWindow && !whatsappWindow.isDestroyed()) {
     whatsappWindow.destroy();
     whatsappWindow = null;

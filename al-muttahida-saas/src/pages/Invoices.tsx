@@ -1746,7 +1746,8 @@ export default function Invoices() {
                           }
                         }
                       }}
-                      onFocus={() => setShowCustomerSuggestions(true)}
+                      onClick={() => setShowCustomerSuggestions(true)}
+                      onBlur={() => setShowCustomerSuggestions(false)}
                       className="input-ui w-full"
                       placeholder="اكتب اسم العميل للبحث..."
                     />

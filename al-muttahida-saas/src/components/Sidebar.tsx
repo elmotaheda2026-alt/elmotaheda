@@ -126,18 +126,31 @@ export default function Sidebar({ isOpen, onClose, onToggle }: SidebarProps) {
 
   const [isHovered, setIsHovered] = useState(false);
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const suppressHoverRef = useRef(false);
 
   const isExpanded = isOpen || isHovered;
 
+  const collapseAfterNavigate = () => {
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    suppressHoverRef.current = true;
+    setIsHovered(false);
+    if (window.innerWidth < 1024) {
+      onClose();
+    }
+  };
+
   const handleMouseEnter = () => {
-    if (isOpen || window.innerWidth < 1024) return;
+    if (isOpen || window.innerWidth < 1024 || suppressHoverRef.current) return;
     if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
     hoverTimeoutRef.current = setTimeout(() => {
-      setIsHovered(true);
+      if (!suppressHoverRef.current) {
+        setIsHovered(true);
+      }
     }, 80);
   };
 
   const handleMouseLeave = () => {
+    suppressHoverRef.current = false;
     if (window.innerWidth < 1024) return;
     if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
     hoverTimeoutRef.current = setTimeout(() => {
@@ -196,8 +209,7 @@ export default function Sidebar({ isOpen, onClose, onToggle }: SidebarProps) {
             type="button"
             onClick={() => {
               navigate(getDefaultRouteForUser(user));
-              setIsHovered(false);
-              if (window.innerWidth < 1024) onClose();
+              collapseAfterNavigate();
             }}
             className="relative z-10 flex items-center overflow-hidden text-right transition-opacity hover:opacity-90 cursor-pointer"
             title={settings.companyName || 'شركة المتحدة'}
@@ -258,10 +270,7 @@ export default function Sidebar({ isOpen, onClose, onToggle }: SidebarProps) {
                             onFocus={() => preloadRouteByPath(item.path)}
                             onClick={() => {
                               navigate(item.path);
-                              setIsHovered(false);
-                              if (window.innerWidth < 1024) {
-                                onClose();
-                              }
+                              collapseAfterNavigate();
                             }}
                             className={`group flex w-full items-center gap-3 rounded-lg font-bold transition-all duration-150 cursor-pointer ${isExpanded ? 'px-3 py-2 text-sm' : 'justify-center px-2 py-2.5 text-xs'
                               } ${isActive

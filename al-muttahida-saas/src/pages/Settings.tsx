@@ -57,6 +57,7 @@ import {
 } from '../lib/apiClient';
 import { hasPermission, isAdmin } from '../lib/permissions';
 import { scanLanForServer } from '../lib/lanDiscovery';
+import { applyUiZoom, DEFAULT_UI_ZOOM, getSavedUiZoom, MAX_UI_ZOOM, MIN_UI_ZOOM, UI_ZOOM_STEP } from '../lib/uiZoom';
 import DocumentTemplatesManager from '../components/DocumentTemplatesManager';
 import WhatsappControlCenter from '../components/WhatsappControlCenter';
 import TelegramNotificationsManager from '../components/TelegramNotificationsManager';
@@ -409,6 +410,18 @@ export default function Settings() {
   const [appVersion, setAppVersion] = useState<string>('');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+  const [uiZoom, setUiZoom] = useState<number>(() => getSavedUiZoom());
+  const [preventSleep, setPreventSleep] = useState<boolean>(true);
+  const [preventSleepActive, setPreventSleepActive] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onZoomChanged = (e: Event) => {
+      const next = (e as CustomEvent<number>).detail;
+      if (typeof next === 'number') setUiZoom(next);
+    };
+    window.addEventListener('erp:ui-zoom-changed', onZoomChanged);
+    return () => window.removeEventListener('erp:ui-zoom-changed', onZoomChanged);
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'network') {
@@ -417,8 +430,31 @@ export default function Settings() {
       if (apiBridge?.getAppVersion) {
         void apiBridge.getAppVersion().then((v: string) => setAppVersion(v || '')).catch(() => {});
       }
+      if (apiBridge?.getPreventSleep) {
+        void apiBridge.getPreventSleep().then((res: any) => {
+          if (typeof res?.enabled === 'boolean') setPreventSleep(res.enabled);
+          if (typeof res?.active === 'boolean') setPreventSleepActive(res.active);
+        }).catch(() => {});
+      }
     }
   }, [activeTab]);
+
+  const handleTogglePreventSleep = async (next: boolean) => {
+    setPreventSleep(next);
+    const apiBridge = (window as any)?.electronAPI;
+    if (apiBridge?.setPreventSleep) {
+      try {
+        const res = await apiBridge.setPreventSleep(next);
+        if (typeof res?.active === 'boolean') setPreventSleepActive(res.active);
+        showToast(
+          next ? 'تم تفعيل منع الجهاز الرئيسي من السكون أثناء تشغيل البرنامج' : 'تم إيقاف منع وضع السكون',
+          'success',
+        );
+      } catch (err: any) {
+        showToast(err?.message || 'تعذر تحديث إعداد السكون', 'error');
+      }
+    }
+  };
 
   const handleCheckForUpdates = async () => {
     const apiBridge = (window as any)?.electronAPI;
@@ -1290,6 +1326,74 @@ export default function Settings() {
                     <li>ألصق عنوان IP في الحقل أعلاه واضغط <strong className="text-slate-700">"اختبار الاتصال وربط السيرفر"</strong>، أو اضغط <strong className="text-slate-700">"فحص واكتشاف السيرفر تلقائياً"</strong>.</li>
                   </ol>
                 </div>
+              </div>
+            )}
+
+            {/* UI Zoom / Font Scale Card */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h4 className="text-sm font-black text-slate-900">حجم الخط والواجهة (Zoom)</h4>
+                <p className="text-xs text-slate-500 font-medium">
+                  تكبير أو تصغير جميع الخطوط والعناصر بنسبة متوازنة دون التأثير على ترتيب الأقسام. (اختصار: <span dir="ltr" className="font-mono font-bold text-slate-700">Ctrl + / Ctrl - / Ctrl 0</span>)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUiZoom(applyUiZoom(uiZoom - UI_ZOOM_STEP))}
+                  disabled={uiZoom <= MIN_UI_ZOOM}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-black text-slate-800 cursor-pointer disabled:opacity-40"
+                >
+                  A-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUiZoom(applyUiZoom(DEFAULT_UI_ZOOM))}
+                  title="إعادة ضبط إلى 100%"
+                  className="min-w-[68px] px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-black text-blue-800 cursor-pointer"
+                >
+                  {Math.round(uiZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUiZoom(applyUiZoom(uiZoom + UI_ZOOM_STEP))}
+                  disabled={uiZoom >= MAX_UI_ZOOM}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-black text-slate-800 cursor-pointer disabled:opacity-40"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+
+            {/* Prevent Sleep Card (Server Mode) */}
+            {machineMode === 'server' && (window as any)?.electronAPI?.setPreventSleep && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-black text-slate-900">منع الجهاز الرئيسي من الدخول في وضع السكون (Sleep)</h4>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        preventSleepActive
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {preventSleepActive ? 'نشط الآن' : 'متوقف'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 font-medium">
+                    يسمح بإطفاء الشاشة لتوفير الكهرباء مع إبقاء الجهاز والسيرفر متصلين لعدم فصل الأجهزة الفرعية. (ملاحظة: في اللابتوب تأكد من ضبط إغلاق الغطاء على Do nothing)
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={preventSleep}
+                    onChange={(e) => void handleTogglePreventSleep(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:bg-[#1e40af] after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:border after:border-slate-300 after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:-translate-x-5"></div>
+                </label>
               </div>
             )}
 

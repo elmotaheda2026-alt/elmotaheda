@@ -33,6 +33,10 @@ try {
     testServerIp: (ip) => ipcRenderer.invoke('test-server-ip', ip),
     getMachineConfig: () => ipcRenderer.invoke('get-machine-config'),
     saveConfig: (cfg) => ipcRenderer.invoke('save-config', cfg),
+    getPreventSleep: () => ipcRenderer.invoke('get-prevent-sleep'),
+    setPreventSleep: (enabled) => ipcRenderer.invoke('set-prevent-sleep', enabled),
+    getZoomFactor: () => ipcRenderer.invoke('get-zoom-factor'),
+    setZoomFactor: (factor) => ipcRenderer.invoke('set-zoom-factor', factor),
 
     // 3. Application start & lifecycle
     startApp: (config) => ipcRenderer.send('start-app', config),

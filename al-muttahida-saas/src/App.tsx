@@ -34,6 +34,7 @@ import WhatsappReminderRunner from './components/WhatsappReminderRunner';
 import LoadingState from './components/LoadingState';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Building2 } from 'lucide-react';
+import { initUiZoomAndShortcuts } from './lib/uiZoom';
 
 function AppRoutes() {
   const { isAuthenticated, user, settings, isLoading } = useAuth();
@@ -141,6 +142,10 @@ function AppRoutes() {
 }
 
 export default function App() {
+  useEffect(() => {
+    return initUiZoomAndShortcuts();
+  }, []);
+
   return (
         <AuthProvider>
           <ServerOfflineOverlay />
