@@ -4,7 +4,7 @@ import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
 import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
-import { createSystemNotification } from '../financialNotifications.js';
+import { createSystemNotification, formatMoney } from '../financialNotifications.js';
 import { getCollectionDues } from './dues.js';
 
 const router = Router();
@@ -1695,6 +1695,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
 
 router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req: AuthedRequest, res) => {
   const now = new Date().toISOString();
+  const actor = req.user?.name || 'system';
 
   try {
     const db = await dbPromise;
@@ -1703,9 +1704,9 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
       return res.status(404).json({ message: 'Sale not found' });
     }
 
-    if (Number(existing.paid || 0) > 0) {
+    if (Number(existing.paid || 0) > 0.01) {
       return res.status(409).json({
-        message: 'لا يمكن حذف تعاقد تم تحصيل مدفوعات عليه؛ استخدم «مرتجع / إلغاء» بدلاً من الحذف لحماية الخزينة وسجل الأقساط.',
+        message: 'لا يمكن حذف فاتورة تم تحصيل مدفوعات عليها؛ استخدم «مرتجع / إلغاء» بدلاً من الحذف للحفاظ على سجل الدفع وحسابات الخزينة.',
       });
     }
 
@@ -1716,37 +1717,121 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
     let deletedItemsCount = 0;
     let deletedInvoiceNumber = existing.invoice_number;
     let deletedCustomerId = existing.customer_id;
+    let deletedCustomerName = '';
     let deletedTotal = existing.total;
+    let deletedPaid = Number(existing.paid || 0);
     let deletedRemaining = existing.remaining;
     let linkedPurchaseIds: string[] = [];
+    const archiveId = uid();
 
     await db.withTransaction(async (txDb) => {
       const lockedSale = (await txDb.get(
         'SELECT * FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
         req.params.id,
       )) as SaleRow | undefined;
-      if (!lockedSale || Number(lockedSale.paid || 0) > 0 || lockedSale.locked === 1 || lockedSale.locked === true) {
-        throw Object.assign(new Error('لا يمكن حذف تعاقد تم تحصيل مدفوعات عليه'), { statusCode: 409 });
+      if (!lockedSale || Number(lockedSale.paid || 0) > 0.01 || lockedSale.locked === 1 || lockedSale.locked === true) {
+        throw Object.assign(
+          new Error('لا يمكن حذف تعاقد تم تحصيل مدفوعات عليه أو مقفل؛ استخدم «مرتجع / إلغاء» للحفاظ على البيانات.'),
+          { statusCode: 409 },
+        );
       }
       if (String(lockedSale.notes || '').includes('عقد منقول بالتنازل')) {
         throw Object.assign(new Error('لا يمكن حذف عقد منقول بالتنازل؛ استخدم المرتجع أو التنازل حفاظاً على سلامة الحسابات والمخزون.'), { statusCode: 409 });
       }
-      const txLinkedPurchases = await getLinkedAutoPurchases(txDb, lockedSale.invoice_number);
-      if (txLinkedPurchases.some((p) => Number(p.paid || 0) > 0)) {
+
+      // Fetch all related rows BEFORE checking/deleting so we both guard thoroughly AND capture a full snapshot
+      const [
+        txCustomer,
+        txOldItems,
+        txGuarantors,
+        txInstallments,
+        txPayments,
+        txCollectionTasks,
+        txRescheduleRequests,
+        txLinkedPurchases,
+      ] = await Promise.all([
+        txDb.get(
+          'SELECT id, customer_number, name, phone, national_id, address, balance FROM customers WHERE id = ?',
+          lockedSale.customer_id,
+        ) as Promise<any>,
+        txDb.all('SELECT * FROM sale_items WHERE sale_id = ?', req.params.id) as Promise<SaleItemRow[]>,
+        txDb.all('SELECT * FROM sale_guarantors WHERE sale_id = ?', req.params.id),
+        txDb.all('SELECT * FROM installment_schedules WHERE sale_id = ? ORDER BY due_date ASC', req.params.id),
+        txDb.all(
+          `SELECT * FROM payments
+           WHERE sale_id = ?
+              OR reference_id = ?
+              OR invoice_number = ?
+           ORDER BY date ASC, created_at ASC`,
+          req.params.id,
+          req.params.id,
+          lockedSale.invoice_number,
+        ),
+        txDb.all('SELECT * FROM collection_tasks WHERE sale_id = ?', req.params.id),
+        txDb.all('SELECT * FROM reschedule_requests WHERE sale_id = ?', req.params.id),
+        getLinkedAutoPurchases(txDb, lockedSale.invoice_number),
+      ]);
+
+      // Strong guard: block hard delete if ANY posted payment or paid installment exists on this invoice
+      const hasPostedPayment = (txPayments as any[]).some(
+        (p) => (p.status == null || p.status !== 'voided') && Number(p.amount || 0) > 0.01,
+      );
+      const hasPaidInstallment = (txInstallments as any[]).some(
+        (inst) => inst.status === 'paid' || Number(inst.paid_amount || 0) > 0.01,
+      );
+      if (hasPostedPayment || hasPaidInstallment) {
+        throw Object.assign(
+          new Error('لا يمكن حذف الفاتورة نهائياً لوجود دفعات أو أقساط مسددة عليها؛ استخدم «مرتجع / إلغاء» بدلاً من الحذف للحفاظ على تاريخ الدفع والخزينة.'),
+          { statusCode: 409 },
+        );
+      }
+
+      if (txLinkedPurchases.some((p) => Number(p.paid || 0) > 0.01)) {
         throw Object.assign(
           new Error('لا يمكن حذف الفاتورة لوجود فواتير شراء تلقائية مرتبطة بها مسددة جزئياً أو كلياً للمورد.'),
           { statusCode: 409 },
         );
       }
-      const txOldItems = (await txDb.all(
-        'SELECT * FROM sale_items WHERE sale_id = ?',
-        req.params.id,
-      )) as SaleItemRow[];
+
       deletedItemsCount = txOldItems.length;
       deletedInvoiceNumber = lockedSale.invoice_number;
       deletedCustomerId = lockedSale.customer_id;
-      deletedTotal = lockedSale.total;
-      deletedRemaining = lockedSale.remaining;
+      deletedCustomerName = String(txCustomer?.name || '').trim();
+      deletedTotal = Number(lockedSale.total || 0);
+      deletedPaid = Number(lockedSale.paid || 0);
+      deletedRemaining = Number(lockedSale.remaining || 0);
+
+      // Save FULL recoverable snapshot BEFORE any DELETE runs (atomic inside the same transaction)
+      const fullSnapshot = {
+        archivedAt: now,
+        archivedBy: actor,
+        sale: lockedSale,
+        customer: txCustomer || null,
+        items: txOldItems,
+        guarantors: txGuarantors,
+        installments: txInstallments,
+        payments: txPayments,
+        collectionTasks: txCollectionTasks,
+        rescheduleRequests: txRescheduleRequests,
+        linkedAutoPurchases: txLinkedPurchases,
+      };
+      await txDb.run(
+        `INSERT INTO deleted_sales_archive (
+          id, sale_id, invoice_number, customer_id, customer_name,
+          total, paid, remaining, snapshot_json, deleted_by, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        archiveId,
+        req.params.id,
+        deletedInvoiceNumber,
+        deletedCustomerId,
+        deletedCustomerName || null,
+        deletedTotal,
+        deletedPaid,
+        deletedRemaining,
+        JSON.stringify(fullSnapshot),
+        actor,
+        now,
+      );
 
       for (const item of txOldItems) {
         await txDb.run(
@@ -1789,16 +1874,31 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
       await txDb.run('DELETE FROM sales WHERE id = ?', req.params.id);
     });
 
-    await audit('sale.delete', 'sale', req.params.id, req.user?.name || 'system', {
+    await audit('sale.delete', 'sale', req.params.id, actor, {
+      archiveId,
       invoiceNumber: deletedInvoiceNumber,
       customerId: deletedCustomerId,
+      customerName: deletedCustomerName,
       total: deletedTotal,
+      paid: deletedPaid,
       remaining: deletedRemaining,
       itemsCount: deletedItemsCount,
       deletedAutoPurchaseIds: linkedPurchaseIds,
     });
 
-    return res.json({ message: 'Sale deleted successfully' });
+    const cairoTime = new Intl.DateTimeFormat('ar-EG', {
+      timeZone: 'Africa/Cairo',
+      dateStyle: 'medium',
+      timeStyle: 'medium',
+    }).format(new Date(now));
+
+    await createSystemNotification(
+      'error',
+      'حذف فاتورة مبيعات (تم حفظ نسخة احتياطية)',
+      `رقم الفاتورة: ${deletedInvoiceNumber}\nالعميل: ${deletedCustomerName || deletedCustomerId}\nالإجمالي: ${formatMoney(deletedTotal)} | المسدد: ${formatMoney(deletedPaid)}\nحُذفت بواسطة: ${actor}\nالوقت: ${cairoTime}\nرقم الأرشيف للاسترجاع: ${archiveId}`,
+    );
+
+    return res.json({ message: 'تم حذف الفاتورة بنجاح وحفظ نسخة كاملة في الأرشيف', archiveId });
   } catch (error: any) {
     return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
