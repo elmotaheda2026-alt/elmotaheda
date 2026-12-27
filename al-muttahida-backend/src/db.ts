@@ -59,7 +59,7 @@ function buildCandidateConfig(
       acquireTimeoutMillis: 15000,
     },
     connectionTimeout: 4000,
-    requestTimeout: 15000,
+    requestTimeout: 30000,
   };
 }
 

@@ -3,7 +3,60 @@ const path = require('path');
 const fs = require('fs');
 const { execSync } = require('child_process');
 
+const logoDataUri = (() => {
+  const logoPath = path.join(__dirname, '..', 'src', 'assets', 'company-logo-sm.jpg');
+  const b64 = fs.readFileSync(logoPath).toString('base64');
+  return `data:image/jpeg;base64,${b64}`;
+})();
+
 function getHtmlForSize(size) {
+  const scale = size / 512;
+  const containerSize = Math.round(468 * scale);
+  const radius = Math.round(104 * scale);
+
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      width: ${size}px;
+      height: ${size}px;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .icon-container {
+      position: relative;
+      width: ${containerSize}px;
+      height: ${containerSize}px;
+      border-radius: ${radius}px;
+      overflow: hidden;
+      background: #0f245c;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .icon-container img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  </style>
+</head>
+<body>
+  <div class="icon-container">
+    <img src="${logoDataUri}" alt="Al-Muttahida" />
+  </div>
+</body>
+</html>`;
+}
+
+function _unusedOldGetHtmlForSize(size) {
   // Proportions relative to 512
   const scale = size / 512;
   const containerSize = Math.round(468 * scale);

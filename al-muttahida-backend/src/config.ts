@@ -141,7 +141,7 @@ export const config = {
       acquireTimeoutMillis: 15000,
     },
     connectionTimeout: 15000,
-    requestTimeout: 15000,
+    requestTimeout: 30000,
     connectionOptions: {
       keepAlive: true,
       keepAliveInitialDelay: 10000,

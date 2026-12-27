@@ -724,7 +724,7 @@ export default function Settings() {
     items: Array<{
       key: typeof activeTab;
       label: string;
-      icon: React.ComponentType<{ size?: number; className?: string }>;
+      icon: React.ElementType;
       danger?: boolean;
     }>;
   }> = [

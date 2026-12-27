@@ -1,12 +1,16 @@
 "use strict";
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
 };
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/universalify@2.0.1/node_modules/universalify/index.js
+// node_modules/electron-updater/node_modules/universalify/index.js
 var require_universalify = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/universalify@2.0.1/node_modules/universalify/index.js"(exports2) {
+  "node_modules/electron-updater/node_modules/universalify/index.js"(exports2) {
     "use strict";
     exports2.fromCallback = function(fn) {
       return Object.defineProperty(function(...args) {
@@ -32,9 +36,9 @@ var require_universalify = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/polyfills.js
+// node_modules/graceful-fs/polyfills.js
 var require_polyfills = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/polyfills.js"(exports2, module2) {
+  "node_modules/graceful-fs/polyfills.js"(exports2, module2) {
     var constants = require("constants");
     var origCwd = process.cwd;
     var cwd = null;
@@ -320,9 +324,9 @@ var require_polyfills = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/legacy-streams.js
+// node_modules/graceful-fs/legacy-streams.js
 var require_legacy_streams = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/legacy-streams.js"(exports2, module2) {
+  "node_modules/graceful-fs/legacy-streams.js"(exports2, module2) {
     var Stream = require("stream").Stream;
     module2.exports = legacy;
     function legacy(fs) {
@@ -416,9 +420,9 @@ var require_legacy_streams = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/clone.js
+// node_modules/graceful-fs/clone.js
 var require_clone = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/clone.js"(exports2, module2) {
+  "node_modules/graceful-fs/clone.js"(exports2, module2) {
     "use strict";
     module2.exports = clone;
     var getPrototypeOf = Object.getPrototypeOf || function(obj) {
@@ -439,9 +443,9 @@ var require_clone = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/graceful-fs.js
+// node_modules/graceful-fs/graceful-fs.js
 var require_graceful_fs = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/graceful-fs@4.2.11/node_modules/graceful-fs/graceful-fs.js"(exports2, module2) {
+  "node_modules/graceful-fs/graceful-fs.js"(exports2, module2) {
     var fs = require("fs");
     var polyfills = require_polyfills();
     var legacy = require_legacy_streams();
@@ -809,9 +813,9 @@ var require_graceful_fs = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/fs/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/fs/index.js
 var require_fs = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/fs/index.js"(exports2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/fs/index.js"(exports2) {
     "use strict";
     var u = require_universalify().fromCallback;
     var fs = require_graceful_fs();
@@ -912,9 +916,9 @@ var require_fs = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/mkdirs/utils.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/utils.js
 var require_utils = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/mkdirs/utils.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/utils.js"(exports2, module2) {
     "use strict";
     var path2 = require("path");
     module2.exports.checkPath = function checkPath(pth) {
@@ -930,9 +934,9 @@ var require_utils = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/mkdirs/make-dir.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/make-dir.js
 var require_make_dir = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/mkdirs/make-dir.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/make-dir.js"(exports2, module2) {
     "use strict";
     var fs = require_fs();
     var { checkPath } = require_utils();
@@ -958,9 +962,9 @@ var require_make_dir = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/mkdirs/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/index.js
 var require_mkdirs = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/mkdirs/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromPromise;
     var { makeDir: _makeDir, makeDirSync } = require_make_dir();
@@ -977,9 +981,9 @@ var require_mkdirs = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/path-exists/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/path-exists/index.js
 var require_path_exists = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/path-exists/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/path-exists/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromPromise;
     var fs = require_fs();
@@ -993,9 +997,9 @@ var require_path_exists = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/util/utimes.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/util/utimes.js
 var require_utimes = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/util/utimes.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/util/utimes.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     function utimesMillis(path2, atime, mtime, callback) {
@@ -1020,9 +1024,9 @@ var require_utimes = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/util/stat.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/util/stat.js
 var require_stat = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/util/stat.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/util/stat.js"(exports2, module2) {
     "use strict";
     var fs = require_fs();
     var path2 = require("path");
@@ -1151,9 +1155,9 @@ var require_stat = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/copy/copy.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/copy/copy.js
 var require_copy = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/copy/copy.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/copy/copy.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     var path2 = require("path");
@@ -1348,9 +1352,9 @@ var require_copy = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/copy/copy-sync.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/copy/copy-sync.js
 var require_copy_sync = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/copy/copy-sync.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/copy/copy-sync.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     var path2 = require("path");
@@ -1482,9 +1486,9 @@ var require_copy_sync = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/copy/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/copy/index.js
 var require_copy2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/copy/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/copy/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromCallback;
     module2.exports = {
@@ -1494,9 +1498,9 @@ var require_copy2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/remove/rimraf.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/remove/rimraf.js
 var require_rimraf = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/remove/rimraf.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/remove/rimraf.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     var path2 = require("path");
@@ -1729,9 +1733,9 @@ var require_rimraf = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/remove/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/remove/index.js
 var require_remove = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/remove/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/remove/index.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     var u = require_universalify().fromCallback;
@@ -1751,9 +1755,9 @@ var require_remove = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/empty/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/empty/index.js
 var require_empty = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/empty/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/empty/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromPromise;
     var fs = require_fs();
@@ -1790,9 +1794,9 @@ var require_empty = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/file.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/ensure/file.js
 var require_file = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/file.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/file.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromCallback;
     var path2 = require("path");
@@ -1852,9 +1856,9 @@ var require_file = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/link.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/ensure/link.js
 var require_link = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/link.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/link.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromCallback;
     var path2 = require("path");
@@ -1914,9 +1918,9 @@ var require_link = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/symlink-paths.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink-paths.js
 var require_symlink_paths = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/symlink-paths.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink-paths.js"(exports2, module2) {
     "use strict";
     var path2 = require("path");
     var fs = require_graceful_fs();
@@ -1993,9 +1997,9 @@ var require_symlink_paths = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/symlink-type.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink-type.js
 var require_symlink_type = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/symlink-type.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink-type.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     function symlinkType(srcpath, type, callback) {
@@ -2025,9 +2029,9 @@ var require_symlink_type = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/symlink.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink.js
 var require_symlink = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/symlink.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromCallback;
     var path2 = require("path");
@@ -2103,9 +2107,9 @@ var require_symlink = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/ensure/index.js
 var require_ensure = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/ensure/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/index.js"(exports2, module2) {
     "use strict";
     var { createFile, createFileSync } = require_file();
     var { createLink, createLinkSync } = require_link();
@@ -2130,9 +2134,9 @@ var require_ensure = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/jsonfile@6.2.1/node_modules/jsonfile/utils.js
+// node_modules/electron-updater/node_modules/jsonfile/utils.js
 var require_utils2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/jsonfile@6.2.1/node_modules/jsonfile/utils.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/jsonfile/utils.js"(exports2, module2) {
     function stringify(obj, { EOL = "\n", finalEOL = true, replacer = null, spaces } = {}) {
       const EOF = finalEOL ? EOL : "";
       const str = JSON.stringify(obj, replacer, spaces);
@@ -2149,9 +2153,9 @@ var require_utils2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/jsonfile@6.2.1/node_modules/jsonfile/index.js
+// node_modules/electron-updater/node_modules/jsonfile/index.js
 var require_jsonfile = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/jsonfile@6.2.1/node_modules/jsonfile/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/jsonfile/index.js"(exports2, module2) {
     var _fs;
     try {
       _fs = require_graceful_fs();
@@ -2221,9 +2225,9 @@ var require_jsonfile = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/jsonfile.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/json/jsonfile.js
 var require_jsonfile2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/jsonfile.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/json/jsonfile.js"(exports2, module2) {
     "use strict";
     var jsonFile = require_jsonfile();
     module2.exports = {
@@ -2236,9 +2240,9 @@ var require_jsonfile2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/output-file/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/output-file/index.js
 var require_output_file = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/output-file/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/output-file/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromCallback;
     var fs = require_graceful_fs();
@@ -2275,9 +2279,9 @@ var require_output_file = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/output-json.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/json/output-json.js
 var require_output_json = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/output-json.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/json/output-json.js"(exports2, module2) {
     "use strict";
     var { stringify } = require_utils2();
     var { outputFile } = require_output_file();
@@ -2289,9 +2293,9 @@ var require_output_json = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/output-json-sync.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/json/output-json-sync.js
 var require_output_json_sync = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/output-json-sync.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/json/output-json-sync.js"(exports2, module2) {
     "use strict";
     var { stringify } = require_utils2();
     var { outputFileSync } = require_output_file();
@@ -2303,9 +2307,9 @@ var require_output_json_sync = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/json/index.js
 var require_json = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/json/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/json/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromPromise;
     var jsonFile = require_jsonfile2();
@@ -2321,9 +2325,9 @@ var require_json = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/move/move.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/move/move.js
 var require_move = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/move/move.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/move/move.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     var path2 = require("path");
@@ -2392,9 +2396,9 @@ var require_move = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/move/move-sync.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/move/move-sync.js
 var require_move_sync = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/move/move-sync.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/move/move-sync.js"(exports2, module2) {
     "use strict";
     var fs = require_graceful_fs();
     var path2 = require("path");
@@ -2444,9 +2448,9 @@ var require_move_sync = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/move/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/move/index.js
 var require_move2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/move/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/move/index.js"(exports2, module2) {
     "use strict";
     var u = require_universalify().fromCallback;
     module2.exports = {
@@ -2456,9 +2460,9 @@ var require_move2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/index.js
+// node_modules/electron-updater/node_modules/fs-extra/lib/index.js
 var require_lib = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/fs-extra@10.1.0/node_modules/fs-extra/lib/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/fs-extra/lib/index.js"(exports2, module2) {
     "use strict";
     module2.exports = {
       // Export promiseified graceful-fs:
@@ -2477,9 +2481,9 @@ var require_lib = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/CancellationToken.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/CancellationToken.js
 var require_CancellationToken = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/CancellationToken.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/CancellationToken.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CancellationError = exports2.CancellationToken = void 0;
@@ -2583,9 +2587,9 @@ var require_CancellationToken = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/error.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/error.js
 var require_error = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/error.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/error.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.newError = newError;
@@ -2597,9 +2601,9 @@ var require_error = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/ms@2.1.3/node_modules/ms/index.js
+// node_modules/ms/index.js
 var require_ms = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/ms@2.1.3/node_modules/ms/index.js"(exports2, module2) {
+  "node_modules/ms/index.js"(exports2, module2) {
     var s = 1e3;
     var m = s * 60;
     var h = m * 60;
@@ -2713,9 +2717,9 @@ var require_ms = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/common.js
+// node_modules/debug/src/common.js
 var require_common = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/common.js"(exports2, module2) {
+  "node_modules/debug/src/common.js"(exports2, module2) {
     function setup(env) {
       createDebug.debug = createDebug;
       createDebug.default = createDebug;
@@ -2890,9 +2894,9 @@ var require_common = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/browser.js
+// node_modules/debug/src/browser.js
 var require_browser = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/browser.js"(exports2, module2) {
+  "node_modules/debug/src/browser.js"(exports2, module2) {
     exports2.formatArgs = formatArgs;
     exports2.save = save;
     exports2.load = load;
@@ -3060,9 +3064,9 @@ var require_browser = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/has-flag@4.0.0/node_modules/has-flag/index.js
+// node_modules/has-flag/index.js
 var require_has_flag = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/has-flag@4.0.0/node_modules/has-flag/index.js"(exports2, module2) {
+  "node_modules/has-flag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = (flag, argv = process.argv) => {
       const prefix = flag.startsWith("-") ? "" : flag.length === 1 ? "-" : "--";
@@ -3073,9 +3077,9 @@ var require_has_flag = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/supports-color@7.2.0/node_modules/supports-color/index.js
+// node_modules/supports-color/index.js
 var require_supports_color = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/supports-color@7.2.0/node_modules/supports-color/index.js"(exports2, module2) {
+  "node_modules/supports-color/index.js"(exports2, module2) {
     "use strict";
     var os = require("os");
     var tty = require("tty");
@@ -3175,9 +3179,9 @@ var require_supports_color = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/node.js
+// node_modules/debug/src/node.js
 var require_node = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/node.js"(exports2, module2) {
+  "node_modules/debug/src/node.js"(exports2, module2) {
     var tty = require("tty");
     var util = require("util");
     exports2.init = init;
@@ -3349,9 +3353,9 @@ var require_node = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/index.js
+// node_modules/debug/src/index.js
 var require_src = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/debug@4.4.3/node_modules/debug/src/index.js"(exports2, module2) {
+  "node_modules/debug/src/index.js"(exports2, module2) {
     if (typeof process === "undefined" || process.type === "renderer" || process.browser === true || process.__nwjs) {
       module2.exports = require_browser();
     } else {
@@ -3360,9 +3364,9 @@ var require_src = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/ProgressCallbackTransform.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/ProgressCallbackTransform.js
 var require_ProgressCallbackTransform = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/ProgressCallbackTransform.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/ProgressCallbackTransform.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ProgressCallbackTransform = void 0;
@@ -3419,9 +3423,9 @@ var require_ProgressCallbackTransform = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/httpExecutor.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/httpExecutor.js
 var require_httpExecutor = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/httpExecutor.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/httpExecutor.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DigestTransform = exports2.HttpExecutor = exports2.HttpError = void 0;
@@ -3893,9 +3897,9 @@ Please double check that your authentication token is correct. Due to security r
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/MemoLazy.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/MemoLazy.js
 var require_MemoLazy = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/MemoLazy.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/MemoLazy.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.MemoLazy = void 0;
@@ -3937,9 +3941,9 @@ var require_MemoLazy = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/publishOptions.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/publishOptions.js
 var require_publishOptions = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/publishOptions.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/publishOptions.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.githubUrl = githubUrl;
@@ -4011,9 +4015,9 @@ var require_publishOptions = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/retry.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/retry.js
 var require_retry = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/retry.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/retry.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.retry = retry;
@@ -4035,9 +4039,9 @@ var require_retry = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/rfc2253Parser.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/rfc2253Parser.js
 var require_rfc2253Parser = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/rfc2253Parser.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/rfc2253Parser.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.parseDn = parseDn;
@@ -4114,9 +4118,9 @@ var require_rfc2253Parser = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/uuid.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/uuid.js
 var require_uuid = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/uuid.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/uuid.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.nil = exports2.UUID = void 0;
@@ -4265,9 +4269,9 @@ var require_uuid = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/sax@1.6.0/node_modules/sax/lib/sax.js
+// node_modules/sax/lib/sax.js
 var require_sax = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/sax@1.6.0/node_modules/sax/lib/sax.js"(exports2) {
+  "node_modules/sax/lib/sax.js"(exports2) {
     (function(sax) {
       sax.parser = function(strict, opt) {
         return new SAXParser(strict, opt);
@@ -4561,8 +4565,8 @@ var require_sax = __commonJS({
         }
         return Stream.prototype.on.call(me, ev, handler);
       };
-      var CDATA = "[CDATA[";
-      var DOCTYPE = "DOCTYPE";
+      var CDATAre = /^\[CDATA\[$/i;
+      var DOCTYPEre = /^DOCTYPE$/i;
       var XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
       var XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
       var rootNS = { xml: XML_NAMESPACE, xmlns: XMLNS_NAMESPACE };
@@ -4660,14 +4664,14 @@ var require_sax = __commonJS({
         SCRIPT_ENDING: S++
         // <script> ... <
       };
-      sax.XML_ENTITIES = {
+      sax.XML_ENTITIES = Object.assign(/* @__PURE__ */ Object.create(null), {
         amp: "&",
         gt: ">",
         lt: "<",
         quot: '"',
         apos: "'"
-      };
-      sax.ENTITIES = {
+      });
+      sax.ENTITIES = Object.assign(/* @__PURE__ */ Object.create(null), {
         amp: "&",
         gt: ">",
         lt: "<",
@@ -4921,7 +4925,7 @@ var require_sax = __commonJS({
         clubs: 9827,
         hearts: 9829,
         diams: 9830
-      };
+      });
       Object.keys(sax.ENTITIES).forEach(function(key) {
         var e = sax.ENTITIES[key];
         var s2 = typeof e === "number" ? String.fromCharCode(e) : e;
@@ -5225,11 +5229,14 @@ var require_sax = __commonJS({
           }
         }
         entity = entity.replace(/^0+/, "");
-        if (isNaN(num) || numStr.toLowerCase() !== entity || num < 0 || num > 1114111) {
+        if (isNaN(num) || numStr.toLowerCase() !== entity || num < 0 || num > 1114111 || !isXmlChar(num)) {
           strictFail(parser, "Invalid character entity");
           return "&" + parser.entity + ";";
         }
         return String.fromCodePoint(num);
+      }
+      function isXmlChar(num) {
+        return num === 9 || num === 10 || num === 13 || num >= 32 && num <= 55295 || num >= 57344 && num <= 65533 || num >= 65536 && num <= 1114111;
       }
       function beginWhiteSpace(parser, c) {
         if (c === "<") {
@@ -5374,12 +5381,12 @@ var require_sax = __commonJS({
                 parser.state = S.DOCTYPE_DTD;
                 parser.doctype += "<!" + parser.sgmlDecl + c;
                 parser.sgmlDecl = "";
-              } else if ((parser.sgmlDecl + c).toUpperCase() === CDATA) {
+              } else if (CDATAre.test(parser.sgmlDecl + c)) {
                 emitNode(parser, "onopencdata");
                 parser.state = S.CDATA;
                 parser.sgmlDecl = "";
                 parser.cdata = "";
-              } else if ((parser.sgmlDecl + c).toUpperCase() === DOCTYPE) {
+              } else if (DOCTYPEre.test(parser.sgmlDecl + c)) {
                 parser.state = S.DOCTYPE;
                 if (parser.doctype || parser.sawRoot) {
                   strictFail(
@@ -5856,9 +5863,9 @@ var require_sax = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/xml.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/xml.js
 var require_xml = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/xml.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/xml.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.XElement = void 0;
@@ -5969,9 +5976,9 @@ var require_xml = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/objects.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/objects.js
 var require_objects = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/objects.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/objects.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.mapToObject = mapToObject;
@@ -6070,9 +6077,9 @@ var require_objects = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/index.js
+// node_modules/electron-updater/node_modules/builder-util-runtime/out/index.js
 var require_out = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/builder-util-runtime@9.7.0/node_modules/builder-util-runtime/out/index.js"(exports2) {
+  "node_modules/electron-updater/node_modules/builder-util-runtime/out/index.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CURRENT_APP_PACKAGE_FILE_NAME = exports2.CURRENT_APP_INSTALLER_FILE_NAME = exports2.objectToArgs = exports2.deepAssign = exports2.asArray = exports2.mapToObject = exports2.isValidKey = exports2.XElement = exports2.parseXml = exports2.UUID = exports2.parseDn = exports2.retry = exports2.githubTagPrefix = exports2.githubUrl = exports2.getS3LikeProviderBaseUrl = exports2.ProgressCallbackTransform = exports2.MemoLazy = exports2.safeStringifyJson = exports2.safeGetHeader = exports2.parseJson = exports2.isSensitiveFieldName = exports2.HttpExecutor = exports2.hashSensitiveValue = exports2.HttpError = exports2.DigestTransform = exports2.createHttpError = exports2.configureRequestUrl = exports2.configureRequestOptionsFromUrl = exports2.configureRequestOptions = exports2.newError = exports2.CancellationToken = exports2.CancellationError = void 0;
@@ -6182,9 +6189,9 @@ var require_out = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/common.js
+// node_modules/js-yaml/lib/common.js
 var require_common2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/common.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/common.js"(exports2, module2) {
     "use strict";
     function isNothing(subject) {
       return typeof subject === "undefined" || subject === null;
@@ -6198,19 +6205,18 @@ var require_common2 = __commonJS({
       return [sequence];
     }
     function extend(target, source) {
-      var index, length, key, sourceKeys;
       if (source) {
-        sourceKeys = Object.keys(source);
-        for (index = 0, length = sourceKeys.length; index < length; index += 1) {
-          key = sourceKeys[index];
+        const sourceKeys = Object.keys(source);
+        for (let index = 0, length = sourceKeys.length; index < length; index += 1) {
+          const key = sourceKeys[index];
           target[key] = source[key];
         }
       }
       return target;
     }
     function repeat(string, count) {
-      var result = "", cycle;
-      for (cycle = 0; cycle < count; cycle += 1) {
+      let result = "";
+      for (let cycle = 0; cycle < count; cycle += 1) {
         result += string;
       }
       return result;
@@ -6227,12 +6233,13 @@ var require_common2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/exception.js
+// node_modules/js-yaml/lib/exception.js
 var require_exception = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/exception.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/exception.js"(exports2, module2) {
     "use strict";
     function formatError(exception, compact) {
-      var where = "", message = exception.reason || "(unknown reason)";
+      let where = "";
+      const message = exception.reason || "(unknown reason)";
       if (!exception.mark) return message;
       if (exception.mark.name) {
         where += 'in "' + exception.mark.name + '" ';
@@ -6264,15 +6271,15 @@ var require_exception = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/snippet.js
+// node_modules/js-yaml/lib/snippet.js
 var require_snippet = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/snippet.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/snippet.js"(exports2, module2) {
     "use strict";
     var common = require_common2();
     function getLine(buffer, lineStart, lineEnd, position, maxLineLength) {
-      var head = "";
-      var tail = "";
-      var maxHalfLength = Math.floor(maxLineLength / 2) - 1;
+      let head = "";
+      let tail = "";
+      const maxHalfLength = Math.floor(maxLineLength / 2) - 1;
       if (position - lineStart > maxHalfLength) {
         head = " ... ";
         lineStart = position - maxHalfLength + head.length;
@@ -6297,11 +6304,11 @@ var require_snippet = __commonJS({
       if (typeof options.indent !== "number") options.indent = 1;
       if (typeof options.linesBefore !== "number") options.linesBefore = 3;
       if (typeof options.linesAfter !== "number") options.linesAfter = 2;
-      var re = /\r?\n|\r|\0/g;
-      var lineStarts = [0];
-      var lineEnds = [];
-      var match;
-      var foundLineNo = -1;
+      const re = /\r?\n|\r|\0/g;
+      const lineStarts = [0];
+      const lineEnds = [];
+      let match;
+      let foundLineNo = -1;
       while (match = re.exec(mark.buffer)) {
         lineEnds.push(match.index);
         lineStarts.push(match.index + match[0].length);
@@ -6310,33 +6317,33 @@ var require_snippet = __commonJS({
         }
       }
       if (foundLineNo < 0) foundLineNo = lineStarts.length - 1;
-      var result = "", i, line;
-      var lineNoLength = Math.min(mark.line + options.linesAfter, lineEnds.length).toString().length;
-      var maxLineLength = options.maxLength - (options.indent + lineNoLength + 3);
-      for (i = 1; i <= options.linesBefore; i++) {
+      let result = "";
+      const lineNoLength = Math.min(mark.line + options.linesAfter, lineEnds.length).toString().length;
+      const maxLineLength = options.maxLength - (options.indent + lineNoLength + 3);
+      for (let i = 1; i <= options.linesBefore; i++) {
         if (foundLineNo - i < 0) break;
-        line = getLine(
+        const line2 = getLine(
           mark.buffer,
           lineStarts[foundLineNo - i],
           lineEnds[foundLineNo - i],
           mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo - i]),
           maxLineLength
         );
-        result = common.repeat(" ", options.indent) + padStart((mark.line - i + 1).toString(), lineNoLength) + " | " + line.str + "\n" + result;
+        result = common.repeat(" ", options.indent) + padStart((mark.line - i + 1).toString(), lineNoLength) + " | " + line2.str + "\n" + result;
       }
-      line = getLine(mark.buffer, lineStarts[foundLineNo], lineEnds[foundLineNo], mark.position, maxLineLength);
+      const line = getLine(mark.buffer, lineStarts[foundLineNo], lineEnds[foundLineNo], mark.position, maxLineLength);
       result += common.repeat(" ", options.indent) + padStart((mark.line + 1).toString(), lineNoLength) + " | " + line.str + "\n";
       result += common.repeat("-", options.indent + lineNoLength + 3 + line.pos) + "^\n";
-      for (i = 1; i <= options.linesAfter; i++) {
+      for (let i = 1; i <= options.linesAfter; i++) {
         if (foundLineNo + i >= lineEnds.length) break;
-        line = getLine(
+        const line2 = getLine(
           mark.buffer,
           lineStarts[foundLineNo + i],
           lineEnds[foundLineNo + i],
           mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo + i]),
           maxLineLength
         );
-        result += common.repeat(" ", options.indent) + padStart((mark.line + i + 1).toString(), lineNoLength) + " | " + line.str + "\n";
+        result += common.repeat(" ", options.indent) + padStart((mark.line + i + 1).toString(), lineNoLength) + " | " + line2.str + "\n";
       }
       return result.replace(/\n$/, "");
     }
@@ -6344,9 +6351,9 @@ var require_snippet = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type.js
+// node_modules/js-yaml/lib/type.js
 var require_type = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type.js"(exports2, module2) {
     "use strict";
     var YAMLException = require_exception();
     var TYPE_CONSTRUCTOR_OPTIONS = [
@@ -6367,7 +6374,7 @@ var require_type = __commonJS({
       "mapping"
     ];
     function compileStyleAliases(map) {
-      var result = {};
+      const result = {};
       if (map !== null) {
         Object.keys(map).forEach(function(style) {
           map[style].forEach(function(alias) {
@@ -6408,16 +6415,16 @@ var require_type = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema.js
+// node_modules/js-yaml/lib/schema.js
 var require_schema = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/schema.js"(exports2, module2) {
     "use strict";
     var YAMLException = require_exception();
     var Type = require_type();
     function compileList(schema, name) {
-      var result = [];
+      const result = [];
       schema[name].forEach(function(currentType) {
-        var newIndex = result.length;
+        let newIndex = result.length;
         result.forEach(function(previousType, previousIndex) {
           if (previousType.tag === currentType.tag && previousType.kind === currentType.kind && previousType.multi === currentType.multi) {
             newIndex = previousIndex;
@@ -6428,7 +6435,7 @@ var require_schema = __commonJS({
       return result;
     }
     function compileMap() {
-      var result = {
+      const result = {
         scalar: {},
         sequence: {},
         mapping: {},
@@ -6439,7 +6446,7 @@ var require_schema = __commonJS({
           mapping: [],
           fallback: []
         }
-      }, index, length;
+      };
       function collectType(type) {
         if (type.multi) {
           result.multi[type.kind].push(type);
@@ -6448,7 +6455,7 @@ var require_schema = __commonJS({
           result[type.kind][type.tag] = result["fallback"][type.tag] = type;
         }
       }
-      for (index = 0, length = arguments.length; index < length; index += 1) {
+      for (let index = 0, length = arguments.length; index < length; index += 1) {
         arguments[index].forEach(collectType);
       }
       return result;
@@ -6457,8 +6464,8 @@ var require_schema = __commonJS({
       return this.extend(definition);
     }
     Schema.prototype.extend = function extend(definition) {
-      var implicit = [];
-      var explicit = [];
+      let implicit = [];
+      let explicit = [];
       if (definition instanceof Type) {
         explicit.push(definition);
       } else if (Array.isArray(definition)) {
@@ -6485,7 +6492,7 @@ var require_schema = __commonJS({
           throw new YAMLException("Specified list of YAML types (or a single Type object) contains a non-Type object.");
         }
       });
-      var result = Object.create(Schema.prototype);
+      const result = Object.create(Schema.prototype);
       result.implicit = (this.implicit || []).concat(implicit);
       result.explicit = (this.explicit || []).concat(explicit);
       result.compiledImplicit = compileList(result, "implicit");
@@ -6497,9 +6504,9 @@ var require_schema = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/str.js
+// node_modules/js-yaml/lib/type/str.js
 var require_str = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/str.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/str.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     module2.exports = new Type("tag:yaml.org,2002:str", {
@@ -6511,9 +6518,9 @@ var require_str = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/seq.js
+// node_modules/js-yaml/lib/type/seq.js
 var require_seq = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/seq.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/seq.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     module2.exports = new Type("tag:yaml.org,2002:seq", {
@@ -6525,9 +6532,9 @@ var require_seq = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/map.js
+// node_modules/js-yaml/lib/type/map.js
 var require_map = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/map.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/map.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     module2.exports = new Type("tag:yaml.org,2002:map", {
@@ -6539,9 +6546,9 @@ var require_map = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/failsafe.js
+// node_modules/js-yaml/lib/schema/failsafe.js
 var require_failsafe = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/failsafe.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/schema/failsafe.js"(exports2, module2) {
     "use strict";
     var Schema = require_schema();
     module2.exports = new Schema({
@@ -6554,14 +6561,14 @@ var require_failsafe = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/null.js
+// node_modules/js-yaml/lib/type/null.js
 var require_null = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/null.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/null.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     function resolveYamlNull(data) {
       if (data === null) return true;
-      var max = data.length;
+      const max = data.length;
       return max === 1 && data === "~" || max === 4 && (data === "null" || data === "Null" || data === "NULL");
     }
     function constructYamlNull() {
@@ -6597,14 +6604,14 @@ var require_null = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/bool.js
+// node_modules/js-yaml/lib/type/bool.js
 var require_bool = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/bool.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/bool.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     function resolveYamlBoolean(data) {
       if (data === null) return false;
-      var max = data.length;
+      const max = data.length;
       return max === 4 && (data === "true" || data === "True" || data === "TRUE") || max === 5 && (data === "false" || data === "False" || data === "FALSE");
     }
     function constructYamlBoolean(data) {
@@ -6634,26 +6641,28 @@ var require_bool = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/int.js
+// node_modules/js-yaml/lib/type/int.js
 var require_int = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/int.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/int.js"(exports2, module2) {
     "use strict";
     var common = require_common2();
     var Type = require_type();
     function isHexCode(c) {
-      return 48 <= c && c <= 57 || 65 <= c && c <= 70 || 97 <= c && c <= 102;
+      return c >= 48 && c <= 57 || c >= 65 && c <= 70 || c >= 97 && c <= 102;
     }
     function isOctCode(c) {
-      return 48 <= c && c <= 55;
+      return c >= 48 && c <= 55;
     }
     function isDecCode(c) {
-      return 48 <= c && c <= 57;
+      return c >= 48 && c <= 57;
     }
     function resolveYamlInteger(data) {
       if (data === null) return false;
-      var max = data.length, index = 0, hasDigits = false, ch;
+      const max = data.length;
+      let index = 0;
+      let hasDigits = false;
       if (!max) return false;
-      ch = data[index];
+      let ch = data[index];
       if (ch === "-" || ch === "+") {
         ch = data[++index];
       }
@@ -6664,51 +6673,41 @@ var require_int = __commonJS({
           index++;
           for (; index < max; index++) {
             ch = data[index];
-            if (ch === "_") continue;
             if (ch !== "0" && ch !== "1") return false;
             hasDigits = true;
           }
-          return hasDigits && ch !== "_";
+          return hasDigits && isFinite(parseYamlInteger(data));
         }
         if (ch === "x") {
           index++;
           for (; index < max; index++) {
-            ch = data[index];
-            if (ch === "_") continue;
             if (!isHexCode(data.charCodeAt(index))) return false;
             hasDigits = true;
           }
-          return hasDigits && ch !== "_";
+          return hasDigits && isFinite(parseYamlInteger(data));
         }
         if (ch === "o") {
           index++;
           for (; index < max; index++) {
-            ch = data[index];
-            if (ch === "_") continue;
             if (!isOctCode(data.charCodeAt(index))) return false;
             hasDigits = true;
           }
-          return hasDigits && ch !== "_";
+          return hasDigits && isFinite(parseYamlInteger(data));
         }
       }
-      if (ch === "_") return false;
       for (; index < max; index++) {
-        ch = data[index];
-        if (ch === "_") continue;
         if (!isDecCode(data.charCodeAt(index))) {
           return false;
         }
         hasDigits = true;
       }
-      if (!hasDigits || ch === "_") return false;
-      return true;
+      if (!hasDigits) return false;
+      return isFinite(parseYamlInteger(data));
     }
-    function constructYamlInteger(data) {
-      var value = data, sign = 1, ch;
-      if (value.indexOf("_") !== -1) {
-        value = value.replace(/_/g, "");
-      }
-      ch = value[0];
+    function parseYamlInteger(data) {
+      let value = data;
+      let sign = 1;
+      let ch = value[0];
       if (ch === "-" || ch === "+") {
         if (ch === "-") sign = -1;
         value = value.slice(1);
@@ -6721,6 +6720,9 @@ var require_int = __commonJS({
         if (value[1] === "o") return sign * parseInt(value.slice(2), 8);
       }
       return sign * parseInt(value, 10);
+    }
+    function constructYamlInteger(data) {
+      return parseYamlInteger(data);
     }
     function isInteger(object) {
       return Object.prototype.toString.call(object) === "[object Number]" && (object % 1 === 0 && !common.isNegativeZero(object));
@@ -6740,7 +6742,6 @@ var require_int = __commonJS({
         decimal: function(obj) {
           return obj.toString(10);
         },
-        /* eslint-disable max-len */
         hexadecimal: function(obj) {
           return obj >= 0 ? "0x" + obj.toString(16).toUpperCase() : "-0x" + obj.toString(16).toUpperCase().slice(1);
         }
@@ -6756,29 +6757,32 @@ var require_int = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/float.js
+// node_modules/js-yaml/lib/type/float.js
 var require_float = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/float.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/float.js"(exports2, module2) {
     "use strict";
     var common = require_common2();
     var Type = require_type();
     var YAML_FLOAT_PATTERN = new RegExp(
       // 2.5e4, 2.5 and integers
-      "^(?:[-+]?(?:[0-9][0-9_]*)(?:\\.[0-9_]*)?(?:[eE][-+]?[0-9]+)?|\\.[0-9_]+(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$"
+      "^(?:[-+]?(?:[0-9]+)(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?|\\.[0-9]+(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$"
+    );
+    var YAML_FLOAT_SPECIAL_PATTERN = new RegExp(
+      "^(?:[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$"
     );
     function resolveYamlFloat(data) {
       if (data === null) return false;
-      if (!YAML_FLOAT_PATTERN.test(data) || // Quick hack to not allow integers end with `_`
-      // Probably should update regexp & check speed
-      data[data.length - 1] === "_") {
+      if (!YAML_FLOAT_PATTERN.test(data)) {
         return false;
       }
-      return true;
+      if (isFinite(parseFloat(data, 10))) {
+        return true;
+      }
+      return YAML_FLOAT_SPECIAL_PATTERN.test(data);
     }
     function constructYamlFloat(data) {
-      var value, sign;
-      value = data.replace(/_/g, "").toLowerCase();
-      sign = value[0] === "-" ? -1 : 1;
+      let value = data.toLowerCase();
+      const sign = value[0] === "-" ? -1 : 1;
       if ("+-".indexOf(value[0]) >= 0) {
         value = value.slice(1);
       }
@@ -6791,7 +6795,6 @@ var require_float = __commonJS({
     }
     var SCIENTIFIC_WITHOUT_DOT = /^[-+]?[0-9]+e/;
     function representYamlFloat(object, style) {
-      var res;
       if (isNaN(object)) {
         switch (style) {
           case "lowercase":
@@ -6822,7 +6825,7 @@ var require_float = __commonJS({
       } else if (common.isNegativeZero(object)) {
         return "-0.0";
       }
-      res = object.toString(10);
+      const res = object.toString(10);
       return SCIENTIFIC_WITHOUT_DOT.test(res) ? res.replace("e", ".e") : res;
     }
     function isFloat(object) {
@@ -6839,9 +6842,9 @@ var require_float = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/json.js
+// node_modules/js-yaml/lib/schema/json.js
 var require_json2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/json.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/schema/json.js"(exports2, module2) {
     "use strict";
     module2.exports = require_failsafe().extend({
       implicit: [
@@ -6854,17 +6857,17 @@ var require_json2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/core.js
+// node_modules/js-yaml/lib/schema/core.js
 var require_core = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/core.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/schema/core.js"(exports2, module2) {
     "use strict";
     module2.exports = require_json2();
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/timestamp.js
+// node_modules/js-yaml/lib/type/timestamp.js
 var require_timestamp = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/timestamp.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/timestamp.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     var YAML_DATE_REGEXP = new RegExp(
@@ -6880,19 +6883,20 @@ var require_timestamp = __commonJS({
       return false;
     }
     function constructYamlTimestamp(data) {
-      var match, year, month, day, hour, minute, second, fraction = 0, delta = null, tz_hour, tz_minute, date;
-      match = YAML_DATE_REGEXP.exec(data);
+      let fraction = 0;
+      let delta = null;
+      let match = YAML_DATE_REGEXP.exec(data);
       if (match === null) match = YAML_TIMESTAMP_REGEXP.exec(data);
       if (match === null) throw new Error("Date resolve error");
-      year = +match[1];
-      month = +match[2] - 1;
-      day = +match[3];
+      const year = +match[1];
+      const month = +match[2] - 1;
+      const day = +match[3];
       if (!match[4]) {
         return new Date(Date.UTC(year, month, day));
       }
-      hour = +match[4];
-      minute = +match[5];
-      second = +match[6];
+      const hour = +match[4];
+      const minute = +match[5];
+      const second = +match[6];
       if (match[7]) {
         fraction = match[7].slice(0, 3);
         while (fraction.length < 3) {
@@ -6901,12 +6905,12 @@ var require_timestamp = __commonJS({
         fraction = +fraction;
       }
       if (match[9]) {
-        tz_hour = +match[10];
-        tz_minute = +(match[11] || 0);
-        delta = (tz_hour * 60 + tz_minute) * 6e4;
+        const tzHour = +match[10];
+        const tzMinute = +(match[11] || 0);
+        delta = (tzHour * 60 + tzMinute) * 6e4;
         if (match[9] === "-") delta = -delta;
       }
-      date = new Date(Date.UTC(year, month, day, hour, minute, second, fraction));
+      const date = new Date(Date.UTC(year, month, day, hour, minute, second, fraction));
       if (delta) date.setTime(date.getTime() - delta);
       return date;
     }
@@ -6923,9 +6927,9 @@ var require_timestamp = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/merge.js
+// node_modules/js-yaml/lib/type/merge.js
 var require_merge = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/merge.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/merge.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     function resolveYamlMerge(data) {
@@ -6938,17 +6942,19 @@ var require_merge = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/binary.js
+// node_modules/js-yaml/lib/type/binary.js
 var require_binary = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/binary.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/binary.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     var BASE64_MAP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r";
     function resolveYamlBinary(data) {
       if (data === null) return false;
-      var code, idx, bitlen = 0, max = data.length, map = BASE64_MAP;
-      for (idx = 0; idx < max; idx++) {
-        code = map.indexOf(data.charAt(idx));
+      let bitlen = 0;
+      const max = data.length;
+      const map = BASE64_MAP;
+      for (let idx = 0; idx < max; idx++) {
+        const code = map.indexOf(data.charAt(idx));
         if (code > 64) continue;
         if (code < 0) return false;
         bitlen += 6;
@@ -6956,8 +6962,12 @@ var require_binary = __commonJS({
       return bitlen % 8 === 0;
     }
     function constructYamlBinary(data) {
-      var idx, tailbits, input = data.replace(/[\r\n=]/g, ""), max = input.length, map = BASE64_MAP, bits = 0, result = [];
-      for (idx = 0; idx < max; idx++) {
+      const input = data.replace(/[\r\n=]/g, "");
+      const max = input.length;
+      const map = BASE64_MAP;
+      let bits = 0;
+      const result = [];
+      for (let idx = 0; idx < max; idx++) {
         if (idx % 4 === 0 && idx) {
           result.push(bits >> 16 & 255);
           result.push(bits >> 8 & 255);
@@ -6965,7 +6975,7 @@ var require_binary = __commonJS({
         }
         bits = bits << 6 | map.indexOf(input.charAt(idx));
       }
-      tailbits = max % 4 * 6;
+      const tailbits = max % 4 * 6;
       if (tailbits === 0) {
         result.push(bits >> 16 & 255);
         result.push(bits >> 8 & 255);
@@ -6979,8 +6989,11 @@ var require_binary = __commonJS({
       return new Uint8Array(result);
     }
     function representYamlBinary(object) {
-      var result = "", bits = 0, idx, tail, max = object.length, map = BASE64_MAP;
-      for (idx = 0; idx < max; idx++) {
+      let result = "";
+      let bits = 0;
+      const max = object.length;
+      const map = BASE64_MAP;
+      for (let idx = 0; idx < max; idx++) {
         if (idx % 3 === 0 && idx) {
           result += map[bits >> 18 & 63];
           result += map[bits >> 12 & 63];
@@ -6989,7 +7002,7 @@ var require_binary = __commonJS({
         }
         bits = (bits << 8) + object[idx];
       }
-      tail = max % 3;
+      const tail = max % 3;
       if (tail === 0) {
         result += map[bits >> 18 & 63];
         result += map[bits >> 12 & 63];
@@ -7021,20 +7034,22 @@ var require_binary = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/omap.js
+// node_modules/js-yaml/lib/type/omap.js
 var require_omap = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/omap.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/omap.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     var _hasOwnProperty = Object.prototype.hasOwnProperty;
     var _toString = Object.prototype.toString;
     function resolveYamlOmap(data) {
       if (data === null) return true;
-      var objectKeys = [], index, length, pair, pairKey, pairHasKey, object = data;
-      for (index = 0, length = object.length; index < length; index += 1) {
-        pair = object[index];
-        pairHasKey = false;
+      const objectKeys = {};
+      const object = data;
+      for (let index = 0, length = object.length; index < length; index += 1) {
+        const pair = object[index];
+        let pairHasKey = false;
         if (_toString.call(pair) !== "[object Object]") return false;
+        let pairKey;
         for (pairKey in pair) {
           if (_hasOwnProperty.call(pair, pairKey)) {
             if (!pairHasKey) pairHasKey = true;
@@ -7042,8 +7057,8 @@ var require_omap = __commonJS({
           }
         }
         if (!pairHasKey) return false;
-        if (objectKeys.indexOf(pairKey) === -1) objectKeys.push(pairKey);
-        else return false;
+        if (_hasOwnProperty.call(objectKeys, pairKey)) return false;
+        Object.defineProperty(objectKeys, pairKey, { value: true });
       }
       return true;
     }
@@ -7058,20 +7073,20 @@ var require_omap = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/pairs.js
+// node_modules/js-yaml/lib/type/pairs.js
 var require_pairs = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/pairs.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/pairs.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     var _toString = Object.prototype.toString;
     function resolveYamlPairs(data) {
       if (data === null) return true;
-      var index, length, pair, keys, result, object = data;
-      result = new Array(object.length);
-      for (index = 0, length = object.length; index < length; index += 1) {
-        pair = object[index];
+      const object = data;
+      const result = new Array(object.length);
+      for (let index = 0, length = object.length; index < length; index += 1) {
+        const pair = object[index];
         if (_toString.call(pair) !== "[object Object]") return false;
-        keys = Object.keys(pair);
+        const keys = Object.keys(pair);
         if (keys.length !== 1) return false;
         result[index] = [keys[0], pair[keys[0]]];
       }
@@ -7079,11 +7094,11 @@ var require_pairs = __commonJS({
     }
     function constructYamlPairs(data) {
       if (data === null) return [];
-      var index, length, pair, keys, result, object = data;
-      result = new Array(object.length);
-      for (index = 0, length = object.length; index < length; index += 1) {
-        pair = object[index];
-        keys = Object.keys(pair);
+      const object = data;
+      const result = new Array(object.length);
+      for (let index = 0, length = object.length; index < length; index += 1) {
+        const pair = object[index];
+        const keys = Object.keys(pair);
         result[index] = [keys[0], pair[keys[0]]];
       }
       return result;
@@ -7096,16 +7111,16 @@ var require_pairs = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/set.js
+// node_modules/js-yaml/lib/type/set.js
 var require_set = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/type/set.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/type/set.js"(exports2, module2) {
     "use strict";
     var Type = require_type();
     var _hasOwnProperty = Object.prototype.hasOwnProperty;
     function resolveYamlSet(data) {
       if (data === null) return true;
-      var key, object = data;
-      for (key in object) {
+      const object = data;
+      for (const key in object) {
         if (_hasOwnProperty.call(object, key)) {
           if (object[key] !== null) return false;
         }
@@ -7123,9 +7138,9 @@ var require_set = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/default.js
+// node_modules/js-yaml/lib/schema/default.js
 var require_default = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/schema/default.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/schema/default.js"(exports2, module2) {
     "use strict";
     module2.exports = require_core().extend({
       implicit: [
@@ -7142,9 +7157,9 @@ var require_default = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/loader.js
+// node_modules/js-yaml/lib/loader.js
 var require_loader = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/loader.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/loader.js"(exports2, module2) {
     "use strict";
     var common = require_common2();
     var YAMLException = require_exception();
@@ -7160,31 +7175,30 @@ var require_loader = __commonJS({
     var CHOMPING_KEEP = 3;
     var PATTERN_NON_PRINTABLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/;
     var PATTERN_NON_ASCII_LINE_BREAKS = /[\x85\u2028\u2029]/;
-    var PATTERN_FLOW_INDICATORS = /[,\[\]\{\}]/;
-    var PATTERN_TAG_HANDLE = /^(?:!|!!|![a-z\-]+!)$/i;
-    var PATTERN_TAG_URI = /^(?:!|[^,\[\]\{\}])(?:%[0-9a-f]{2}|[0-9a-z\-#;\/\?:@&=\+\$,_\.!~\*'\(\)\[\]])*$/i;
+    var PATTERN_FLOW_INDICATORS = /[,\[\]{}]/;
+    var PATTERN_TAG_HANDLE = /^(?:!|!!|![0-9A-Za-z-]+!)$/;
+    var PATTERN_TAG_URI = /^(?:!|[^,\[\]{}])(?:%[0-9a-f]{2}|[0-9a-z\-#;/?:@&=+$,_.!~*'()\[\]])*$/i;
     function _class(obj) {
       return Object.prototype.toString.call(obj);
     }
-    function is_EOL(c) {
+    function isEol(c) {
       return c === 10 || c === 13;
     }
-    function is_WHITE_SPACE(c) {
+    function isWhiteSpace(c) {
       return c === 9 || c === 32;
     }
-    function is_WS_OR_EOL(c) {
+    function isWsOrEol(c) {
       return c === 9 || c === 32 || c === 10 || c === 13;
     }
-    function is_FLOW_INDICATOR(c) {
+    function isFlowIndicator(c) {
       return c === 44 || c === 91 || c === 93 || c === 123 || c === 125;
     }
     function fromHexCode(c) {
-      var lc;
-      if (48 <= c && c <= 57) {
+      if (c >= 48 && c <= 57) {
         return c - 48;
       }
-      lc = c | 32;
-      if (97 <= lc && lc <= 102) {
+      const lc = c | 32;
+      if (lc >= 97 && lc <= 102) {
         return lc - 97 + 10;
       }
       return -1;
@@ -7202,13 +7216,52 @@ var require_loader = __commonJS({
       return 0;
     }
     function fromDecimalCode(c) {
-      if (48 <= c && c <= 57) {
+      if (c >= 48 && c <= 57) {
         return c - 48;
       }
       return -1;
     }
     function simpleEscapeSequence(c) {
-      return c === 48 ? "\0" : c === 97 ? "\x07" : c === 98 ? "\b" : c === 116 ? "	" : c === 9 ? "	" : c === 110 ? "\n" : c === 118 ? "\v" : c === 102 ? "\f" : c === 114 ? "\r" : c === 101 ? "\x1B" : c === 32 ? " " : c === 34 ? '"' : c === 47 ? "/" : c === 92 ? "\\" : c === 78 ? "\x85" : c === 95 ? "\xA0" : c === 76 ? "\u2028" : c === 80 ? "\u2029" : "";
+      switch (c) {
+        case 48:
+          return "\0";
+        case 97:
+          return "\x07";
+        case 98:
+          return "\b";
+        case 116:
+          return "	";
+        case 9:
+          return "	";
+        case 110:
+          return "\n";
+        case 118:
+          return "\v";
+        case 102:
+          return "\f";
+        case 114:
+          return "\r";
+        case 101:
+          return "\x1B";
+        case 32:
+          return " ";
+        case 34:
+          return '"';
+        case 47:
+          return "/";
+        case 92:
+          return "\\";
+        case 78:
+          return "\x85";
+        case 95:
+          return "\xA0";
+        case 76:
+          return "\u2028";
+        case 80:
+          return "\u2029";
+        default:
+          return "";
+      }
     }
     function charFromCodepoint(c) {
       if (c <= 65535) {
@@ -7233,11 +7286,10 @@ var require_loader = __commonJS({
     }
     var simpleEscapeCheck = new Array(256);
     var simpleEscapeMap = new Array(256);
-    for (i = 0; i < 256; i++) {
+    for (let i = 0; i < 256; i++) {
       simpleEscapeCheck[i] = simpleEscapeSequence(i) ? 1 : 0;
       simpleEscapeMap[i] = simpleEscapeSequence(i);
     }
-    var i;
     function State(input, options) {
       this.input = input;
       this.filename = options["filename"] || null;
@@ -7246,6 +7298,8 @@ var require_loader = __commonJS({
       this.legacy = options["legacy"] || false;
       this.json = options["json"] || false;
       this.listener = options["listener"] || null;
+      this.maxDepth = typeof options["maxDepth"] === "number" ? options["maxDepth"] : 100;
+      this.maxTotalMergeKeys = typeof options["maxTotalMergeKeys"] === "number" ? options["maxTotalMergeKeys"] : 1e4;
       this.implicitTypes = this.schema.compiledImplicit;
       this.typeMap = this.schema.compiledTypeMap;
       this.length = input.length;
@@ -7253,11 +7307,14 @@ var require_loader = __commonJS({
       this.line = 0;
       this.lineStart = 0;
       this.lineIndent = 0;
+      this.depth = 0;
+      this.totalMergeKeys = 0;
       this.firstTabInLine = -1;
       this.documents = [];
+      this.anchorMapTransactions = [];
     }
     function generateError(state, message) {
-      var mark = {
+      const mark = {
         name: state.filename,
         buffer: state.input.slice(0, -1),
         // omit trailing \0
@@ -7276,21 +7333,85 @@ var require_loader = __commonJS({
         state.onWarning.call(null, generateError(state, message));
       }
     }
+    function storeAnchor(state, name, value) {
+      const transactions = state.anchorMapTransactions;
+      if (transactions.length !== 0) {
+        const transaction = transactions[transactions.length - 1];
+        if (!_hasOwnProperty.call(transaction, name)) {
+          transaction[name] = {
+            existed: _hasOwnProperty.call(state.anchorMap, name),
+            value: state.anchorMap[name]
+          };
+        }
+      }
+      state.anchorMap[name] = value;
+    }
+    function beginAnchorTransaction(state) {
+      state.anchorMapTransactions.push(/* @__PURE__ */ Object.create(null));
+    }
+    function commitAnchorTransaction(state) {
+      const transaction = state.anchorMapTransactions.pop();
+      const transactions = state.anchorMapTransactions;
+      if (transactions.length === 0) return;
+      const parent = transactions[transactions.length - 1];
+      const names = Object.keys(transaction);
+      for (let index = 0, length = names.length; index < length; index += 1) {
+        const name = names[index];
+        if (!_hasOwnProperty.call(parent, name)) {
+          parent[name] = transaction[name];
+        }
+      }
+    }
+    function rollbackAnchorTransaction(state) {
+      const transaction = state.anchorMapTransactions.pop();
+      const names = Object.keys(transaction);
+      for (let index = names.length - 1; index >= 0; index -= 1) {
+        const entry = transaction[names[index]];
+        if (entry.existed) {
+          state.anchorMap[names[index]] = entry.value;
+        } else {
+          delete state.anchorMap[names[index]];
+        }
+      }
+    }
+    function snapshotState(state) {
+      return {
+        position: state.position,
+        line: state.line,
+        lineStart: state.lineStart,
+        lineIndent: state.lineIndent,
+        firstTabInLine: state.firstTabInLine,
+        tag: state.tag,
+        anchor: state.anchor,
+        kind: state.kind,
+        result: state.result
+      };
+    }
+    function restoreState(state, snapshot) {
+      state.position = snapshot.position;
+      state.line = snapshot.line;
+      state.lineStart = snapshot.lineStart;
+      state.lineIndent = snapshot.lineIndent;
+      state.firstTabInLine = snapshot.firstTabInLine;
+      state.tag = snapshot.tag;
+      state.anchor = snapshot.anchor;
+      state.kind = snapshot.kind;
+      state.result = snapshot.result;
+    }
     var directiveHandlers = {
       YAML: function handleYamlDirective(state, name, args) {
-        var match, major, minor;
         if (state.version !== null) {
           throwError(state, "duplication of %YAML directive");
         }
         if (args.length !== 1) {
           throwError(state, "YAML directive accepts exactly one argument");
         }
-        match = /^([0-9]+)\.([0-9]+)$/.exec(args[0]);
+        const match = /^([0-9]+)\.([0-9]+)$/.exec(args[0]);
         if (match === null) {
           throwError(state, "ill-formed argument of the YAML directive");
         }
-        major = parseInt(match[1], 10);
-        minor = parseInt(match[2], 10);
+        const major = parseInt(match[1], 10);
+        const minor = parseInt(match[2], 10);
         if (major !== 1) {
           throwError(state, "unacceptable YAML version of the document");
         }
@@ -7301,11 +7422,11 @@ var require_loader = __commonJS({
         }
       },
       TAG: function handleTagDirective(state, name, args) {
-        var handle, prefix;
+        let prefix;
         if (args.length !== 2) {
           throwError(state, "TAG directive accepts exactly two arguments");
         }
-        handle = args[0];
+        const handle = args[0];
         prefix = args[1];
         if (!PATTERN_TAG_HANDLE.test(handle)) {
           throwError(state, "ill-formed tag handle (first argument) of the TAG directive");
@@ -7325,13 +7446,12 @@ var require_loader = __commonJS({
       }
     };
     function captureSegment(state, start, end, checkJson) {
-      var _position, _length, _character, _result;
       if (start < end) {
-        _result = state.input.slice(start, end);
+        const _result = state.input.slice(start, end);
         if (checkJson) {
-          for (_position = 0, _length = _result.length; _position < _length; _position += 1) {
-            _character = _result.charCodeAt(_position);
-            if (!(_character === 9 || 32 <= _character && _character <= 1114111)) {
+          for (let _position = 0, _length = _result.length; _position < _length; _position += 1) {
+            const _character = _result.charCodeAt(_position);
+            if (!(_character === 9 || _character >= 32 && _character <= 1114111)) {
               throwError(state, "expected valid JSON character");
             }
           }
@@ -7341,14 +7461,21 @@ var require_loader = __commonJS({
         state.result += _result;
       }
     }
+    function chargeMergeWork(state) {
+      state.totalMergeKeys++;
+      if (state.maxTotalMergeKeys !== -1 && state.totalMergeKeys > state.maxTotalMergeKeys) {
+        throwError(state, "merge keys exceeded maxTotalMergeKeys (" + state.maxTotalMergeKeys + ")");
+      }
+    }
     function mergeMappings(state, destination, source, overridableKeys) {
-      var sourceKeys, key, index, quantity;
       if (!common.isObject(source)) {
         throwError(state, "cannot merge mappings; the provided source object is unacceptable");
       }
-      sourceKeys = Object.keys(source);
-      for (index = 0, quantity = sourceKeys.length; index < quantity; index += 1) {
-        key = sourceKeys[index];
+      chargeMergeWork(state);
+      const sourceKeys = Object.keys(source);
+      for (let index = 0, quantity = sourceKeys.length; index < quantity; index += 1) {
+        const key = sourceKeys[index];
+        chargeMergeWork(state);
         if (!_hasOwnProperty.call(destination, key)) {
           setProperty(destination, key, source[key]);
           overridableKeys[key] = true;
@@ -7356,10 +7483,9 @@ var require_loader = __commonJS({
       }
     }
     function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startLineStart, startPos) {
-      var index, quantity;
       if (Array.isArray(keyNode)) {
         keyNode = Array.prototype.slice.call(keyNode);
-        for (index = 0, quantity = keyNode.length; index < quantity; index += 1) {
+        for (let index = 0, quantity = keyNode.length; index < quantity; index += 1) {
           if (Array.isArray(keyNode[index])) {
             throwError(state, "nested arrays are not supported inside keys");
           }
@@ -7377,7 +7503,10 @@ var require_loader = __commonJS({
       }
       if (keyTag === "tag:yaml.org,2002:merge") {
         if (Array.isArray(valueNode)) {
-          for (index = 0, quantity = valueNode.length; index < quantity; index += 1) {
+          if (valueNode.length > 100) {
+            throwError(state, "abnormal merge sequence size");
+          }
+          for (let index = 0, quantity = valueNode.length; index < quantity; index += 1) {
             mergeMappings(state, _result, valueNode[index], overridableKeys);
           }
         } else {
@@ -7396,8 +7525,7 @@ var require_loader = __commonJS({
       return _result;
     }
     function readLineBreak(state) {
-      var ch;
-      ch = state.input.charCodeAt(state.position);
+      const ch = state.input.charCodeAt(state.position);
       if (ch === 10) {
         state.position++;
       } else if (ch === 13) {
@@ -7413,9 +7541,10 @@ var require_loader = __commonJS({
       state.firstTabInLine = -1;
     }
     function skipSeparationSpace(state, allowComments, checkIndent) {
-      var lineBreaks = 0, ch = state.input.charCodeAt(state.position);
+      let lineBreaks = 0;
+      let ch = state.input.charCodeAt(state.position);
       while (ch !== 0) {
-        while (is_WHITE_SPACE(ch)) {
+        while (isWhiteSpace(ch)) {
           if (ch === 9 && state.firstTabInLine === -1) {
             state.firstTabInLine = state.position;
           }
@@ -7426,7 +7555,7 @@ var require_loader = __commonJS({
             ch = state.input.charCodeAt(++state.position);
           } while (ch !== 10 && ch !== 13 && ch !== 0);
         }
-        if (is_EOL(ch)) {
+        if (isEol(ch)) {
           readLineBreak(state);
           ch = state.input.charCodeAt(state.position);
           lineBreaks++;
@@ -7445,12 +7574,12 @@ var require_loader = __commonJS({
       return lineBreaks;
     }
     function testDocumentSeparator(state) {
-      var _position = state.position, ch;
-      ch = state.input.charCodeAt(_position);
+      let _position = state.position;
+      let ch = state.input.charCodeAt(_position);
       if ((ch === 45 || ch === 46) && ch === state.input.charCodeAt(_position + 1) && ch === state.input.charCodeAt(_position + 2)) {
         _position += 3;
         ch = state.input.charCodeAt(_position);
-        if (ch === 0 || is_WS_OR_EOL(ch)) {
+        if (ch === 0 || isWsOrEol(ch)) {
           return true;
         }
       }
@@ -7464,14 +7593,21 @@ var require_loader = __commonJS({
       }
     }
     function readPlainScalar(state, nodeIndent, withinFlowCollection) {
-      var preceding, following, captureStart, captureEnd, hasPendingContent, _line, _lineStart, _lineIndent, _kind = state.kind, _result = state.result, ch;
-      ch = state.input.charCodeAt(state.position);
-      if (is_WS_OR_EOL(ch) || is_FLOW_INDICATOR(ch) || ch === 35 || ch === 38 || ch === 42 || ch === 33 || ch === 124 || ch === 62 || ch === 39 || ch === 34 || ch === 37 || ch === 64 || ch === 96) {
+      let captureStart;
+      let captureEnd;
+      let hasPendingContent;
+      let _line;
+      let _lineStart;
+      let _lineIndent;
+      const _kind = state.kind;
+      const _result = state.result;
+      let ch = state.input.charCodeAt(state.position);
+      if (isWsOrEol(ch) || isFlowIndicator(ch) || ch === 35 || ch === 38 || ch === 42 || ch === 33 || ch === 124 || ch === 62 || ch === 39 || ch === 34 || ch === 37 || ch === 64 || ch === 96) {
         return false;
       }
       if (ch === 63 || ch === 45) {
-        following = state.input.charCodeAt(state.position + 1);
-        if (is_WS_OR_EOL(following) || withinFlowCollection && is_FLOW_INDICATOR(following)) {
+        const following = state.input.charCodeAt(state.position + 1);
+        if (isWsOrEol(following) || withinFlowCollection && isFlowIndicator(following)) {
           return false;
         }
       }
@@ -7481,18 +7617,18 @@ var require_loader = __commonJS({
       hasPendingContent = false;
       while (ch !== 0) {
         if (ch === 58) {
-          following = state.input.charCodeAt(state.position + 1);
-          if (is_WS_OR_EOL(following) || withinFlowCollection && is_FLOW_INDICATOR(following)) {
+          const following = state.input.charCodeAt(state.position + 1);
+          if (isWsOrEol(following) || withinFlowCollection && isFlowIndicator(following)) {
             break;
           }
         } else if (ch === 35) {
-          preceding = state.input.charCodeAt(state.position - 1);
-          if (is_WS_OR_EOL(preceding)) {
+          const preceding = state.input.charCodeAt(state.position - 1);
+          if (isWsOrEol(preceding)) {
             break;
           }
-        } else if (state.position === state.lineStart && testDocumentSeparator(state) || withinFlowCollection && is_FLOW_INDICATOR(ch)) {
+        } else if (state.position === state.lineStart && testDocumentSeparator(state) || withinFlowCollection && isFlowIndicator(ch)) {
           break;
-        } else if (is_EOL(ch)) {
+        } else if (isEol(ch)) {
           _line = state.line;
           _lineStart = state.lineStart;
           _lineIndent = state.lineIndent;
@@ -7515,7 +7651,7 @@ var require_loader = __commonJS({
           captureStart = captureEnd = state.position;
           hasPendingContent = false;
         }
-        if (!is_WHITE_SPACE(ch)) {
+        if (!isWhiteSpace(ch)) {
           captureEnd = state.position + 1;
         }
         ch = state.input.charCodeAt(++state.position);
@@ -7529,8 +7665,9 @@ var require_loader = __commonJS({
       return false;
     }
     function readSingleQuotedScalar(state, nodeIndent) {
-      var ch, captureStart, captureEnd;
-      ch = state.input.charCodeAt(state.position);
+      let captureStart;
+      let captureEnd;
+      let ch = state.input.charCodeAt(state.position);
       if (ch !== 39) {
         return false;
       }
@@ -7549,7 +7686,7 @@ var require_loader = __commonJS({
           } else {
             return true;
           }
-        } else if (is_EOL(ch)) {
+        } else if (isEol(ch)) {
           captureSegment(state, captureStart, captureEnd, true);
           writeFoldedLines(state, skipSeparationSpace(state, false, nodeIndent));
           captureStart = captureEnd = state.position;
@@ -7557,14 +7694,18 @@ var require_loader = __commonJS({
           throwError(state, "unexpected end of the document within a single quoted scalar");
         } else {
           state.position++;
-          captureEnd = state.position;
+          if (!isWhiteSpace(ch)) {
+            captureEnd = state.position;
+          }
         }
       }
       throwError(state, "unexpected end of the stream within a single quoted scalar");
     }
     function readDoubleQuotedScalar(state, nodeIndent) {
-      var captureStart, captureEnd, hexLength, hexResult, tmp, ch;
-      ch = state.input.charCodeAt(state.position);
+      let captureStart;
+      let captureEnd;
+      let tmp;
+      let ch = state.input.charCodeAt(state.position);
       if (ch !== 34) {
         return false;
       }
@@ -7580,14 +7721,14 @@ var require_loader = __commonJS({
         } else if (ch === 92) {
           captureSegment(state, captureStart, state.position, true);
           ch = state.input.charCodeAt(++state.position);
-          if (is_EOL(ch)) {
+          if (isEol(ch)) {
             skipSeparationSpace(state, false, nodeIndent);
           } else if (ch < 256 && simpleEscapeCheck[ch]) {
             state.result += simpleEscapeMap[ch];
             state.position++;
           } else if ((tmp = escapedHexLen(ch)) > 0) {
-            hexLength = tmp;
-            hexResult = 0;
+            let hexLength = tmp;
+            let hexResult = 0;
             for (; hexLength > 0; hexLength--) {
               ch = state.input.charCodeAt(++state.position);
               if ((tmp = fromHexCode(ch)) >= 0) {
@@ -7602,7 +7743,7 @@ var require_loader = __commonJS({
             throwError(state, "unknown escape sequence");
           }
           captureStart = captureEnd = state.position;
-        } else if (is_EOL(ch)) {
+        } else if (isEol(ch)) {
           captureSegment(state, captureStart, captureEnd, true);
           writeFoldedLines(state, skipSeparationSpace(state, false, nodeIndent));
           captureStart = captureEnd = state.position;
@@ -7610,14 +7751,30 @@ var require_loader = __commonJS({
           throwError(state, "unexpected end of the document within a double quoted scalar");
         } else {
           state.position++;
-          captureEnd = state.position;
+          if (!isWhiteSpace(ch)) {
+            captureEnd = state.position;
+          }
         }
       }
       throwError(state, "unexpected end of the stream within a double quoted scalar");
     }
     function readFlowCollection(state, nodeIndent) {
-      var readNext = true, _line, _lineStart, _pos, _tag = state.tag, _result, _anchor = state.anchor, following, terminator, isPair, isExplicitPair, isMapping, overridableKeys = /* @__PURE__ */ Object.create(null), keyNode, keyTag, valueNode, ch;
-      ch = state.input.charCodeAt(state.position);
+      let readNext = true;
+      let _line;
+      let _lineStart;
+      let _pos;
+      const _tag = state.tag;
+      let _result;
+      const _anchor = state.anchor;
+      let terminator;
+      let isPair;
+      let isExplicitPair;
+      let isMapping;
+      const overridableKeys = /* @__PURE__ */ Object.create(null);
+      let keyNode;
+      let keyTag;
+      let valueNode;
+      let ch = state.input.charCodeAt(state.position);
       if (ch === 91) {
         terminator = 93;
         isMapping = false;
@@ -7630,7 +7787,7 @@ var require_loader = __commonJS({
         return false;
       }
       if (state.anchor !== null) {
-        state.anchorMap[state.anchor] = _result;
+        storeAnchor(state, state.anchor, _result);
       }
       ch = state.input.charCodeAt(++state.position);
       while (ch !== 0) {
@@ -7651,8 +7808,8 @@ var require_loader = __commonJS({
         keyTag = keyNode = valueNode = null;
         isPair = isExplicitPair = false;
         if (ch === 63) {
-          following = state.input.charCodeAt(state.position + 1);
-          if (is_WS_OR_EOL(following)) {
+          const following = state.input.charCodeAt(state.position + 1);
+          if (isWsOrEol(following)) {
             isPair = isExplicitPair = true;
             state.position++;
             skipSeparationSpace(state, true, nodeIndent);
@@ -7692,8 +7849,15 @@ var require_loader = __commonJS({
       throwError(state, "unexpected end of the stream within a flow collection");
     }
     function readBlockScalar(state, nodeIndent) {
-      var captureStart, folding, chomping = CHOMPING_CLIP, didReadContent = false, detectedIndent = false, textIndent = nodeIndent, emptyLines = 0, atMoreIndented = false, tmp, ch;
-      ch = state.input.charCodeAt(state.position);
+      let folding;
+      let chomping = CHOMPING_CLIP;
+      let didReadContent = false;
+      let detectedIndent = false;
+      let textIndent = nodeIndent;
+      let emptyLines = 0;
+      let atMoreIndented = false;
+      let tmp;
+      let ch = state.input.charCodeAt(state.position);
       if (ch === 124) {
         folding = false;
       } else if (ch === 62) {
@@ -7724,14 +7888,14 @@ var require_loader = __commonJS({
           break;
         }
       }
-      if (is_WHITE_SPACE(ch)) {
+      if (isWhiteSpace(ch)) {
         do {
           ch = state.input.charCodeAt(++state.position);
-        } while (is_WHITE_SPACE(ch));
+        } while (isWhiteSpace(ch));
         if (ch === 35) {
           do {
             ch = state.input.charCodeAt(++state.position);
-          } while (!is_EOL(ch) && ch !== 0);
+          } while (!isEol(ch) && ch !== 0);
         }
       }
       while (ch !== 0) {
@@ -7745,9 +7909,12 @@ var require_loader = __commonJS({
         if (!detectedIndent && state.lineIndent > textIndent) {
           textIndent = state.lineIndent;
         }
-        if (is_EOL(ch)) {
+        if (isEol(ch)) {
           emptyLines++;
           continue;
+        }
+        if (!detectedIndent && textIndent === 0) {
+          throwError(state, "missing indentation for block scalar");
         }
         if (state.lineIndent < textIndent) {
           if (chomping === CHOMPING_KEEP) {
@@ -7760,7 +7927,7 @@ var require_loader = __commonJS({
           break;
         }
         if (folding) {
-          if (is_WHITE_SPACE(ch)) {
+          if (isWhiteSpace(ch)) {
             atMoreIndented = true;
             state.result += common.repeat("\n", didReadContent ? 1 + emptyLines : emptyLines);
           } else if (atMoreIndented) {
@@ -7779,8 +7946,8 @@ var require_loader = __commonJS({
         didReadContent = true;
         detectedIndent = true;
         emptyLines = 0;
-        captureStart = state.position;
-        while (!is_EOL(ch) && ch !== 0) {
+        const captureStart = state.position;
+        while (!isEol(ch) && ch !== 0) {
           ch = state.input.charCodeAt(++state.position);
         }
         captureSegment(state, captureStart, state.position, false);
@@ -7788,12 +7955,15 @@ var require_loader = __commonJS({
       return true;
     }
     function readBlockSequence(state, nodeIndent) {
-      var _line, _tag = state.tag, _anchor = state.anchor, _result = [], following, detected = false, ch;
+      const _tag = state.tag;
+      const _anchor = state.anchor;
+      const _result = [];
+      let detected = false;
       if (state.firstTabInLine !== -1) return false;
       if (state.anchor !== null) {
-        state.anchorMap[state.anchor] = _result;
+        storeAnchor(state, state.anchor, _result);
       }
-      ch = state.input.charCodeAt(state.position);
+      let ch = state.input.charCodeAt(state.position);
       while (ch !== 0) {
         if (state.firstTabInLine !== -1) {
           state.position = state.firstTabInLine;
@@ -7802,8 +7972,8 @@ var require_loader = __commonJS({
         if (ch !== 45) {
           break;
         }
-        following = state.input.charCodeAt(state.position + 1);
-        if (!is_WS_OR_EOL(following)) {
+        const following = state.input.charCodeAt(state.position + 1);
+        if (!isWsOrEol(following)) {
           break;
         }
         detected = true;
@@ -7815,7 +7985,7 @@ var require_loader = __commonJS({
             continue;
           }
         }
-        _line = state.line;
+        const _line = state.line;
         composeNode(state, nodeIndent, CONTEXT_BLOCK_IN, false, true);
         _result.push(state.result);
         skipSeparationSpace(state, true, -1);
@@ -7836,20 +8006,32 @@ var require_loader = __commonJS({
       return false;
     }
     function readBlockMapping(state, nodeIndent, flowIndent) {
-      var following, allowCompact, _line, _keyLine, _keyLineStart, _keyPos, _tag = state.tag, _anchor = state.anchor, _result = {}, overridableKeys = /* @__PURE__ */ Object.create(null), keyTag = null, keyNode = null, valueNode = null, atExplicitKey = false, detected = false, ch;
+      let allowCompact;
+      let _keyLine;
+      let _keyLineStart;
+      let _keyPos;
+      const _tag = state.tag;
+      const _anchor = state.anchor;
+      const _result = {};
+      const overridableKeys = /* @__PURE__ */ Object.create(null);
+      let keyTag = null;
+      let keyNode = null;
+      let valueNode = null;
+      let atExplicitKey = false;
+      let detected = false;
       if (state.firstTabInLine !== -1) return false;
       if (state.anchor !== null) {
-        state.anchorMap[state.anchor] = _result;
+        storeAnchor(state, state.anchor, _result);
       }
-      ch = state.input.charCodeAt(state.position);
+      let ch = state.input.charCodeAt(state.position);
       while (ch !== 0) {
         if (!atExplicitKey && state.firstTabInLine !== -1) {
           state.position = state.firstTabInLine;
           throwError(state, "tab characters must not be used in indentation");
         }
-        following = state.input.charCodeAt(state.position + 1);
-        _line = state.line;
-        if ((ch === 63 || ch === 58) && is_WS_OR_EOL(following)) {
+        const following = state.input.charCodeAt(state.position + 1);
+        const _line = state.line;
+        if ((ch === 63 || ch === 58) && isWsOrEol(following)) {
           if (ch === 63) {
             if (atExplicitKey) {
               storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, null, _keyLine, _keyLineStart, _keyPos);
@@ -7875,12 +8057,12 @@ var require_loader = __commonJS({
           }
           if (state.line === _line) {
             ch = state.input.charCodeAt(state.position);
-            while (is_WHITE_SPACE(ch)) {
+            while (isWhiteSpace(ch)) {
               ch = state.input.charCodeAt(++state.position);
             }
             if (ch === 58) {
               ch = state.input.charCodeAt(++state.position);
-              if (!is_WS_OR_EOL(ch)) {
+              if (!isWsOrEol(ch)) {
                 throwError(state, "a whitespace character is expected after the key-value separator within a block mapping");
               }
               if (atExplicitKey) {
@@ -7945,8 +8127,11 @@ var require_loader = __commonJS({
       return detected;
     }
     function readTagProperty(state) {
-      var _position, isVerbatim = false, isNamed = false, tagHandle, tagName, ch;
-      ch = state.input.charCodeAt(state.position);
+      let isVerbatim = false;
+      let isNamed = false;
+      let tagHandle;
+      let tagName;
+      let ch = state.input.charCodeAt(state.position);
       if (ch !== 33) return false;
       if (state.tag !== null) {
         throwError(state, "duplication of a tag property");
@@ -7962,7 +8147,7 @@ var require_loader = __commonJS({
       } else {
         tagHandle = "!";
       }
-      _position = state.position;
+      let _position = state.position;
       if (isVerbatim) {
         do {
           ch = state.input.charCodeAt(++state.position);
@@ -7974,7 +8159,7 @@ var require_loader = __commonJS({
           throwError(state, "unexpected end of the stream within a verbatim tag");
         }
       } else {
-        while (ch !== 0 && !is_WS_OR_EOL(ch)) {
+        while (ch !== 0 && !isWsOrEol(ch)) {
           if (ch === 33) {
             if (!isNamed) {
               tagHandle = state.input.slice(_position - 1, state.position + 1);
@@ -8016,15 +8201,14 @@ var require_loader = __commonJS({
       return true;
     }
     function readAnchorProperty(state) {
-      var _position, ch;
-      ch = state.input.charCodeAt(state.position);
+      let ch = state.input.charCodeAt(state.position);
       if (ch !== 38) return false;
       if (state.anchor !== null) {
         throwError(state, "duplication of an anchor property");
       }
       ch = state.input.charCodeAt(++state.position);
-      _position = state.position;
-      while (ch !== 0 && !is_WS_OR_EOL(ch) && !is_FLOW_INDICATOR(ch)) {
+      const _position = state.position;
+      while (ch !== 0 && !isWsOrEol(ch) && !isFlowIndicator(ch)) {
         ch = state.input.charCodeAt(++state.position);
       }
       if (state.position === _position) {
@@ -8034,18 +8218,17 @@ var require_loader = __commonJS({
       return true;
     }
     function readAlias(state) {
-      var _position, alias, ch;
-      ch = state.input.charCodeAt(state.position);
+      let ch = state.input.charCodeAt(state.position);
       if (ch !== 42) return false;
       ch = state.input.charCodeAt(++state.position);
-      _position = state.position;
-      while (ch !== 0 && !is_WS_OR_EOL(ch) && !is_FLOW_INDICATOR(ch)) {
+      const _position = state.position;
+      while (ch !== 0 && !isWsOrEol(ch) && !isFlowIndicator(ch)) {
         ch = state.input.charCodeAt(++state.position);
       }
       if (state.position === _position) {
         throwError(state, "name of an alias node must contain at least one character");
       }
-      alias = state.input.slice(_position, state.position);
+      const alias = state.input.slice(_position, state.position);
       if (!_hasOwnProperty.call(state.anchorMap, alias)) {
         throwError(state, 'unidentified alias "' + alias + '"');
       }
@@ -8053,8 +8236,36 @@ var require_loader = __commonJS({
       skipSeparationSpace(state, true, -1);
       return true;
     }
+    function tryReadBlockMappingFromProperty(state, propertyStart, nodeIndent, flowIndent) {
+      const fallbackState = snapshotState(state);
+      beginAnchorTransaction(state);
+      restoreState(state, propertyStart);
+      state.tag = null;
+      state.anchor = null;
+      state.kind = null;
+      state.result = null;
+      if (readBlockMapping(state, nodeIndent, flowIndent) && state.kind === "mapping") {
+        commitAnchorTransaction(state);
+        return true;
+      }
+      rollbackAnchorTransaction(state);
+      restoreState(state, fallbackState);
+      return false;
+    }
     function composeNode(state, parentIndent, nodeContext, allowToSeek, allowCompact) {
-      var allowBlockStyles, allowBlockScalars, allowBlockCollections, indentStatus = 1, atNewLine = false, hasContent = false, typeIndex, typeQuantity, typeList, type, flowIndent, blockIndent;
+      let allowBlockScalars;
+      let allowBlockCollections;
+      let indentStatus = 1;
+      let atNewLine = false;
+      let hasContent = false;
+      let propertyStart = null;
+      let type;
+      let flowIndent;
+      let blockIndent;
+      if (state.depth >= state.maxDepth) {
+        throwError(state, "nesting exceeded maxDepth (" + state.maxDepth + ")");
+      }
+      state.depth += 1;
       if (state.listener !== null) {
         state.listener("open", state);
       }
@@ -8062,7 +8273,7 @@ var require_loader = __commonJS({
       state.anchor = null;
       state.kind = null;
       state.result = null;
-      allowBlockStyles = allowBlockScalars = allowBlockCollections = CONTEXT_BLOCK_OUT === nodeContext || CONTEXT_BLOCK_IN === nodeContext;
+      const allowBlockStyles = allowBlockScalars = allowBlockCollections = CONTEXT_BLOCK_OUT === nodeContext || CONTEXT_BLOCK_IN === nodeContext;
       if (allowToSeek) {
         if (skipSeparationSpace(state, true, -1)) {
           atNewLine = true;
@@ -8076,7 +8287,18 @@ var require_loader = __commonJS({
         }
       }
       if (indentStatus === 1) {
-        while (readTagProperty(state) || readAnchorProperty(state)) {
+        while (true) {
+          const ch = state.input.charCodeAt(state.position);
+          const propertyState = snapshotState(state);
+          if (atNewLine && (ch === 33 && state.tag !== null || ch === 38 && state.anchor !== null)) {
+            break;
+          }
+          if (!readTagProperty(state) && !readAnchorProperty(state)) {
+            break;
+          }
+          if (propertyStart === null) {
+            propertyStart = propertyState;
+          }
           if (skipSeparationSpace(state, true, -1)) {
             atNewLine = true;
             allowBlockCollections = allowBlockStyles;
@@ -8106,7 +8328,15 @@ var require_loader = __commonJS({
           if (allowBlockCollections && (readBlockSequence(state, blockIndent) || readBlockMapping(state, blockIndent, flowIndent)) || readFlowCollection(state, flowIndent)) {
             hasContent = true;
           } else {
-            if (allowBlockScalars && readBlockScalar(state, flowIndent) || readSingleQuotedScalar(state, flowIndent) || readDoubleQuotedScalar(state, flowIndent)) {
+            const ch = state.input.charCodeAt(state.position);
+            if (propertyStart !== null && allowBlockStyles && !allowBlockCollections && ch !== 124 && ch !== 62 && tryReadBlockMappingFromProperty(
+              state,
+              propertyStart,
+              propertyStart.position - propertyStart.lineStart,
+              flowIndent
+            )) {
+              hasContent = true;
+            } else if (allowBlockScalars && readBlockScalar(state, flowIndent) || readSingleQuotedScalar(state, flowIndent) || readDoubleQuotedScalar(state, flowIndent)) {
               hasContent = true;
             } else if (readAlias(state)) {
               hasContent = true;
@@ -8120,7 +8350,7 @@ var require_loader = __commonJS({
               }
             }
             if (state.anchor !== null) {
-              state.anchorMap[state.anchor] = state.result;
+              storeAnchor(state, state.anchor, state.result);
             }
           }
         } else if (indentStatus === 0) {
@@ -8129,19 +8359,19 @@ var require_loader = __commonJS({
       }
       if (state.tag === null) {
         if (state.anchor !== null) {
-          state.anchorMap[state.anchor] = state.result;
+          storeAnchor(state, state.anchor, state.result);
         }
       } else if (state.tag === "?") {
         if (state.result !== null && state.kind !== "scalar") {
           throwError(state, 'unacceptable node kind for !<?> tag; it should be "scalar", not "' + state.kind + '"');
         }
-        for (typeIndex = 0, typeQuantity = state.implicitTypes.length; typeIndex < typeQuantity; typeIndex += 1) {
+        for (let typeIndex = 0, typeQuantity = state.implicitTypes.length; typeIndex < typeQuantity; typeIndex += 1) {
           type = state.implicitTypes[typeIndex];
           if (type.resolve(state.result)) {
             state.result = type.construct(state.result);
             state.tag = type.tag;
             if (state.anchor !== null) {
-              state.anchorMap[state.anchor] = state.result;
+              storeAnchor(state, state.anchor, state.result);
             }
             break;
           }
@@ -8151,8 +8381,8 @@ var require_loader = __commonJS({
           type = state.typeMap[state.kind || "fallback"][state.tag];
         } else {
           type = null;
-          typeList = state.typeMap.multi[state.kind || "fallback"];
-          for (typeIndex = 0, typeQuantity = typeList.length; typeIndex < typeQuantity; typeIndex += 1) {
+          const typeList = state.typeMap.multi[state.kind || "fallback"];
+          for (let typeIndex = 0, typeQuantity = typeList.length; typeIndex < typeQuantity; typeIndex += 1) {
             if (state.tag.slice(0, typeList[typeIndex].tag.length) === typeList[typeIndex].tag) {
               type = typeList[typeIndex];
               break;
@@ -8170,17 +8400,20 @@ var require_loader = __commonJS({
         } else {
           state.result = type.construct(state.result, state.tag);
           if (state.anchor !== null) {
-            state.anchorMap[state.anchor] = state.result;
+            storeAnchor(state, state.anchor, state.result);
           }
         }
       }
       if (state.listener !== null) {
         state.listener("close", state);
       }
+      state.depth -= 1;
       return state.tag !== null || state.anchor !== null || hasContent;
     }
     function readDocument(state) {
-      var documentStart = state.position, _position, directiveName, directiveArgs, hasDirectives = false, ch;
+      const documentStart = state.position;
+      let hasDirectives = false;
+      let ch;
       state.version = null;
       state.checkLineBreaks = state.legacy;
       state.tagMap = /* @__PURE__ */ Object.create(null);
@@ -8193,28 +8426,28 @@ var require_loader = __commonJS({
         }
         hasDirectives = true;
         ch = state.input.charCodeAt(++state.position);
-        _position = state.position;
-        while (ch !== 0 && !is_WS_OR_EOL(ch)) {
+        let _position = state.position;
+        while (ch !== 0 && !isWsOrEol(ch)) {
           ch = state.input.charCodeAt(++state.position);
         }
-        directiveName = state.input.slice(_position, state.position);
-        directiveArgs = [];
+        const directiveName = state.input.slice(_position, state.position);
+        const directiveArgs = [];
         if (directiveName.length < 1) {
           throwError(state, "directive name must not be less than one character in length");
         }
         while (ch !== 0) {
-          while (is_WHITE_SPACE(ch)) {
+          while (isWhiteSpace(ch)) {
             ch = state.input.charCodeAt(++state.position);
           }
           if (ch === 35) {
             do {
               ch = state.input.charCodeAt(++state.position);
-            } while (ch !== 0 && !is_EOL(ch));
+            } while (ch !== 0 && !isEol(ch));
             break;
           }
-          if (is_EOL(ch)) break;
+          if (isEol(ch)) break;
           _position = state.position;
-          while (ch !== 0 && !is_WS_OR_EOL(ch)) {
+          while (ch !== 0 && !isWsOrEol(ch)) {
             ch = state.input.charCodeAt(++state.position);
           }
           directiveArgs.push(state.input.slice(_position, state.position));
@@ -8248,8 +8481,6 @@ var require_loader = __commonJS({
       }
       if (state.position < state.length - 1) {
         throwError(state, "end of the stream or a document separator is expected");
-      } else {
-        return;
       }
     }
     function loadDocuments(input, options) {
@@ -8263,8 +8494,8 @@ var require_loader = __commonJS({
           input = input.slice(1);
         }
       }
-      var state = new State(input, options);
-      var nullpos = input.indexOf("\0");
+      const state = new State(input, options);
+      const nullpos = input.indexOf("\0");
       if (nullpos !== -1) {
         state.position = nullpos;
         throwError(state, "null byte is not allowed in input");
@@ -8284,16 +8515,16 @@ var require_loader = __commonJS({
         options = iterator;
         iterator = null;
       }
-      var documents = loadDocuments(input, options);
+      const documents = loadDocuments(input, options);
       if (typeof iterator !== "function") {
         return documents;
       }
-      for (var index = 0, length = documents.length; index < length; index += 1) {
+      for (let index = 0, length = documents.length; index < length; index += 1) {
         iterator(documents[index]);
       }
     }
     function load(input, options) {
-      var documents = loadDocuments(input, options);
+      const documents = loadDocuments(input, options);
       if (documents.length === 0) {
         return void 0;
       } else if (documents.length === 1) {
@@ -8306,9 +8537,9 @@ var require_loader = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/dumper.js
+// node_modules/js-yaml/lib/dumper.js
 var require_dumper = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/lib/dumper.js"(exports2, module2) {
+  "node_modules/js-yaml/lib/dumper.js"(exports2, module2) {
     "use strict";
     var common = require_common2();
     var YAMLException = require_exception();
@@ -8376,17 +8607,16 @@ var require_dumper = __commonJS({
     ];
     var DEPRECATED_BASE60_SYNTAX = /^[-+]?[0-9_]+(?::[0-9_]+)+(?:\.[0-9_]*)?$/;
     function compileStyleMap(schema, map) {
-      var result, keys, index, length, tag, style, type;
       if (map === null) return {};
-      result = {};
-      keys = Object.keys(map);
-      for (index = 0, length = keys.length; index < length; index += 1) {
-        tag = keys[index];
-        style = String(map[tag]);
+      const result = {};
+      const keys = Object.keys(map);
+      for (let index = 0, length = keys.length; index < length; index += 1) {
+        let tag = keys[index];
+        let style = String(map[tag]);
         if (tag.slice(0, 2) === "!!") {
           tag = "tag:yaml.org,2002:" + tag.slice(2);
         }
-        type = schema.compiledTypeMap["fallback"][tag];
+        const type = schema.compiledTypeMap["fallback"][tag];
         if (type && _hasOwnProperty.call(type.styleAliases, style)) {
           style = type.styleAliases[style];
         }
@@ -8395,8 +8625,9 @@ var require_dumper = __commonJS({
       return result;
     }
     function encodeHex(character) {
-      var string, handle, length;
-      string = character.toString(16).toUpperCase();
+      let handle;
+      let length;
+      const string = character.toString(16).toUpperCase();
       if (character <= 255) {
         handle = "x";
         length = 2;
@@ -8436,9 +8667,13 @@ var require_dumper = __commonJS({
       this.usedDuplicates = null;
     }
     function indentString(string, spaces) {
-      var ind = common.repeat(" ", spaces), position = 0, next = -1, result = "", line, length = string.length;
+      const ind = common.repeat(" ", spaces);
+      let position = 0;
+      let result = "";
+      const length = string.length;
       while (position < length) {
-        next = string.indexOf("\n", position);
+        let line;
+        const next = string.indexOf("\n", position);
         if (next === -1) {
           line = string.slice(position);
           position = length;
@@ -8455,9 +8690,8 @@ var require_dumper = __commonJS({
       return "\n" + common.repeat(" ", state.indent * level);
     }
     function testImplicitResolving(state, str) {
-      var index, length, type;
-      for (index = 0, length = state.implicitTypes.length; index < length; index += 1) {
-        type = state.implicitTypes[index];
+      for (let index = 0, length = state.implicitTypes.length; index < length; index += 1) {
+        const type = state.implicitTypes[index];
         if (type.resolve(str)) {
           return true;
         }
@@ -8468,30 +8702,39 @@ var require_dumper = __commonJS({
       return c === CHAR_SPACE || c === CHAR_TAB;
     }
     function isPrintable(c) {
-      return 32 <= c && c <= 126 || 161 <= c && c <= 55295 && c !== 8232 && c !== 8233 || 57344 <= c && c <= 65533 && c !== CHAR_BOM || 65536 <= c && c <= 1114111;
+      return c >= 32 && c <= 126 || c >= 161 && c <= 55295 && c !== 8232 && c !== 8233 || c >= 57344 && c <= 65533 && c !== CHAR_BOM || c >= 65536 && c <= 1114111;
     }
     function isNsCharOrWhitespace(c) {
-      return isPrintable(c) && c !== CHAR_BOM && c !== CHAR_CARRIAGE_RETURN && c !== CHAR_LINE_FEED;
+      return isPrintable(c) && c !== CHAR_BOM && // - b-char
+      c !== CHAR_CARRIAGE_RETURN && c !== CHAR_LINE_FEED;
     }
     function isPlainSafe(c, prev, inblock) {
-      var cIsNsCharOrWhitespace = isNsCharOrWhitespace(c);
-      var cIsNsChar = cIsNsCharOrWhitespace && !isWhitespace(c);
+      const cIsNsCharOrWhitespace = isNsCharOrWhitespace(c);
+      const cIsNsChar = cIsNsCharOrWhitespace && !isWhitespace(c);
       return (
         // ns-plain-safe
-        (inblock ? (
-          // c = flow-in
-          cIsNsCharOrWhitespace
-        ) : cIsNsCharOrWhitespace && c !== CHAR_COMMA && c !== CHAR_LEFT_SQUARE_BRACKET && c !== CHAR_RIGHT_SQUARE_BRACKET && c !== CHAR_LEFT_CURLY_BRACKET && c !== CHAR_RIGHT_CURLY_BRACKET) && c !== CHAR_SHARP && !(prev === CHAR_COLON && !cIsNsChar) || isNsCharOrWhitespace(prev) && !isWhitespace(prev) && c === CHAR_SHARP || prev === CHAR_COLON && cIsNsChar
+        (inblock ? cIsNsCharOrWhitespace : cIsNsCharOrWhitespace && // - c-flow-indicator
+        c !== CHAR_COMMA && c !== CHAR_LEFT_SQUARE_BRACKET && c !== CHAR_RIGHT_SQUARE_BRACKET && c !== CHAR_LEFT_CURLY_BRACKET && c !== CHAR_RIGHT_CURLY_BRACKET) && // ns-plain-char
+        c !== CHAR_SHARP && // false on '#'
+        !(prev === CHAR_COLON && !cIsNsChar) || // false on ': '
+        isNsCharOrWhitespace(prev) && !isWhitespace(prev) && c === CHAR_SHARP || // change to true on '[^ ]#'
+        prev === CHAR_COLON && cIsNsChar
       );
     }
     function isPlainSafeFirst(c) {
-      return isPrintable(c) && c !== CHAR_BOM && !isWhitespace(c) && c !== CHAR_MINUS && c !== CHAR_QUESTION && c !== CHAR_COLON && c !== CHAR_COMMA && c !== CHAR_LEFT_SQUARE_BRACKET && c !== CHAR_RIGHT_SQUARE_BRACKET && c !== CHAR_LEFT_CURLY_BRACKET && c !== CHAR_RIGHT_CURLY_BRACKET && c !== CHAR_SHARP && c !== CHAR_AMPERSAND && c !== CHAR_ASTERISK && c !== CHAR_EXCLAMATION && c !== CHAR_VERTICAL_LINE && c !== CHAR_EQUALS && c !== CHAR_GREATER_THAN && c !== CHAR_SINGLE_QUOTE && c !== CHAR_DOUBLE_QUOTE && c !== CHAR_PERCENT && c !== CHAR_COMMERCIAL_AT && c !== CHAR_GRAVE_ACCENT;
+      return isPrintable(c) && c !== CHAR_BOM && !isWhitespace(c) && // - s-white
+      // - (c-indicator ::=
+      // “-” | “?” | “:” | “,” | “[” | “]” | “{” | “}”
+      c !== CHAR_MINUS && c !== CHAR_QUESTION && c !== CHAR_COLON && c !== CHAR_COMMA && c !== CHAR_LEFT_SQUARE_BRACKET && c !== CHAR_RIGHT_SQUARE_BRACKET && c !== CHAR_LEFT_CURLY_BRACKET && c !== CHAR_RIGHT_CURLY_BRACKET && // | “#” | “&” | “*” | “!” | “|” | “=” | “>” | “'” | “"”
+      c !== CHAR_SHARP && c !== CHAR_AMPERSAND && c !== CHAR_ASTERISK && c !== CHAR_EXCLAMATION && c !== CHAR_VERTICAL_LINE && c !== CHAR_EQUALS && c !== CHAR_GREATER_THAN && c !== CHAR_SINGLE_QUOTE && c !== CHAR_DOUBLE_QUOTE && // | “%” | “@” | “`”)
+      c !== CHAR_PERCENT && c !== CHAR_COMMERCIAL_AT && c !== CHAR_GRAVE_ACCENT;
     }
     function isPlainSafeLast(c) {
       return !isWhitespace(c) && c !== CHAR_COLON;
     }
     function codePointAt(string, pos) {
-      var first = string.charCodeAt(pos), second;
+      const first = string.charCodeAt(pos);
+      let second;
       if (first >= 55296 && first <= 56319 && pos + 1 < string.length) {
         second = string.charCodeAt(pos + 1);
         if (second >= 56320 && second <= 57343) {
@@ -8501,7 +8744,7 @@ var require_dumper = __commonJS({
       return first;
     }
     function needIndentIndicator(string) {
-      var leadingSpaceRe = /^\n* /;
+      const leadingSpaceRe = /^\n* /;
       return leadingSpaceRe.test(string);
     }
     var STYLE_PLAIN = 1;
@@ -8510,14 +8753,14 @@ var require_dumper = __commonJS({
     var STYLE_FOLDED = 4;
     var STYLE_DOUBLE = 5;
     function chooseScalarStyle(string, singleLineOnly, indentPerLevel, lineWidth, testAmbiguousType, quotingType, forceQuotes, inblock) {
-      var i;
-      var char = 0;
-      var prevChar = null;
-      var hasLineBreak = false;
-      var hasFoldableLine = false;
-      var shouldTrackWidth = lineWidth !== -1;
-      var previousLineBreak = -1;
-      var plain = isPlainSafeFirst(codePointAt(string, 0)) && isPlainSafeLast(codePointAt(string, string.length - 1));
+      let i;
+      let char = 0;
+      let prevChar = null;
+      let hasLineBreak = false;
+      let hasFoldableLine = false;
+      const shouldTrackWidth = lineWidth !== -1;
+      let previousLineBreak = -1;
+      let plain = isPlainSafeFirst(codePointAt(string, 0)) && isPlainSafeLast(codePointAt(string, string.length - 1));
       if (singleLineOnly || forceQuotes) {
         for (i = 0; i < string.length; char >= 65536 ? i += 2 : i++) {
           char = codePointAt(string, i);
@@ -8569,9 +8812,10 @@ var require_dumper = __commonJS({
             return state.quotingType === QUOTING_TYPE_DOUBLE ? '"' + string + '"' : "'" + string + "'";
           }
         }
-        var indent = state.indent * Math.max(1, level);
-        var lineWidth = state.lineWidth === -1 ? -1 : Math.max(Math.min(state.lineWidth, 40), state.lineWidth - indent);
-        var singleLineOnly = iskey || state.flowLevel > -1 && level >= state.flowLevel;
+        const indent = state.indent * Math.max(1, level);
+        const lineWidth = state.lineWidth === -1 ? -1 : Math.max(Math.min(state.lineWidth, 40), state.lineWidth - indent);
+        const singleLineOnly = iskey || // No block styles in flow mode.
+        state.flowLevel > -1 && level >= state.flowLevel;
         function testAmbiguity(string2) {
           return testImplicitResolving(state, string2);
         }
@@ -8601,28 +8845,29 @@ var require_dumper = __commonJS({
       })();
     }
     function blockHeader(string, indentPerLevel) {
-      var indentIndicator = needIndentIndicator(string) ? String(indentPerLevel) : "";
-      var clip = string[string.length - 1] === "\n";
-      var keep = clip && (string[string.length - 2] === "\n" || string === "\n");
-      var chomp = keep ? "+" : clip ? "" : "-";
+      const indentIndicator = needIndentIndicator(string) ? String(indentPerLevel) : "";
+      const clip = string[string.length - 1] === "\n";
+      const keep = clip && (string[string.length - 2] === "\n" || string === "\n");
+      const chomp = keep ? "+" : clip ? "" : "-";
       return indentIndicator + chomp + "\n";
     }
     function dropEndingNewline(string) {
       return string[string.length - 1] === "\n" ? string.slice(0, -1) : string;
     }
     function foldString(string, width) {
-      var lineRe = /(\n+)([^\n]*)/g;
-      var result = (function() {
-        var nextLF = string.indexOf("\n");
+      const lineRe = /(\n+)([^\n]*)/g;
+      let result = (function() {
+        let nextLF = string.indexOf("\n");
         nextLF = nextLF !== -1 ? nextLF : string.length;
         lineRe.lastIndex = nextLF;
         return foldLine(string.slice(0, nextLF), width);
       })();
-      var prevMoreIndented = string[0] === "\n" || string[0] === " ";
-      var moreIndented;
-      var match;
+      let prevMoreIndented = string[0] === "\n" || string[0] === " ";
+      let moreIndented;
+      let match;
       while (match = lineRe.exec(string)) {
-        var prefix = match[1], line = match[2];
+        const prefix = match[1];
+        const line = match[2];
         moreIndented = line[0] === " ";
         result += prefix + (!prevMoreIndented && !moreIndented && line !== "" ? "\n" : "") + foldLine(line, width);
         prevMoreIndented = moreIndented;
@@ -8631,10 +8876,13 @@ var require_dumper = __commonJS({
     }
     function foldLine(line, width) {
       if (line === "" || line[0] === " ") return line;
-      var breakRe = / [^ ]/g;
-      var match;
-      var start = 0, end, curr = 0, next = 0;
-      var result = "";
+      const breakRe = / [^ ]/g;
+      let match;
+      let start = 0;
+      let end;
+      let curr = 0;
+      let next = 0;
+      let result = "";
       while (match = breakRe.exec(line)) {
         next = match.index;
         if (next - start > width) {
@@ -8653,12 +8901,11 @@ var require_dumper = __commonJS({
       return result.slice(1);
     }
     function escapeString(string) {
-      var result = "";
-      var char = 0;
-      var escapeSeq;
-      for (var i = 0; i < string.length; char >= 65536 ? i += 2 : i++) {
+      let result = "";
+      let char = 0;
+      for (let i = 0; i < string.length; char >= 65536 ? i += 2 : i++) {
         char = codePointAt(string, i);
-        escapeSeq = ESCAPE_SEQUENCES[char];
+        const escapeSeq = ESCAPE_SEQUENCES[char];
         if (!escapeSeq && isPrintable(char)) {
           result += string[i];
           if (char >= 65536) result += string[i + 1];
@@ -8669,9 +8916,10 @@ var require_dumper = __commonJS({
       return result;
     }
     function writeFlowSequence(state, level, object) {
-      var _result = "", _tag = state.tag, index, length, value;
-      for (index = 0, length = object.length; index < length; index += 1) {
-        value = object[index];
+      let _result = "";
+      const _tag = state.tag;
+      for (let index = 0, length = object.length; index < length; index += 1) {
+        let value = object[index];
         if (state.replacer) {
           value = state.replacer.call(object, String(index), value);
         }
@@ -8684,9 +8932,10 @@ var require_dumper = __commonJS({
       state.dump = "[" + _result + "]";
     }
     function writeBlockSequence(state, level, object, compact) {
-      var _result = "", _tag = state.tag, index, length, value;
-      for (index = 0, length = object.length; index < length; index += 1) {
-        value = object[index];
+      let _result = "";
+      const _tag = state.tag;
+      for (let index = 0, length = object.length; index < length; index += 1) {
+        let value = object[index];
         if (state.replacer) {
           value = state.replacer.call(object, String(index), value);
         }
@@ -8706,13 +8955,15 @@ var require_dumper = __commonJS({
       state.dump = _result || "[]";
     }
     function writeFlowMapping(state, level, object) {
-      var _result = "", _tag = state.tag, objectKeyList = Object.keys(object), index, length, objectKey, objectValue, pairBuffer;
-      for (index = 0, length = objectKeyList.length; index < length; index += 1) {
-        pairBuffer = "";
+      let _result = "";
+      const _tag = state.tag;
+      const objectKeyList = Object.keys(object);
+      for (let index = 0, length = objectKeyList.length; index < length; index += 1) {
+        let pairBuffer = "";
         if (_result !== "") pairBuffer += ", ";
         if (state.condenseFlow) pairBuffer += '"';
-        objectKey = objectKeyList[index];
-        objectValue = object[objectKey];
+        const objectKey = objectKeyList[index];
+        let objectValue = object[objectKey];
         if (state.replacer) {
           objectValue = state.replacer.call(object, objectKey, objectValue);
         }
@@ -8731,7 +8982,9 @@ var require_dumper = __commonJS({
       state.dump = "{" + _result + "}";
     }
     function writeBlockMapping(state, level, object, compact) {
-      var _result = "", _tag = state.tag, objectKeyList = Object.keys(object), index, length, objectKey, objectValue, explicitPair, pairBuffer;
+      let _result = "";
+      const _tag = state.tag;
+      const objectKeyList = Object.keys(object);
       if (state.sortKeys === true) {
         objectKeyList.sort();
       } else if (typeof state.sortKeys === "function") {
@@ -8739,20 +8992,20 @@ var require_dumper = __commonJS({
       } else if (state.sortKeys) {
         throw new YAMLException("sortKeys must be a boolean or a function");
       }
-      for (index = 0, length = objectKeyList.length; index < length; index += 1) {
-        pairBuffer = "";
+      for (let index = 0, length = objectKeyList.length; index < length; index += 1) {
+        let pairBuffer = "";
         if (!compact || _result !== "") {
           pairBuffer += generateNextLine(state, level);
         }
-        objectKey = objectKeyList[index];
-        objectValue = object[objectKey];
+        const objectKey = objectKeyList[index];
+        let objectValue = object[objectKey];
         if (state.replacer) {
           objectValue = state.replacer.call(object, objectKey, objectValue);
         }
         if (!writeNode(state, level + 1, objectKey, true, true, true)) {
           continue;
         }
-        explicitPair = state.tag !== null && state.tag !== "?" || state.dump && state.dump.length > 1024;
+        const explicitPair = state.tag !== null && state.tag !== "?" || state.dump && state.dump.length > 1024;
         if (explicitPair) {
           if (state.dump && CHAR_LINE_FEED === state.dump.charCodeAt(0)) {
             pairBuffer += "?";
@@ -8779,10 +9032,9 @@ var require_dumper = __commonJS({
       state.dump = _result || "{}";
     }
     function detectType(state, object, explicit) {
-      var _result, typeList, index, length, type, style;
-      typeList = explicit ? state.explicitTypes : state.implicitTypes;
-      for (index = 0, length = typeList.length; index < length; index += 1) {
-        type = typeList[index];
+      const typeList = explicit ? state.explicitTypes : state.implicitTypes;
+      for (let index = 0, length = typeList.length; index < length; index += 1) {
+        const type = typeList[index];
         if ((type.instanceOf || type.predicate) && (!type.instanceOf || typeof object === "object" && object instanceof type.instanceOf) && (!type.predicate || type.predicate(object))) {
           if (explicit) {
             if (type.multi && type.representName) {
@@ -8794,7 +9046,8 @@ var require_dumper = __commonJS({
             state.tag = "?";
           }
           if (type.represent) {
-            style = state.styleMap[type.tag] || type.defaultStyle;
+            const style = state.styleMap[type.tag] || type.defaultStyle;
+            let _result;
             if (_toString.call(type.represent) === "[object Function]") {
               _result = type.represent(object, style);
             } else if (_hasOwnProperty.call(type.represent, style)) {
@@ -8815,13 +9068,14 @@ var require_dumper = __commonJS({
       if (!detectType(state, object, false)) {
         detectType(state, object, true);
       }
-      var type = _toString.call(state.dump);
-      var inblock = block;
-      var tagStr;
+      const type = _toString.call(state.dump);
+      const inblock = block;
       if (block) {
         block = state.flowLevel < 0 || state.flowLevel > level;
       }
-      var objectOrArray = type === "[object Object]" || type === "[object Array]", duplicateIndex, duplicate;
+      const objectOrArray = type === "[object Object]" || type === "[object Array]";
+      let duplicateIndex;
+      let duplicate;
       if (objectOrArray) {
         duplicateIndex = state.duplicates.indexOf(object);
         duplicate = duplicateIndex !== -1;
@@ -8874,7 +9128,7 @@ var require_dumper = __commonJS({
           throw new YAMLException("unacceptable kind of an object to dump " + type);
         }
         if (state.tag !== null && state.tag !== "?") {
-          tagStr = encodeURI(
+          let tagStr = encodeURI(
             state.tag[0] === "!" ? state.tag.slice(1) : state.tag
           ).replace(/!/g, "%21");
           if (state.tag[0] === "!") {
@@ -8890,17 +9144,18 @@ var require_dumper = __commonJS({
       return true;
     }
     function getDuplicateReferences(object, state) {
-      var objects = [], duplicatesIndexes = [], index, length;
+      const objects = [];
+      const duplicatesIndexes = [];
       inspectNode(object, objects, duplicatesIndexes);
-      for (index = 0, length = duplicatesIndexes.length; index < length; index += 1) {
+      const length = duplicatesIndexes.length;
+      for (let index = 0; index < length; index += 1) {
         state.duplicates.push(objects[duplicatesIndexes[index]]);
       }
       state.usedDuplicates = new Array(length);
     }
     function inspectNode(object, objects, duplicatesIndexes) {
-      var objectKeyList, index, length;
       if (object !== null && typeof object === "object") {
-        index = objects.indexOf(object);
+        const index = objects.indexOf(object);
         if (index !== -1) {
           if (duplicatesIndexes.indexOf(index) === -1) {
             duplicatesIndexes.push(index);
@@ -8908,13 +9163,13 @@ var require_dumper = __commonJS({
         } else {
           objects.push(object);
           if (Array.isArray(object)) {
-            for (index = 0, length = object.length; index < length; index += 1) {
-              inspectNode(object[index], objects, duplicatesIndexes);
+            for (let i = 0, length = object.length; i < length; i += 1) {
+              inspectNode(object[i], objects, duplicatesIndexes);
             }
           } else {
-            objectKeyList = Object.keys(object);
-            for (index = 0, length = objectKeyList.length; index < length; index += 1) {
-              inspectNode(object[objectKeyList[index]], objects, duplicatesIndexes);
+            const objectKeyList = Object.keys(object);
+            for (let i = 0, length = objectKeyList.length; i < length; i += 1) {
+              inspectNode(object[objectKeyList[i]], objects, duplicatesIndexes);
             }
           }
         }
@@ -8922,9 +9177,9 @@ var require_dumper = __commonJS({
     }
     function dump(input, options) {
       options = options || {};
-      var state = new State(options);
+      const state = new State(options);
       if (!state.noRefs) getDuplicateReferences(input, state);
-      var value = input;
+      let value = input;
       if (state.replacer) {
         value = state.replacer.call({ "": value }, "", value);
       }
@@ -8935,9 +9190,9 @@ var require_dumper = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/index.js
+// node_modules/js-yaml/index.js
 var require_js_yaml = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/js-yaml@4.1.1/node_modules/js-yaml/index.js"(exports2, module2) {
+  "node_modules/js-yaml/index.js"(exports2, module2) {
     "use strict";
     var loader = require_loader();
     var dumper = require_dumper();
@@ -8977,9 +9232,9 @@ var require_js_yaml = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/lazy-val@1.0.5/node_modules/lazy-val/out/main.js
+// node_modules/lazy-val/out/main.js
 var require_main = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/lazy-val@1.0.5/node_modules/lazy-val/out/main.js"(exports2) {
+  "node_modules/lazy-val/out/main.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.Lazy = void 0;
@@ -9008,9 +9263,9 @@ var require_main = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/constants.js
+// node_modules/electron-updater/node_modules/semver/internal/constants.js
 var require_constants = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/constants.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/internal/constants.js"(exports2, module2) {
     "use strict";
     var SEMVER_SPEC_VERSION = "2.0.0";
     var MAX_LENGTH = 256;
@@ -9040,9 +9295,9 @@ var require_constants = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/debug.js
+// node_modules/electron-updater/node_modules/semver/internal/debug.js
 var require_debug = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/debug.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/internal/debug.js"(exports2, module2) {
     "use strict";
     var debug = typeof process === "object" && process.env && process.env.NODE_DEBUG && /\bsemver\b/i.test(process.env.NODE_DEBUG) ? (...args) => console.error("SEMVER", ...args) : () => {
     };
@@ -9050,9 +9305,9 @@ var require_debug = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/re.js
+// node_modules/electron-updater/node_modules/semver/internal/re.js
 var require_re = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/re.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/internal/re.js"(exports2, module2) {
     "use strict";
     var {
       MAX_SAFE_COMPONENT_LENGTH,
@@ -9138,9 +9393,9 @@ var require_re = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/parse-options.js
+// node_modules/electron-updater/node_modules/semver/internal/parse-options.js
 var require_parse_options = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/parse-options.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/internal/parse-options.js"(exports2, module2) {
     "use strict";
     var looseOption = Object.freeze({ loose: true });
     var emptyOpts = Object.freeze({});
@@ -9157,9 +9412,9 @@ var require_parse_options = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/identifiers.js
+// node_modules/electron-updater/node_modules/semver/internal/identifiers.js
 var require_identifiers = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/identifiers.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/internal/identifiers.js"(exports2, module2) {
     "use strict";
     var numeric = /^[0-9]+$/;
     var compareIdentifiers = (a, b) => {
@@ -9182,9 +9437,9 @@ var require_identifiers = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/classes/semver.js
+// node_modules/electron-updater/node_modules/semver/classes/semver.js
 var require_semver = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/classes/semver.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/classes/semver.js"(exports2, module2) {
     "use strict";
     var debug = require_debug();
     var { MAX_LENGTH, MAX_SAFE_INTEGER } = require_constants();
@@ -9461,9 +9716,9 @@ var require_semver = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/parse.js
+// node_modules/electron-updater/node_modules/semver/functions/parse.js
 var require_parse = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/parse.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var parse = (version, options, throwErrors = false) => {
@@ -9483,9 +9738,9 @@ var require_parse = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/valid.js
+// node_modules/electron-updater/node_modules/semver/functions/valid.js
 var require_valid = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/valid.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
     var parse = require_parse();
     var valid = (version, options) => {
@@ -9496,9 +9751,9 @@ var require_valid = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/clean.js
+// node_modules/electron-updater/node_modules/semver/functions/clean.js
 var require_clean = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/clean.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
     var parse = require_parse();
     var clean = (version, options) => {
@@ -9509,9 +9764,9 @@ var require_clean = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/inc.js
+// node_modules/electron-updater/node_modules/semver/functions/inc.js
 var require_inc = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/inc.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/inc.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var inc = (version, release, options, identifier, identifierBase) => {
@@ -9533,9 +9788,9 @@ var require_inc = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/diff.js
+// node_modules/electron-updater/node_modules/semver/functions/diff.js
 var require_diff = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/diff.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/diff.js"(exports2, module2) {
     "use strict";
     var parse = require_parse();
     var diff = (version1, version2) => {
@@ -9577,9 +9832,9 @@ var require_diff = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/major.js
+// node_modules/electron-updater/node_modules/semver/functions/major.js
 var require_major = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/major.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/major.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var major = (a, loose) => new SemVer(a, loose).major;
@@ -9587,9 +9842,9 @@ var require_major = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/minor.js
+// node_modules/electron-updater/node_modules/semver/functions/minor.js
 var require_minor = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/minor.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/minor.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var minor = (a, loose) => new SemVer(a, loose).minor;
@@ -9597,9 +9852,9 @@ var require_minor = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/patch.js
+// node_modules/electron-updater/node_modules/semver/functions/patch.js
 var require_patch = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/patch.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/patch.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var patch = (a, loose) => new SemVer(a, loose).patch;
@@ -9607,9 +9862,9 @@ var require_patch = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/prerelease.js
+// node_modules/electron-updater/node_modules/semver/functions/prerelease.js
 var require_prerelease = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/prerelease.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
     var parse = require_parse();
     var prerelease = (version, options) => {
@@ -9620,9 +9875,9 @@ var require_prerelease = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/compare.js
+// node_modules/electron-updater/node_modules/semver/functions/compare.js
 var require_compare = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/compare.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/compare.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var compare = (a, b, loose) => new SemVer(a, loose).compare(new SemVer(b, loose));
@@ -9630,9 +9885,9 @@ var require_compare = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/rcompare.js
+// node_modules/electron-updater/node_modules/semver/functions/rcompare.js
 var require_rcompare = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/rcompare.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/rcompare.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var rcompare = (a, b, loose) => compare(b, a, loose);
@@ -9640,9 +9895,9 @@ var require_rcompare = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/compare-loose.js
+// node_modules/electron-updater/node_modules/semver/functions/compare-loose.js
 var require_compare_loose = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/compare-loose.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/compare-loose.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var compareLoose = (a, b) => compare(a, b, true);
@@ -9650,9 +9905,9 @@ var require_compare_loose = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/compare-build.js
+// node_modules/electron-updater/node_modules/semver/functions/compare-build.js
 var require_compare_build = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/compare-build.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/compare-build.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var compareBuild = (a, b, loose) => {
@@ -9664,9 +9919,9 @@ var require_compare_build = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/sort.js
+// node_modules/electron-updater/node_modules/semver/functions/sort.js
 var require_sort = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/sort.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/sort.js"(exports2, module2) {
     "use strict";
     var compareBuild = require_compare_build();
     var sort = (list, loose) => list.sort((a, b) => compareBuild(a, b, loose));
@@ -9674,9 +9929,9 @@ var require_sort = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/rsort.js
+// node_modules/electron-updater/node_modules/semver/functions/rsort.js
 var require_rsort = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/rsort.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/rsort.js"(exports2, module2) {
     "use strict";
     var compareBuild = require_compare_build();
     var rsort = (list, loose) => list.sort((a, b) => compareBuild(b, a, loose));
@@ -9684,9 +9939,9 @@ var require_rsort = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/gt.js
+// node_modules/electron-updater/node_modules/semver/functions/gt.js
 var require_gt = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/gt.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/gt.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var gt = (a, b, loose) => compare(a, b, loose) > 0;
@@ -9694,9 +9949,9 @@ var require_gt = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/lt.js
+// node_modules/electron-updater/node_modules/semver/functions/lt.js
 var require_lt = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/lt.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/lt.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var lt = (a, b, loose) => compare(a, b, loose) < 0;
@@ -9704,9 +9959,9 @@ var require_lt = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/eq.js
+// node_modules/electron-updater/node_modules/semver/functions/eq.js
 var require_eq = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/eq.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/eq.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var eq = (a, b, loose) => compare(a, b, loose) === 0;
@@ -9714,9 +9969,9 @@ var require_eq = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/neq.js
+// node_modules/electron-updater/node_modules/semver/functions/neq.js
 var require_neq = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/neq.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/neq.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var neq = (a, b, loose) => compare(a, b, loose) !== 0;
@@ -9724,9 +9979,9 @@ var require_neq = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/gte.js
+// node_modules/electron-updater/node_modules/semver/functions/gte.js
 var require_gte = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/gte.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/gte.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var gte = (a, b, loose) => compare(a, b, loose) >= 0;
@@ -9734,9 +9989,9 @@ var require_gte = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/lte.js
+// node_modules/electron-updater/node_modules/semver/functions/lte.js
 var require_lte = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/lte.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/lte.js"(exports2, module2) {
     "use strict";
     var compare = require_compare();
     var lte = (a, b, loose) => compare(a, b, loose) <= 0;
@@ -9744,9 +9999,9 @@ var require_lte = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/cmp.js
+// node_modules/electron-updater/node_modules/semver/functions/cmp.js
 var require_cmp = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/cmp.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/cmp.js"(exports2, module2) {
     "use strict";
     var eq = require_eq();
     var neq = require_neq();
@@ -9794,9 +10049,9 @@ var require_cmp = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/coerce.js
+// node_modules/electron-updater/node_modules/semver/functions/coerce.js
 var require_coerce = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/coerce.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/coerce.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var parse = require_parse();
@@ -9840,9 +10095,9 @@ var require_coerce = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/lrucache.js
+// node_modules/electron-updater/node_modules/semver/internal/lrucache.js
 var require_lrucache = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/internal/lrucache.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/internal/lrucache.js"(exports2, module2) {
     "use strict";
     var LRUCache = class {
       constructor() {
@@ -9878,9 +10133,9 @@ var require_lrucache = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/classes/range.js
+// node_modules/electron-updater/node_modules/semver/classes/range.js
 var require_range = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/classes/range.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/classes/range.js"(exports2, module2) {
     "use strict";
     var SPACE_CHARACTERS = /\s+/g;
     var Range = class _Range {
@@ -10255,9 +10510,9 @@ var require_range = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/classes/comparator.js
+// node_modules/electron-updater/node_modules/semver/classes/comparator.js
 var require_comparator = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/classes/comparator.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/classes/comparator.js"(exports2, module2) {
     "use strict";
     var ANY = /* @__PURE__ */ Symbol("SemVer ANY");
     var Comparator = class _Comparator {
@@ -10368,9 +10623,9 @@ var require_comparator = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/satisfies.js
+// node_modules/electron-updater/node_modules/semver/functions/satisfies.js
 var require_satisfies = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/functions/satisfies.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/functions/satisfies.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
     var satisfies = (version, range, options) => {
@@ -10385,9 +10640,9 @@ var require_satisfies = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/to-comparators.js
+// node_modules/electron-updater/node_modules/semver/ranges/to-comparators.js
 var require_to_comparators = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/to-comparators.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/to-comparators.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
     var toComparators = (range, options) => new Range(range, options).set.map((comp) => comp.map((c) => c.value).join(" ").trim().split(" "));
@@ -10395,9 +10650,9 @@ var require_to_comparators = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/max-satisfying.js
+// node_modules/electron-updater/node_modules/semver/ranges/max-satisfying.js
 var require_max_satisfying = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/max-satisfying.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/max-satisfying.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var Range = require_range();
@@ -10424,9 +10679,9 @@ var require_max_satisfying = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/min-satisfying.js
+// node_modules/electron-updater/node_modules/semver/ranges/min-satisfying.js
 var require_min_satisfying = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/min-satisfying.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/min-satisfying.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var Range = require_range();
@@ -10453,9 +10708,9 @@ var require_min_satisfying = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/min-version.js
+// node_modules/electron-updater/node_modules/semver/ranges/min-version.js
 var require_min_version = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/min-version.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/min-version.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var Range = require_range();
@@ -10512,9 +10767,9 @@ var require_min_version = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/valid.js
+// node_modules/electron-updater/node_modules/semver/ranges/valid.js
 var require_valid2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/valid.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/valid.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
     var validRange = (range, options) => {
@@ -10528,9 +10783,9 @@ var require_valid2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/outside.js
+// node_modules/electron-updater/node_modules/semver/ranges/outside.js
 var require_outside = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/outside.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/outside.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
     var Comparator = require_comparator();
@@ -10597,9 +10852,9 @@ var require_outside = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/gtr.js
+// node_modules/electron-updater/node_modules/semver/ranges/gtr.js
 var require_gtr = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/gtr.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/gtr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
     var gtr = (version, range, options) => outside(version, range, ">", options);
@@ -10607,9 +10862,9 @@ var require_gtr = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/ltr.js
+// node_modules/electron-updater/node_modules/semver/ranges/ltr.js
 var require_ltr = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/ltr.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/ltr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
     var ltr = (version, range, options) => outside(version, range, "<", options);
@@ -10617,9 +10872,9 @@ var require_ltr = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/intersects.js
+// node_modules/electron-updater/node_modules/semver/ranges/intersects.js
 var require_intersects = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/intersects.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/intersects.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
     var intersects = (r1, r2, options) => {
@@ -10631,9 +10886,9 @@ var require_intersects = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/simplify.js
+// node_modules/electron-updater/node_modules/semver/ranges/simplify.js
 var require_simplify = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/simplify.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/simplify.js"(exports2, module2) {
     "use strict";
     var satisfies = require_satisfies();
     var compare = require_compare();
@@ -10681,9 +10936,9 @@ var require_simplify = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/subset.js
+// node_modules/electron-updater/node_modules/semver/ranges/subset.js
 var require_subset = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/ranges/subset.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/ranges/subset.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
     var Comparator = require_comparator();
@@ -10843,9 +11098,9 @@ var require_subset = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/index.js
+// node_modules/electron-updater/node_modules/semver/index.js
 var require_semver2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/semver@7.7.4/node_modules/semver/index.js"(exports2, module2) {
+  "node_modules/electron-updater/node_modules/semver/index.js"(exports2, module2) {
     "use strict";
     var internalRe = require_re();
     var constants = require_constants();
@@ -10938,9 +11193,9 @@ var require_semver2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/lodash.isequal@4.5.0/node_modules/lodash.isequal/index.js
+// node_modules/lodash.isequal/index.js
 var require_lodash = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/lodash.isequal@4.5.0/node_modules/lodash.isequal/index.js"(exports2, module2) {
+  "node_modules/lodash.isequal/index.js"(exports2, module2) {
     var LARGE_ARRAY_SIZE = 200;
     var HASH_UNDEFINED = "__lodash_hash_undefined__";
     var COMPARE_PARTIAL_FLAG = 1;
@@ -11639,9 +11894,9 @@ var require_lodash = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/DownloadedUpdateHelper.js
+// node_modules/electron-updater/out/DownloadedUpdateHelper.js
 var require_DownloadedUpdateHelper = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/DownloadedUpdateHelper.js"(exports2) {
+  "node_modules/electron-updater/out/DownloadedUpdateHelper.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DownloadedUpdateHelper = void 0;
@@ -11803,9 +12058,9 @@ var require_DownloadedUpdateHelper = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/AppAdapter.js
+// node_modules/electron-updater/out/AppAdapter.js
 var require_AppAdapter = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/AppAdapter.js"(exports2) {
+  "node_modules/electron-updater/out/AppAdapter.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.getAppCacheDir = getAppCacheDir;
@@ -11826,9 +12081,9 @@ var require_AppAdapter = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/ElectronAppAdapter.js
+// node_modules/electron-updater/out/ElectronAppAdapter.js
 var require_ElectronAppAdapter = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/ElectronAppAdapter.js"(exports2) {
+  "node_modules/electron-updater/out/ElectronAppAdapter.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ElectronAppAdapter = void 0;
@@ -11873,9 +12128,9 @@ var require_ElectronAppAdapter = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/electronHttpExecutor.js
+// node_modules/electron-updater/out/electronHttpExecutor.js
 var require_electronHttpExecutor = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/electronHttpExecutor.js"(exports2) {
+  "node_modules/electron-updater/out/electronHttpExecutor.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ElectronHttpExecutor = exports2.NET_SESSION_NAME = void 0;
@@ -11949,9 +12204,9 @@ var require_electronHttpExecutor = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/util.js
+// node_modules/electron-updater/out/util.js
 var require_util = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/util.js"(exports2) {
+  "node_modules/electron-updater/out/util.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.newBaseUrl = newBaseUrl;
@@ -11981,9 +12236,9 @@ var require_util = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/lodash.escaperegexp@4.1.2/node_modules/lodash.escaperegexp/index.js
+// node_modules/lodash.escaperegexp/index.js
 var require_lodash2 = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/lodash.escaperegexp@4.1.2/node_modules/lodash.escaperegexp/index.js"(exports2, module2) {
+  "node_modules/lodash.escaperegexp/index.js"(exports2, module2) {
     var INFINITY = 1 / 0;
     var symbolTag = "[object Symbol]";
     var reRegExpChar = /[\\^$.*+?()[\]{}|]/g;
@@ -12023,9 +12278,9 @@ var require_lodash2 = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/Provider.js
+// node_modules/electron-updater/out/providers/Provider.js
 var require_Provider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/Provider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/Provider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.Provider = void 0;
@@ -12165,9 +12420,9 @@ var require_Provider = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/GenericProvider.js
+// node_modules/electron-updater/out/providers/GenericProvider.js
 var require_GenericProvider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/GenericProvider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/GenericProvider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GenericProvider = void 0;
@@ -12218,9 +12473,9 @@ var require_GenericProvider = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/BitbucketProvider.js
+// node_modules/electron-updater/out/providers/BitbucketProvider.js
 var require_BitbucketProvider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/BitbucketProvider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/BitbucketProvider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.BitbucketProvider = void 0;
@@ -12264,9 +12519,9 @@ var require_BitbucketProvider = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/GitHubProvider.js
+// node_modules/electron-updater/out/providers/GitHubProvider.js
 var require_GitHubProvider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/GitHubProvider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/GitHubProvider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GitHubProvider = exports2.BaseGitHubProvider = void 0;
@@ -12480,9 +12735,9 @@ ${feedXml}`, "ERR_UPDATER_INVALID_RELEASE_FEED");
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/GitLabProvider.js
+// node_modules/electron-updater/out/providers/GitLabProvider.js
 var require_GitLabProvider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/GitLabProvider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/GitLabProvider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GitLabProvider = void 0;
@@ -12734,9 +12989,9 @@ var require_GitLabProvider = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/KeygenProvider.js
+// node_modules/electron-updater/out/providers/KeygenProvider.js
 var require_KeygenProvider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/KeygenProvider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/KeygenProvider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.KeygenProvider = void 0;
@@ -12784,9 +13039,9 @@ var require_KeygenProvider = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/PrivateGitHubProvider.js
+// node_modules/electron-updater/out/providers/PrivateGitHubProvider.js
 var require_PrivateGitHubProvider = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providers/PrivateGitHubProvider.js"(exports2) {
+  "node_modules/electron-updater/out/providers/PrivateGitHubProvider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PrivateGitHubProvider = void 0;
@@ -12879,9 +13134,9 @@ var require_PrivateGitHubProvider = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providerFactory.js
+// node_modules/electron-updater/out/providerFactory.js
 var require_providerFactory = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/providerFactory.js"(exports2) {
+  "node_modules/electron-updater/out/providerFactory.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.isUrlProbablySupportMultiRangeRequests = isUrlProbablySupportMultiRangeRequests;
@@ -12950,9 +13205,9 @@ var require_providerFactory = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/downloadPlanBuilder.js
+// node_modules/electron-updater/out/differentialDownloader/downloadPlanBuilder.js
 var require_downloadPlanBuilder = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/downloadPlanBuilder.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/downloadPlanBuilder.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.OperationKind = void 0;
@@ -13059,9 +13314,9 @@ rel: ${lastOperation.start - min} until ${lastOperation.end - min} and ${operati
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/DataSplitter.js
+// node_modules/electron-updater/out/differentialDownloader/DataSplitter.js
 var require_DataSplitter = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/DataSplitter.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/DataSplitter.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DataSplitter = void 0;
@@ -13296,9 +13551,9 @@ var require_DataSplitter = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/multipleRangeDownloader.js
+// node_modules/electron-updater/out/differentialDownloader/multipleRangeDownloader.js
 var require_multipleRangeDownloader = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/multipleRangeDownloader.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/multipleRangeDownloader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.executeTasksUsingMultipleRangeRequests = executeTasksUsingMultipleRangeRequests;
@@ -13429,9 +13684,9 @@ var require_multipleRangeDownloader = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/ProgressDifferentialDownloadCallbackTransform.js
+// node_modules/electron-updater/out/differentialDownloader/ProgressDifferentialDownloadCallbackTransform.js
 var require_ProgressDifferentialDownloadCallbackTransform = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/ProgressDifferentialDownloadCallbackTransform.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/ProgressDifferentialDownloadCallbackTransform.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ProgressDifferentialDownloadCallbackTransform = void 0;
@@ -13520,9 +13775,9 @@ var require_ProgressDifferentialDownloadCallbackTransform = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/DifferentialDownloader.js
+// node_modules/electron-updater/out/differentialDownloader/DifferentialDownloader.js
 var require_DifferentialDownloader = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/DifferentialDownloader.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/DifferentialDownloader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DifferentialDownloader = void 0;
@@ -13769,9 +14024,9 @@ var require_DifferentialDownloader = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/GenericDifferentialDownloader.js
+// node_modules/electron-updater/out/differentialDownloader/GenericDifferentialDownloader.js
 var require_GenericDifferentialDownloader = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/GenericDifferentialDownloader.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/GenericDifferentialDownloader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GenericDifferentialDownloader = void 0;
@@ -13785,9 +14040,9 @@ var require_GenericDifferentialDownloader = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/types.js
+// node_modules/electron-updater/out/types.js
 var require_types = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/types.js"(exports2) {
+  "node_modules/electron-updater/out/types.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.UpdaterSignal = exports2.UPDATE_DOWNLOADED = exports2.DOWNLOAD_PROGRESS = exports2.CancellationToken = void 0;
@@ -13833,9 +14088,9 @@ var require_types = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/AppUpdater.js
+// node_modules/electron-updater/out/AppUpdater.js
 var require_AppUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/AppUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/AppUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.NoOpLogger = exports2.AppUpdater = void 0;
@@ -14475,9 +14730,9 @@ var require_AppUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/BaseUpdater.js
+// node_modules/electron-updater/out/BaseUpdater.js
 var require_BaseUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/BaseUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/BaseUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.BaseUpdater = void 0;
@@ -14620,9 +14875,9 @@ var require_BaseUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/FileWithEmbeddedBlockMapDifferentialDownloader.js
+// node_modules/electron-updater/out/differentialDownloader/FileWithEmbeddedBlockMapDifferentialDownloader.js
 var require_FileWithEmbeddedBlockMapDifferentialDownloader = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/differentialDownloader/FileWithEmbeddedBlockMapDifferentialDownloader.js"(exports2) {
+  "node_modules/electron-updater/out/differentialDownloader/FileWithEmbeddedBlockMapDifferentialDownloader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.FileWithEmbeddedBlockMapDifferentialDownloader = void 0;
@@ -14661,9 +14916,9 @@ var require_FileWithEmbeddedBlockMapDifferentialDownloader = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/AppImageUpdater.js
+// node_modules/electron-updater/out/AppImageUpdater.js
 var require_AppImageUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/AppImageUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/AppImageUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.AppImageUpdater = void 0;
@@ -14774,9 +15029,9 @@ var require_AppImageUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/LinuxUpdater.js
+// node_modules/electron-updater/out/LinuxUpdater.js
 var require_LinuxUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/LinuxUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/LinuxUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.LinuxUpdater = void 0;
@@ -14885,9 +15140,9 @@ var require_LinuxUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/DebUpdater.js
+// node_modules/electron-updater/out/DebUpdater.js
 var require_DebUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/DebUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/DebUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DebUpdater = void 0;
@@ -14969,9 +15224,9 @@ var require_DebUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/PacmanUpdater.js
+// node_modules/electron-updater/out/PacmanUpdater.js
 var require_PacmanUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/PacmanUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/PacmanUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PacmanUpdater = void 0;
@@ -15036,9 +15291,9 @@ var require_PacmanUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/RpmUpdater.js
+// node_modules/electron-updater/out/RpmUpdater.js
 var require_RpmUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/RpmUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/RpmUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.RpmUpdater = void 0;
@@ -15105,9 +15360,9 @@ var require_RpmUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/MacUpdater.js
+// node_modules/electron-updater/out/MacUpdater.js
 var require_MacUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/MacUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/MacUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.MacUpdater = void 0;
@@ -15351,9 +15606,9 @@ var require_MacUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/windowsExecutableCodeSignatureVerifier.js
+// node_modules/electron-updater/out/windowsExecutableCodeSignatureVerifier.js
 var require_windowsExecutableCodeSignatureVerifier = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/windowsExecutableCodeSignatureVerifier.js"(exports2) {
+  "node_modules/electron-updater/out/windowsExecutableCodeSignatureVerifier.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.verifySignature = verifySignature;
@@ -15466,9 +15721,9 @@ var require_windowsExecutableCodeSignatureVerifier = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/NsisUpdater.js
+// node_modules/electron-updater/out/NsisUpdater.js
 var require_NsisUpdater = __commonJS({
-  "../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/NsisUpdater.js"(exports2) {
+  "node_modules/electron-updater/out/NsisUpdater.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.NsisUpdater = void 0;
@@ -15631,7 +15886,7 @@ var require_NsisUpdater = __commonJS({
   }
 });
 
-// ../../../../../tmp/al-muttahida-saas/.pnpm/electron-updater@6.8.11/node_modules/electron-updater/out/main.js
+// node_modules/electron-updater/out/main.js
 var __createBinding = exports && exports.__createBinding || (Object.create ? (function(o, m, k, k2) {
   if (k2 === void 0) k2 = k;
   var desc = Object.getOwnPropertyDescriptor(m, k);

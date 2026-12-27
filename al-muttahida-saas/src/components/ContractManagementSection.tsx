@@ -44,16 +44,17 @@ export default function ContractManagementSection({
 
   const [transferNewCustomerId, setTransferNewCustomerId] = useState('');
   const [transferCustomerSearch, setTransferCustomerSearch] = useState('');
+  const [showTransferCustomerDropdown, setShowTransferCustomerDropdown] = useState(false);
   const [transferMonths, setTransferMonths] = useState(1);
   const [transferStartDate, setTransferStartDate] = useState('');
   const [transferReason, setTransferReason] = useState('');
-  const [transferGuarantor, setTransferGuarantor] = useState({
-    name: '',
-    phone: '',
-    nationalId: '',
-    address: '',
-    relationship: '',
-  });
+  const [transferGuarantors, setTransferGuarantors] = useState<Array<{
+    name: string;
+    phone: string;
+    nationalId: string;
+    address: string;
+    relationship: string;
+  }>>([{ name: '', phone: '', nationalId: '', address: '', relationship: '' }]);
   const [isTransferring, setIsTransferring] = useState(false);
   const [transferFeedback, setTransferFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -64,8 +65,9 @@ export default function ContractManagementSection({
     setTransferFeedback(null);
     setTransferNewCustomerId('');
     setTransferCustomerSearch('');
+    setShowTransferCustomerDropdown(false);
     setTransferReason('');
-    setTransferGuarantor({ name: '', phone: '', nationalId: '', address: '', relationship: '' });
+    setTransferGuarantors([{ name: '', phone: '', nationalId: '', address: '', relationship: '' }]);
 
     const unpaid = (sale.financing?.schedules || []).filter(
       (s) => s.status !== 'paid' && s.status !== 'settled_early',
@@ -131,15 +133,15 @@ export default function ContractManagementSection({
     setIsTransferring(true);
     setTransferFeedback(null);
     try {
-      const hasGuar = Boolean(
-        transferGuarantor.name.trim() || transferGuarantor.phone.trim() || transferGuarantor.nationalId.trim(),
+      const filledGuarantors = transferGuarantors.filter(
+        (g) => g.name.trim() || g.phone.trim() || g.nationalId.trim(),
       );
       const res = await api.transferSaleContract(sale.id, {
         newCustomerId: transferNewCustomerId,
         installmentMonths: Math.max(1, Number(transferMonths) || 1),
         installmentStartDate: transferStartDate || undefined,
         reason: transferReason.trim(),
-        guarantors: hasGuar ? [transferGuarantor, null, null] : undefined,
+        guarantors: filledGuarantors.length > 0 ? filledGuarantors : undefined,
       });
       if (res?.oldSale) onSaleUpdated(res.oldSale);
       if (res?.oldSale && res?.newSale) onContractTransferred?.(res.oldSale, res.newSale);
@@ -387,33 +389,60 @@ export default function ContractManagementSection({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="sm:col-span-2 space-y-1.5">
               <label className="text-[11px] font-bold text-slate-700 block">ابحث واختر العميل الجديد *</label>
-              <input
-                type="text"
-                placeholder="اكتب اسم أو هاتف العميل للتصفية..."
-                value={transferCustomerSearch}
-                onChange={(e) => setTransferCustomerSearch(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium outline-none focus:border-indigo-500"
-              />
-              <select
-                value={transferNewCustomerId}
-                onChange={(e) => setTransferNewCustomerId(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-500"
-              >
-                <option value="">-- اختر العميل الجديد --</option>
-                {customers
-                  .filter((c) => {
-                    if (c.id === sale.customerId) return false;
-                    const q = transferCustomerSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return c.name.toLowerCase().includes(q) || (c.phone || '').includes(q);
-                  })
-                  .slice(0, 60)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} {c.phone ? `— ${c.phone}` : ''}
-                    </option>
-                  ))}
-              </select>
+              <div className="relative w-full">
+                <input
+                  type="text"
+                  autoComplete="off"
+                  placeholder="اكتب اسم العميل أو رقم الهاتف..."
+                  value={transferCustomerSearch}
+                  onClick={() => setShowTransferCustomerDropdown(true)}
+                  onBlur={() => setShowTransferCustomerDropdown(false)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTransferCustomerSearch(val);
+                    setShowTransferCustomerDropdown(true);
+                    if (transferNewCustomerId) {
+                      const current = customers.find((c) => c.id === transferNewCustomerId);
+                      if (!current || current.name !== val) {
+                        setTransferNewCustomerId('');
+                      }
+                    }
+                  }}
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                />
+                {showTransferCustomerDropdown && (
+                  <div className="absolute right-0 left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 max-h-52 overflow-y-auto divide-y divide-slate-100">
+                    {customers
+                      .filter((c) => {
+                        if (c.id === sale.customerId) return false;
+                        const q = transferCustomerSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return c.name.toLowerCase().includes(q) || (c.phone || '').includes(q);
+                      })
+                      .slice(0, 40)
+                      .map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setTransferNewCustomerId(c.id);
+                            setTransferCustomerSearch(c.name);
+                            setShowTransferCustomerDropdown(false);
+                          }}
+                          className={`w-full text-right px-3 py-2 text-xs font-bold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            transferNewCustomerId === c.id
+                              ? 'bg-indigo-50 text-indigo-700'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="truncate">{c.name}</span>
+                          {c.phone && <span className="text-[11px] font-medium text-slate-400 shrink-0" dir="ltr">{c.phone}</span>}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -435,36 +464,87 @@ export default function ContractManagementSection({
             </div>
           </div>
 
-          <div className="bg-white border border-indigo-100 rounded-xl p-3 space-y-2">
-            <span className="text-[11px] font-black text-slate-700 block">ضامن العقد الجديد (اختياري)</span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                type="text"
-                placeholder="اسم الضامن"
-                value={transferGuarantor.name}
-                onChange={(e) => setTransferGuarantor((p) => ({ ...p, name: e.target.value }))}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-500"
-              />
-              <input
-                type="tel"
-                placeholder="رقم الهاتف"
-                value={transferGuarantor.phone}
-                onChange={(e) => setTransferGuarantor((p) => ({ ...p, phone: e.target.value.replace(/\D/g, '') }))}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-500"
-              />
-              <input
-                type="text"
-                placeholder="الرقم القومي"
-                value={transferGuarantor.nationalId}
-                onChange={(e) => setTransferGuarantor((p) => ({ ...p, nationalId: e.target.value.replace(/\D/g, '') }))}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-500"
-              />
+          <div className="bg-white border border-indigo-100 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-slate-700">ضامنو العقد الجديد (اختياري)</span>
+              {transferGuarantors.length < 3 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTransferGuarantors((prev) => [
+                      ...prev,
+                      { name: '', phone: '', nationalId: '', address: '', relationship: '' },
+                    ])
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  + إضافة ضامن
+                </button>
+              )}
             </div>
-            <PersonRiskAlert
-              nationalId={transferGuarantor.nationalId}
-              phone={transferGuarantor.phone}
-              context="guarantor"
-            />
+
+            {transferGuarantors.map((g, idx) => (
+              <div key={idx} className="space-y-1.5 pt-2 first:pt-0 border-t first:border-t-0 border-slate-100">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-slate-500">ضامن #{idx + 1}</span>
+                  {transferGuarantors.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTransferGuarantors((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="text-[10px] font-bold text-rose-600 hover:text-rose-700 cursor-pointer"
+                    >
+                      حذف
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="اسم الضامن"
+                    value={g.name}
+                    onChange={(e) =>
+                      setTransferGuarantors((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                      )
+                    }
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    type="tel"
+                    placeholder="رقم الهاتف"
+                    value={g.phone}
+                    onChange={(e) =>
+                      setTransferGuarantors((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, phone: e.target.value.replace(/\D/g, '') } : item,
+                        ),
+                      )
+                    }
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    type="text"
+                    placeholder="الرقم القومي"
+                    value={g.nationalId}
+                    onChange={(e) =>
+                      setTransferGuarantors((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, nationalId: e.target.value.replace(/\D/g, '') } : item,
+                        ),
+                      )
+                    }
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <PersonRiskAlert
+                  nationalId={g.nationalId}
+                  phone={g.phone}
+                  context="guarantor"
+                />
+              </div>
+            ))}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

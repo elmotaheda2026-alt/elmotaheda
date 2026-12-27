@@ -788,7 +788,7 @@ async function generateNextSaleInvoiceNumber(db: any): Promise<string> {
   const prefix = settings?.invoice_prefix || 'PB';
 
   const rows = (await db.all(
-    `SELECT TOP 100 invoice_number FROM sales WITH (UPDLOCK, HOLDLOCK) WHERE invoice_number LIKE ? ORDER BY created_at DESC`,
+    `SELECT TOP 100 invoice_number FROM sales WITH (UPDLOCK) WHERE invoice_number LIKE ? ORDER BY created_at DESC`,
     `${prefix}-%`
   )) as { invoice_number: string }[];
   let maxNum = 1000;
@@ -1007,10 +1007,8 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
       oldCustomerName = oldSale.customer_name;
       transferredAmount = remaining;
 
-      const [oldItems, oldSchedules] = await Promise.all([
-        txDb.all<SaleItemRow & { id: string }>('SELECT * FROM sale_items WHERE sale_id = ?', oldSale.id),
-        txDb.all<ScheduleRow>('SELECT * FROM installment_schedules WHERE sale_id = ? ORDER BY month_index ASC', oldSale.id),
-      ]);
+      const oldItems = await txDb.all<SaleItemRow & { id: string }>('SELECT * FROM sale_items WHERE sale_id = ?', oldSale.id);
+      const oldSchedules = await txDb.all<ScheduleRow>('SELECT * FROM installment_schedules WHERE sale_id = ? ORDER BY month_index ASC', oldSale.id);
 
       const unpaidSchedules = oldSchedules.filter((s) => s.status !== 'paid' && s.status !== 'settled_early');
       const months = parsed.data.installmentMonths || Math.max(1, unpaidSchedules.length || 1);
@@ -1167,21 +1165,23 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
         );
       }
 
-      // 4. Generate exact installment schedules for the new contract
+      // 4. Generate exact installment schedules for the new contract (single batched INSERT)
       const baseAmount = Math.floor((remaining / months) * 100) / 100;
       let allocated = 0;
+      const schedulePlaceholders: string[] = [];
+      const scheduleParams: any[] = [];
       for (let i = 0; i < months; i++) {
         const isLast = i === months - 1;
         const amt = isLast ? roundMoney(remaining - allocated) : baseAmount;
         allocated = roundMoney(allocated + amt);
+        schedulePlaceholders.push("(?, ?, ?, ?, ?, 0, 'unpaid')");
+        scheduleParams.push(uid(), createdSaleId, i + 1, addMonths(startDate, i), amt);
+      }
+      if (schedulePlaceholders.length > 0) {
         await txDb.run(
           `INSERT INTO installment_schedules (id, sale_id, month_index, due_date, amount, paid_amount, status)
-           VALUES (?, ?, ?, ?, ?, 0, 'unpaid')`,
-          uid(),
-          createdSaleId,
-          i + 1,
-          addMonths(startDate, i),
-          amt,
+           VALUES ${schedulePlaceholders.join(', ')}`,
+          ...scheduleParams,
         );
       }
 

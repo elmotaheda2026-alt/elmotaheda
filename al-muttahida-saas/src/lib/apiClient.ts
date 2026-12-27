@@ -161,25 +161,29 @@ export function emitApiHealth(connected: boolean) {
   window.dispatchEvent(new CustomEvent('api-health-change', { detail: connected }));
 }
 
-  export async function probeBackendHealth(targetUrl?: string, timeoutMs = 2500): Promise<boolean> {
+  export async function probeBackendHealth(targetUrl?: string, timeoutMs = 4500): Promise<boolean> {
     const base = targetUrl || resolveApiBaseUrl();
-    try {
-      const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(timeoutMs) });
-      if (res.ok) {
-        return true;
+    const attemptProbe = async () => {
+      try {
+        const res = await fetch(`${base}/health`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+        if (res.ok) return true;
+        if (res.status === 404) {
+          const res2 = await fetch(`${base}/api/health`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+          return res2.ok;
+        }
+        return false;
+      } catch {
+        return false;
       }
-      if (res.status === 404) {
-        const res2 = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
-        return res2.ok;
-      }
-      return false;
-    } catch {
-      return false;
-    }
+    };
+    if (await attemptProbe()) return true;
+    // Brief retry to avoid false disconnects during transient CPU/disk spikes
+    await new Promise((r) => setTimeout(r, 350));
+    return attemptProbe();
   }
 
   export async function checkBackendHealth(targetUrl?: string): Promise<boolean> {
-    const ok = await probeBackendHealth(targetUrl, 2500);
+    const ok = await probeBackendHealth(targetUrl, 4500);
     emitApiHealth(ok);
     return ok;
   }
@@ -298,10 +302,17 @@ export function emitApiHealth(connected: boolean) {
         cache: 'no-store',
         ...options,
         headers,
-        signal: options.signal || (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(12000) : undefined),
+        signal: options.signal || (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(25000) : undefined),
       });
-    } catch (networkErr) {
-      emitApiHealth(false);
+    } catch (networkErr: any) {
+      // If the caller explicitly aborted (e.g. page navigation / unmount), the server is NOT offline
+      if (options.signal?.aborted) {
+        throw networkErr;
+      }
+      // Verify /health before declaring the server offline (a single slow query != server down)
+      void probeBackendHealth(base, 3500).then((alive) => {
+        emitApiHealth(alive);
+      });
       throw networkErr;
     }
     emitApiHealth(response.status !== 502 && response.status !== 503 && response.status !== 504);
@@ -473,6 +484,7 @@ export function emitApiHealth(connected: boolean) {
       request<{ oldSale: any; newSale: any }>(`/sales/${encodeURIComponent(saleId)}/transfer`, {
         method: 'POST',
         body: JSON.stringify(payload),
+        signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(60_000) : undefined,
       }),
     updateInstallmentNote: (installmentId: string, notes: string) =>
       request<{ ok: boolean; id: string; notes: string | null }>(`/installments/${installmentId}/note`, {
