@@ -599,6 +599,27 @@ export async function initDb(): Promise<void> {
   IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_legal_cases_case_number' AND object_id = OBJECT_ID('legal_cases'))
     CREATE NONCLUSTERED INDEX IX_legal_cases_case_number ON legal_cases (case_number, case_year);
 
+  -- Full JSON archive for any deleted sale (guarantees complete recovery even years later)
+  IF OBJECT_ID('deleted_sales_archive', 'U') IS NULL
+  CREATE TABLE deleted_sales_archive (
+    id NVARCHAR(64) PRIMARY KEY,
+    sale_id NVARCHAR(64) NOT NULL,
+    invoice_number NVARCHAR(100) NULL,
+    customer_id NVARCHAR(64) NULL,
+    customer_name NVARCHAR(255) NULL,
+    total DECIMAL(18,2) NOT NULL DEFAULT 0,
+    paid DECIMAL(18,2) NOT NULL DEFAULT 0,
+    remaining DECIMAL(18,2) NOT NULL DEFAULT 0,
+    snapshot_json NVARCHAR(MAX) NOT NULL,
+    deleted_by NVARCHAR(150) NOT NULL,
+    deleted_at NVARCHAR(40) NOT NULL
+  );
+
+  IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_deleted_sales_archive_invoice' AND object_id = OBJECT_ID('deleted_sales_archive'))
+    CREATE NONCLUSTERED INDEX IX_deleted_sales_archive_invoice ON deleted_sales_archive (invoice_number);
+  IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_deleted_sales_archive_deleted_at' AND object_id = OBJECT_ID('deleted_sales_archive'))
+    CREATE NONCLUSTERED INDEX IX_deleted_sales_archive_deleted_at ON deleted_sales_archive (deleted_at DESC);
+
   -- 3. Suppliers
   IF OBJECT_ID('suppliers', 'U') IS NULL
   CREATE TABLE suppliers (
