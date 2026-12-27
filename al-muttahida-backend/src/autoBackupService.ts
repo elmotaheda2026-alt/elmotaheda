@@ -17,7 +17,7 @@ export interface AutoBackupConfig {
 
 const DEFAULT_CONFIG: AutoBackupConfig = {
   enabled: true,
-  destinationPath: 'D:\\AlMuttahida_Backups',
+  destinationPath: 'E:\\AlMuttahida_Backups',
   frequency: 'daily',
   backupTime: '23:00',
   retentionDays: 30,
@@ -94,10 +94,22 @@ export function updateAutoBackupConfig(changes: Partial<AutoBackupConfig>): Auto
   return merged;
 }
 
-export function resolveDestinationPath(configuredPath: string): string {
-  let targetPath = (configuredPath || '').trim();
+export function resolveDestinationPathWithMeta(configuredPath: string): {
+  targetPath: string;
+  fellBack: boolean;
+  warning?: string;
+} {
+  const requested = (configuredPath || '').trim();
+  let targetPath = requested;
+  let fellBack = false;
+  let warning: string | undefined;
+
   if (!targetPath || !isSafeBackupDirectory(targetPath)) {
-    targetPath = 'D:\\AlMuttahida_Backups';
+    targetPath = 'E:\\AlMuttahida_Backups';
+    if (requested) {
+      fellBack = true;
+      warning = `مسار النسخ الاحتياطي المحدد (${requested}) غير صالح أو غير مسموح به، تم التحويل تلقائياً إلى ${targetPath}.`;
+    }
   }
 
   // On Windows, verify drive existence
@@ -106,23 +118,32 @@ export function resolveDestinationPath(configuredPath: string): string {
     if (/^[A-Z]:$/.test(driveLetter)) {
       try {
         if (!fs.existsSync(driveLetter + '\\')) {
-          if (fs.existsSync('D:\\')) {
-            targetPath = 'D:\\AlMuttahida_Backups';
-          } else if (fs.existsSync('E:\\')) {
-            console.warn(`[AutoBackup] Drive ${driveLetter}\\ not found. Using secondary drive E:\\AlMuttahida_Backups`);
-            targetPath = 'E:\\AlMuttahida_Backups';
-          } else {
-            console.warn(`[AutoBackup] Drive ${driveLetter}\\ not found. Defaulting to C:\\AlMuttahida_Backups`);
-            targetPath = 'C:\\AlMuttahida_Backups';
+          let fallbackDir = 'C:\\AlMuttahida_Backups';
+          if (fs.existsSync('E:\\')) {
+            fallbackDir = 'E:\\AlMuttahida_Backups';
+          } else if (fs.existsSync('D:\\')) {
+            fallbackDir = 'D:\\AlMuttahida_Backups';
           }
+          fellBack = true;
+          warning = `تعذر الوصول إلى القرص ${driveLetter}\\ (المسار الأصلي: ${targetPath}). تم التحويل تلقائياً إلى القرص البديل: ${fallbackDir}. يرجى تحديث إعدادات النسخ الاحتياطي.`;
+          console.warn(`[AutoBackup WARNING] ${warning}`);
+          targetPath = fallbackDir;
         }
       } catch (_) {
-        targetPath = 'C:\\AlMuttahida_Backups';
+        const fallbackDir = 'C:\\AlMuttahida_Backups';
+        fellBack = true;
+        warning = `تعذر التحقق من القرص ${driveLetter}\\ (المسار الأصلي: ${targetPath}). تم التحويل تلقائياً إلى: ${fallbackDir}.`;
+        console.warn(`[AutoBackup WARNING] ${warning}`);
+        targetPath = fallbackDir;
       }
     }
   }
 
-  return targetPath;
+  return { targetPath, fellBack, warning };
+}
+
+export function resolveDestinationPath(configuredPath: string): string {
+  return resolveDestinationPathWithMeta(configuredPath).targetPath;
 }
 
 function hasBackupForDate(destDir: string, dateStr: string): boolean {
@@ -201,7 +222,16 @@ export async function performAutoBackup(reason = 'Scheduled'): Promise<{
 }> {
   console.log(`[AutoBackup] Starting automated database backup (${reason})...`);
   const config = getAutoBackupConfig();
-  const targetDir = resolveDestinationPath(config.destinationPath);
+  const { targetPath: targetDir, fellBack, warning: fallbackWarning } = resolveDestinationPathWithMeta(config.destinationPath);
+
+  if (fellBack && fallbackWarning) {
+    try {
+      const { createSystemNotification } = await import('./financialNotifications.js');
+      await createSystemNotification('warning', 'تحذير مسار النسخ الاحتياطي التلقائي', fallbackWarning);
+    } catch {
+      // Keep console warning even if notification subsystem is unavailable
+    }
+  }
 
   try {
     if (!fs.existsSync(targetDir)) {

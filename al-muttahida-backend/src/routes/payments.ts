@@ -424,7 +424,7 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
 
   try {
     if (req.user?.role !== 'admin' && await isPeriodClosed(db, data.date)) {
-      return res.status(400).json({ message: 'لا يمكن تسجيل عملية دفع في تاريخ مغلق مالياً' });
+      return res.status(403).json({ message: 'لا يمكن تسجيل عملية دفع في تاريخ مغلق مالياً' });
     }
 
     let authorizingAdminName: string | null = null;
@@ -895,7 +895,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
 
   try {
     if (req.user?.role !== 'admin' && (await isPeriodClosed(db, original.date) || await isPeriodClosed(db, todayCairo))) {
-      return res.status(400).json({ message: 'لا يمكن عكس حركة مالية في تاريخ مغلق مالياً' });
+      return res.status(403).json({ message: 'لا يمكن عكس حركة مالية في تاريخ مغلق مالياً' });
     }
     await db.withTransaction(async (tx) => {
       const lockedOriginal = (await tx.get(

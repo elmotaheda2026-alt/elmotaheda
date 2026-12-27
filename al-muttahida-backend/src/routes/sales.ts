@@ -1739,38 +1739,28 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
         throw Object.assign(new Error('لا يمكن حذف عقد منقول بالتنازل؛ استخدم المرتجع أو التنازل حفاظاً على سلامة الحسابات والمخزون.'), { statusCode: 409 });
       }
 
-      // Fetch all related rows BEFORE checking/deleting so we both guard thoroughly AND capture a full snapshot
-      const [
-        txCustomer,
-        txOldItems,
-        txGuarantors,
-        txInstallments,
-        txPayments,
-        txCollectionTasks,
-        txRescheduleRequests,
-        txLinkedPurchases,
-      ] = await Promise.all([
-        txDb.get(
-          'SELECT id, customer_number, name, phone, national_id, address, balance FROM customers WHERE id = ?',
-          lockedSale.customer_id,
-        ) as Promise<any>,
-        txDb.all('SELECT * FROM sale_items WHERE sale_id = ?', req.params.id) as Promise<SaleItemRow[]>,
-        txDb.all('SELECT * FROM sale_guarantors WHERE sale_id = ?', req.params.id),
-        txDb.all('SELECT * FROM installment_schedules WHERE sale_id = ? ORDER BY due_date ASC', req.params.id),
-        txDb.all(
-          `SELECT * FROM payments
-           WHERE sale_id = ?
-              OR reference_id = ?
-              OR invoice_number = ?
-           ORDER BY date ASC, created_at ASC`,
-          req.params.id,
-          req.params.id,
-          lockedSale.invoice_number,
-        ),
-        txDb.all('SELECT * FROM collection_tasks WHERE sale_id = ?', req.params.id),
-        txDb.all('SELECT * FROM reschedule_requests WHERE sale_id = ?', req.params.id),
-        getLinkedAutoPurchases(txDb, lockedSale.invoice_number),
-      ]);
+      // Fetch all related rows SEQUENTIALLY on the single MSSQL transaction connection
+      // (Promise.all on a single sql.Transaction collides in tedious and causes HTTP 500/30s timeouts)
+      const txCustomer = (await txDb.get(
+        'SELECT id, customer_number, name, phone, national_id, address, balance FROM customers WHERE id = ?',
+        lockedSale.customer_id,
+      )) as any;
+      const txOldItems = (await txDb.all('SELECT * FROM sale_items WHERE sale_id = ?', req.params.id)) as SaleItemRow[];
+      const txGuarantors = await txDb.all('SELECT * FROM sale_guarantors WHERE sale_id = ?', req.params.id);
+      const txInstallments = await txDb.all('SELECT * FROM installment_schedules WHERE sale_id = ? ORDER BY due_date ASC', req.params.id);
+      const txPayments = await txDb.all(
+        `SELECT * FROM payments
+         WHERE sale_id = ?
+            OR reference_id = ?
+            OR invoice_number = ?
+         ORDER BY date ASC, created_at ASC`,
+        req.params.id,
+        req.params.id,
+        lockedSale.invoice_number,
+      );
+      const txCollectionTasks = await txDb.all('SELECT * FROM collection_tasks WHERE sale_id = ?', req.params.id);
+      const txRescheduleRequests = await txDb.all('SELECT * FROM reschedule_requests WHERE sale_id = ?', req.params.id);
+      const txLinkedPurchases = await getLinkedAutoPurchases(txDb, lockedSale.invoice_number);
 
       // Strong guard: block hard delete if ANY posted payment or paid installment exists on this invoice
       const hasPostedPayment = (txPayments as any[]).some(

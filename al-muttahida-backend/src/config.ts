@@ -115,20 +115,35 @@ function resolveJwtSecret(): string {
   return generated;
 }
 
+function resolveDbPassword(): string {
+  const fromEnv = process.env.DB_PASSWORD?.trim();
+  if (fromEnv) return fromEnv;
+  const fromSaved = typeof saved?.dbPassword === 'string' ? saved.dbPassword.trim() : '';
+  if (fromSaved) return fromSaved;
+  throw new Error(
+    'Missing database password: set DB_PASSWORD in .env / environment variables or configure dbPassword in config.json.',
+  );
+}
+
+const explicitDbPort = process.env.DB_PORT ? Number(process.env.DB_PORT) : null;
+
 export const config = {
   port: Number(process.env.PORT || saved?.port || 4000),
   jwtSecret: resolveJwtSecret(),
   sql: {
-    server: saved?.lastSuccessfulServer || (saved?.mode === 'client' ? (saved?.host || saved?.db?.host || '127.0.0.1') : (process.env.DB_HOST || '127.0.0.1')),
+    server:
+      process.env.DB_HOST?.trim() ||
+      saved?.lastSuccessfulServer ||
+      (saved?.mode === 'client' ? (saved?.host || saved?.db?.host || '127.0.0.1') : '127.0.0.1'),
     port: Number(
-      (saved?.dbPort && Number(saved.dbPort) !== 4000 ? saved.dbPort : null) ||
+      (explicitDbPort && Number.isFinite(explicitDbPort) ? explicitDbPort : null) ||
+        (saved?.dbPort && Number(saved.dbPort) !== 4000 ? saved.dbPort : null) ||
         saved?.db?.port ||
-        process.env.DB_PORT ||
         1433
     ),
-    user: process.env.DB_USER || saved?.dbUser || 'alm_app',
-    password: process.env.DB_PASSWORD || saved?.dbPassword || 'Alm@2026#App',
-    database: saved?.database || saved?.db?.database || process.env.DB_NAME || 'AlMuttahida_New',
+    user: process.env.DB_USER?.trim() || saved?.dbUser || 'alm_app',
+    password: resolveDbPassword(),
+    database: process.env.DB_NAME?.trim() || saved?.database || saved?.db?.database || 'AlMuttahida_New',
     options: {
       encrypt: (process.env.DB_ENCRYPT || 'false').toLowerCase() === 'true',
       trustServerCertificate: (process.env.DB_TRUST_CERT || 'true').toLowerCase() === 'true',
