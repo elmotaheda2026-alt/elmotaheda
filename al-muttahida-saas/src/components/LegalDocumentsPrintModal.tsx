@@ -4,6 +4,7 @@ import { Sale, Customer } from '../types';
 import { getCustomers } from '../lib/storage';
 import { tafqeet } from '../lib/tafqeet';
 import { formatDateDisplay } from '../lib/dateUtils';
+import { formatVehicleSpecsHtml, formatVehicleSpecsText } from '../lib/vehicleUtils';
 import { printHtmlDocument } from '../lib/printHelper';
 import { useDialog } from '../context/DialogContext';
 import {
@@ -271,7 +272,7 @@ export default function LegalDocumentsPrintModal({
                 </tr>
                 <tr>
                   <td style="border: 1.5px solid #000; padding: 5px 8px; background-color: #f8fafc; text-align: right;">نوع السلعة:</td>
-                  <td style="border: 1.5px solid #000; padding: 5px 8px; text-align: right;">${itemType}</td>
+                  <td style="border: 1.5px solid #000; padding: 5px 8px; text-align: right;">${itemType}${(sale.items || []).map((it) => formatVehicleSpecsHtml(it)).filter(Boolean).join('')}</td>
                   <td style="border: 1.5px solid #000; padding: 5px 8px; background-color: #f8fafc; text-align: right;">سعر السلعة:</td>
                   <td style="border: 1.5px solid #000; padding: 5px 8px; text-align: center;">${sale.total.toLocaleString('ar-EG')} ج.م</td>
                 </tr>
@@ -613,7 +614,7 @@ export default function LegalDocumentsPrintModal({
                 <tbody>
                   <tr style="font-weight: bold;">
                     <td style="border: 1.5px solid #000; padding: 5px; font-family: monospace;">${itemCode}</td>
-                    <td style="border: 1.5px solid #000; padding: 5px;">${itemType}</td>
+                    <td style="border: 1.5px solid #000; padding: 5px;">${itemType}${(sale.items || []).map((it) => formatVehicleSpecsHtml(it)).filter(Boolean).join('')}</td>
                     <td style="border: 1.5px solid #000; padding: 5px;">${sale.total.toLocaleString('ar-EG')}</td>
                     <td style="border: 1.5px solid #000; padding: 5px;">${sale.paid.toLocaleString('ar-EG')}</td>
                     <td style="border: 1.5px solid #000; padding: 5px;">${monthlyPayment.toLocaleString('ar-EG')}</td>
@@ -1533,7 +1534,13 @@ export default function LegalDocumentsPrintModal({
                           <tbody>
                             <tr className="font-bold">
                               <td className="border border-black p-1 font-mono">{sale.items?.[0]?.barcode || `P-${sale.items?.[0]?.productId?.substring(0, 4) || '0219'}`}</td>
-                              <td className="border border-black p-1">{itemType}</td>
+                              <td className="border border-black p-1">
+                                <div>{itemType}</div>
+                                {(sale.items || []).map((it, idx) => {
+                                  const vText = formatVehicleSpecsText(it, ' • ');
+                                  return vText ? <div key={`v-app-${idx}`} className="text-[7px] font-semibold text-slate-800 mt-0.5">{vText}</div> : null;
+                                })}
+                              </td>
                               <td className="border border-black p-1">{sale.total.toLocaleString('ar-EG')}</td>
                               <td className="border border-black p-1">{sale.paid.toLocaleString('ar-EG')}</td>
                               <td className="border border-black p-1">{(sale.financing?.monthlyInstallmentAmount || 0).toLocaleString('ar-EG')}</td>
@@ -1693,7 +1700,13 @@ export default function LegalDocumentsPrintModal({
                       </tr>
                       <tr>
                         <td style={{ border: '1.5px solid #000', padding: '4px 6px', backgroundColor: '#f8fafc' }}>نوع السلعة:</td>
-                        <td style={{ border: '1.5px solid #000', padding: '4px 6px' }}>{itemType}</td>
+                        <td style={{ border: '1.5px solid #000', padding: '4px 6px' }}>
+                          <div>{itemType}</div>
+                          {(sale.items || []).map((it, idx) => {
+                            const vText = formatVehicleSpecsText(it, ' • ');
+                            return vText ? <div key={`v-prev-${idx}`} style={{ fontSize: '9px', fontWeight: 600, color: '#1e293b', marginTop: '2px' }}>{vText}</div> : null;
+                          })}
+                        </td>
                         <td style={{ border: '1.5px solid #000', padding: '4px 6px', backgroundColor: '#f8fafc' }}>سعر السلعة:</td>
                         <td style={{ border: '1.5px solid #000', padding: '4px 6px', textAlign: 'center' }}>{sale.total.toLocaleString('ar-EG')} ج.م</td>
                       </tr>

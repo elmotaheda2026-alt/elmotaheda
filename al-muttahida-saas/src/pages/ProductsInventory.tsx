@@ -48,6 +48,12 @@ export default function ProductsInventory() {
     purchasePrice: number | '';
     salePrice: number | '';
     description: string;
+    isVehicle: boolean;
+    chassisNumber: string;
+    motorNumber: string;
+    modelYear: string;
+    plateNumber: string;
+    vehicleNotes: string;
   }>({
     name: '',
     unit: 'قطعة',
@@ -55,6 +61,12 @@ export default function ProductsInventory() {
     purchasePrice: '',
     salePrice: '',
     description: '',
+    isVehicle: false,
+    chassisNumber: '',
+    motorNumber: '',
+    modelYear: '',
+    plateNumber: '',
+    vehicleNotes: '',
   });
 
   const loadData = async () => {
@@ -191,6 +203,12 @@ export default function ProductsInventory() {
       discount: editingProduct?.discount ?? 0,
       tax: editingProduct?.tax ?? (settings.taxRate || 0),
       description: formData.description.trim() || undefined,
+      isVehicle: formData.isVehicle,
+      chassisNumber: formData.isVehicle ? formData.chassisNumber.trim() || undefined : undefined,
+      motorNumber: formData.isVehicle ? formData.motorNumber.trim() || undefined : undefined,
+      modelYear: formData.isVehicle ? formData.modelYear.trim() || undefined : undefined,
+      plateNumber: formData.isVehicle ? formData.plateNumber.trim() || undefined : undefined,
+      vehicleNotes: formData.isVehicle ? formData.vehicleNotes.trim() || undefined : undefined,
     };
 
     try {
@@ -219,6 +237,12 @@ export default function ProductsInventory() {
       purchasePrice: Number(fullProduct.purchasePrice || 0) || '',
       salePrice: Number(fullProduct.salePrice || 0) || '',
       description: fullProduct.description || '',
+      isVehicle: Boolean(fullProduct.isVehicle),
+      chassisNumber: fullProduct.chassisNumber || '',
+      motorNumber: fullProduct.motorNumber || '',
+      modelYear: fullProduct.modelYear || '',
+      plateNumber: fullProduct.plateNumber || '',
+      vehicleNotes: fullProduct.vehicleNotes || '',
     });
     setShowModal(true);
   };
@@ -312,6 +336,12 @@ export default function ProductsInventory() {
       purchasePrice: '',
       salePrice: '',
       description: '',
+      isVehicle: false,
+      chassisNumber: '',
+      motorNumber: '',
+      modelYear: '',
+      plateNumber: '',
+      vehicleNotes: '',
     });
   };
 
@@ -816,10 +846,82 @@ export default function ProductsInventory() {
                 )}
               </div>
 
+              {/* Vehicle Details Toggle */}
+              <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/30 p-3.5 space-y-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formData.isVehicle}
+                    onChange={(e) => setFormData({ ...formData, isVehicle: e.target.checked })}
+                    className="w-4 h-4 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-black text-slate-800">
+                    مركبة (إضافة رقم الشاسيه / الموتور / الموديل...)
+                  </span>
+                </label>
+
+                {formData.isVehicle && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">رقم الشاسيه</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="ادخل رقم الشاسيه"
+                        value={formData.chassisNumber}
+                        onChange={(e) => setFormData({ ...formData, chassisNumber: e.target.value })}
+                        className="w-full h-10 px-3 text-xs font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-600 focus:ring-2 focus:ring-blue-100 text-left"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">رقم الموتور</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="ادخل رقم الموتور"
+                        value={formData.motorNumber}
+                        onChange={(e) => setFormData({ ...formData, motorNumber: e.target.value })}
+                        className="w-full h-10 px-3 text-xs font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-600 focus:ring-2 focus:ring-blue-100 text-left"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">الموديل / سنة الصنع</label>
+                      <input
+                        type="text"
+                        placeholder="مثال: 2026"
+                        value={formData.modelYear}
+                        onChange={(e) => setFormData({ ...formData, modelYear: e.target.value })}
+                        className="w-full h-10 px-3 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">رقم اللوحة</label>
+                      <input
+                        type="text"
+                        placeholder="إن وجد"
+                        value={formData.plateNumber}
+                        onChange={(e) => setFormData({ ...formData, plateNumber: e.target.value })}
+                        className="w-full h-10 px-3 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">ملاحظات / علامات مميزة</label>
+                      <input
+                        type="text"
+                        placeholder="مثال: ريموتين، جنط..."
+                        value={formData.vehicleNotes}
+                        onChange={(e) => setFormData({ ...formData, vehicleNotes: e.target.value })}
+                        className="w-full h-10 px-3 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Description */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ملاحظات أو مواصفات (اختياري)
+                  ملاحظات أو مواصفات
                 </label>
                 <textarea
                   value={formData.description}

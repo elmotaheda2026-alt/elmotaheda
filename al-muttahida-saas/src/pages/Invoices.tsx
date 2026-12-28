@@ -51,6 +51,7 @@ import { formatWholeCurrency } from '../lib/utils';
 import LoadingState from '../components/LoadingState';
 import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
+import { formatVehicleSpecsText } from '../lib/vehicleUtils';
 import PaymentChannelSelector from '../components/PaymentChannelSelector';
 import type { TreasuryChannel } from '../lib/paymentChannels';
 
@@ -66,6 +67,12 @@ interface DraftItem {
   supplierId?: string;
   sourceType?: 'warehouse' | 'on_demand';
   cost?: number;
+  isVehicle?: boolean;
+  chassisNumber?: string;
+  motorNumber?: string;
+  modelYear?: string;
+  plateNumber?: string;
+  vehicleNotes?: string;
 }
 
 interface QuickProductForm {
@@ -317,7 +324,7 @@ export default function Invoices() {
   }, [quickProduct.supplierId, suppliers]);
 
   // Dual-mode item addition (Warehouse vs On-Demand)
-  const [itemSourceMode, setItemSourceMode] = useState<'warehouse' | 'on_demand'>('warehouse');
+  const [itemSourceMode, setItemSourceMode] = useState<'warehouse' | 'on_demand'>('on_demand');
 
   // Warehouse item state
   const [warehouseSearchTerm, setWarehouseSearchTerm] = useState('');
@@ -356,6 +363,13 @@ export default function Invoices() {
   }, [onDemandSupplierId, suppliers]);
   const [onDemandQuantity, setOnDemandQuantity] = useState<number | ''>(1);
   const [onDemandTax, setOnDemandTax] = useState<number | ''>('');
+  const [onDemandIsVehicle, setOnDemandIsVehicle] = useState(false);
+  const [onDemandChassisNumber, setOnDemandChassisNumber] = useState('');
+  const [onDemandMotorNumber, setOnDemandMotorNumber] = useState('');
+  const [onDemandModelYear, setOnDemandModelYear] = useState('');
+  const [onDemandPlateNumber, setOnDemandPlateNumber] = useState('');
+  const [onDemandVehicleNotes, setOnDemandVehicleNotes] = useState('');
+  const [vehicleDupMatches, setVehicleDupMatches] = useState<Array<{ invoiceNumber: string; customerName: string; chassisNumber?: string; motorNumber?: string }>>([]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -414,6 +428,26 @@ export default function Invoices() {
   const [modalTotalPages, setModalTotalPages] = useState(1);
   const [modalTotalCount, setModalTotalCount] = useState(0);
   const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!onDemandIsVehicle || !isApiMode()) {
+      setVehicleDupMatches([]);
+      return;
+    }
+    const ch = onDemandChassisNumber.trim();
+    const mo = onDemandMotorNumber.trim();
+    if (ch.length < 3 && mo.length < 3) {
+      setVehicleDupMatches([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      api
+        .checkVehicle({ chassis: ch.length >= 3 ? ch : undefined, motor: mo.length >= 3 ? mo : undefined, excludeSaleId: editingSaleId || undefined })
+        .then((res) => setVehicleDupMatches(res?.matches || []))
+        .catch(() => setVehicleDupMatches([]));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [onDemandIsVehicle, onDemandChassisNumber, onDemandMotorNumber, editingSaleId]);
   const [isSavingInvoice, setIsSavingInvoice] = useState(false);
   const [deferModalSale, setDeferModalSale] = useState<Sale | null>(null);
   const [deferInstallmentId, setDeferInstallmentId] = useState('');
@@ -559,6 +593,12 @@ export default function Invoices() {
           tax: item.tax,
           sourceType: inferredSource,
           cost: item.unitCost || matchedProd?.purchasePrice || item.unitPrice,
+          isVehicle: Boolean(item.isVehicle),
+          chassisNumber: item.chassisNumber || '',
+          motorNumber: item.motorNumber || '',
+          modelYear: item.modelYear || '',
+          plateNumber: item.plateNumber || '',
+          vehicleNotes: item.vehicleNotes || '',
         };
       })
     );
@@ -959,6 +999,12 @@ export default function Invoices() {
     discount: item.discount,
     tax: item.tax,
     total: item.total,
+    isVehicle: Boolean(item.isVehicle),
+    chassisNumber: item.isVehicle && item.chassisNumber?.trim() ? item.chassisNumber.trim() : undefined,
+    motorNumber: item.isVehicle && item.motorNumber?.trim() ? item.motorNumber.trim() : undefined,
+    modelYear: item.isVehicle && item.modelYear?.trim() ? item.modelYear.trim() : undefined,
+    plateNumber: item.isVehicle && item.plateNumber?.trim() ? item.plateNumber.trim() : undefined,
+    vehicleNotes: item.isVehicle && item.vehicleNotes?.trim() ? item.vehicleNotes.trim() : undefined,
   }));
 
   const procurementRows = draftRows.filter((item) => item.needsProcurement && item.shortageQuantity > 0);
@@ -1099,6 +1145,12 @@ export default function Invoices() {
           discount,
           tax,
           sourceType: 'warehouse',
+          isVehicle: Boolean(selectedWarehouseProduct.isVehicle),
+          chassisNumber: selectedWarehouseProduct.isVehicle ? selectedWarehouseProduct.chassisNumber || '' : '',
+          motorNumber: selectedWarehouseProduct.isVehicle ? selectedWarehouseProduct.motorNumber || '' : '',
+          modelYear: selectedWarehouseProduct.isVehicle ? selectedWarehouseProduct.modelYear || '' : '',
+          plateNumber: selectedWarehouseProduct.isVehicle ? selectedWarehouseProduct.plateNumber || '' : '',
+          vehicleNotes: selectedWarehouseProduct.isVehicle ? selectedWarehouseProduct.vehicleNotes || '' : '',
         },
       ];
     });
@@ -1162,6 +1214,12 @@ export default function Invoices() {
         tax: Number(onDemandTax) || 0,
         supplierId: onDemandSupplierId,
         sourceType: 'on_demand',
+        isVehicle: onDemandIsVehicle,
+        chassisNumber: onDemandIsVehicle ? onDemandChassisNumber.trim() : '',
+        motorNumber: onDemandIsVehicle ? onDemandMotorNumber.trim() : '',
+        modelYear: onDemandIsVehicle ? onDemandModelYear.trim() : '',
+        plateNumber: onDemandIsVehicle ? onDemandPlateNumber.trim() : '',
+        vehicleNotes: onDemandIsVehicle ? onDemandVehicleNotes.trim() : '',
       },
     ]);
 
@@ -1173,6 +1231,13 @@ export default function Invoices() {
     setOnDemandQuantity(1);
     setOnDemandTax(settings.taxRate || '');
     setOnDemandSupplierId('');
+    setOnDemandIsVehicle(false);
+    setOnDemandChassisNumber('');
+    setOnDemandMotorNumber('');
+    setOnDemandModelYear('');
+    setOnDemandPlateNumber('');
+    setOnDemandVehicleNotes('');
+    setVehicleDupMatches([]);
 
     setMessage({
       type: 'success',
@@ -1335,6 +1400,12 @@ export default function Invoices() {
         tax: item.tax,
         total: item.total,
         fulfillmentType: item.sourceType === 'warehouse' ? 'stocked' : 'on_demand',
+        isVehicle: Boolean(item.isVehicle),
+        chassisNumber: item.isVehicle && item.chassisNumber?.trim() ? item.chassisNumber.trim() : undefined,
+        motorNumber: item.isVehicle && item.motorNumber?.trim() ? item.motorNumber.trim() : undefined,
+        modelYear: item.isVehicle && item.modelYear?.trim() ? item.modelYear.trim() : undefined,
+        plateNumber: item.isVehicle && item.plateNumber?.trim() ? item.plateNumber.trim() : undefined,
+        vehicleNotes: item.isVehicle && item.vehicleNotes?.trim() ? item.vehicleNotes.trim() : undefined,
       };
     });
 
@@ -2180,6 +2251,91 @@ export default function Invoices() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Optional Vehicle Details Toggle */}
+                  <div className="mt-3 pt-3 border-t border-amber-200/70">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={onDemandIsVehicle}
+                        onChange={(e) => setOnDemandIsVehicle(e.target.checked)}
+                        className="w-4 h-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                      />
+                      <span className="text-xs sm:text-sm font-black text-slate-800">
+                        مركبة (إضافة رقم الشاسيه / الموتور / الموديل...)
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        — تظهر في الطباعة فقط الحقول التي تكتبها
+                      </span>
+                    </label>
+
+                    {onDemandIsVehicle && (
+                      <div className="mt-3 space-y-2.5">
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                          <Field label="رقم الشاسيه">
+                            <input
+                              type="text"
+                              dir="ltr"
+                              autoComplete="off"
+                              placeholder="ادخل رقم الشاسيه"
+                              value={onDemandChassisNumber}
+                              onChange={(e) => setOnDemandChassisNumber(e.target.value)}
+                              className="input-ui font-mono font-bold text-slate-800 text-right"
+                            />
+                          </Field>
+                          <Field label="رقم الموتور">
+                            <input
+                              type="text"
+                              dir="ltr"
+                              autoComplete="off"
+                              placeholder="ادخل رقم الموتور"
+                              value={onDemandMotorNumber}
+                              onChange={(e) => setOnDemandMotorNumber(e.target.value)}
+                              className="input-ui font-mono font-bold text-slate-800 text-right"
+                            />
+                          </Field>
+                          <Field label="الموديل / سنة الصنع">
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              placeholder="مثال: 2026"
+                              value={onDemandModelYear}
+                              onChange={(e) => setOnDemandModelYear(e.target.value)}
+                              className="input-ui font-bold text-slate-800"
+                            />
+                          </Field>
+                          <Field label="رقم اللوحة">
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              placeholder="إن وجد"
+                              value={onDemandPlateNumber}
+                              onChange={(e) => setOnDemandPlateNumber(e.target.value)}
+                              className="input-ui font-bold text-slate-800"
+                            />
+                          </Field>
+                          <Field label="ملاحظات / علامات مميزة">
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              placeholder="مثال: ريموتين، جنط..."
+                              value={onDemandVehicleNotes}
+                              onChange={(e) => setOnDemandVehicleNotes(e.target.value)}
+                              className="input-ui font-bold text-slate-800"
+                            />
+                          </Field>
+                        </div>
+
+                        {vehicleDupMatches.length > 0 && (
+                          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800">
+                            ⚠️ تنبيه: رقم الشاسيه أو الموتور مسجّل بالفعل في عقد نشط:
+                            {' '}
+                            {vehicleDupMatches.map((m) => `${m.invoiceNumber} (${m.customerName})`).join('، ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2199,6 +2355,9 @@ export default function Invoices() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="font-black text-slate-900 text-sm break-words">{item.productName}</p>
+                              {item.isVehicle && formatVehicleSpecsText(item) && (
+                                <p className="text-[11px] font-bold text-indigo-700 mt-0.5 break-words">{formatVehicleSpecsText(item)}</p>
+                              )}
                               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                 {isStocked ? (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
@@ -2272,6 +2431,56 @@ export default function Invoices() {
                               <td className="px-4 py-3.5">
                                 <p className="font-black text-slate-900 text-sm">{item.productName}</p>
                                 <p className="mt-0.5 text-xs text-slate-500">{item.barcode ? `كود: ${item.barcode}` : 'صنف مباشر'}</p>
+                                <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(item.isVehicle)}
+                                    onChange={(e) => updateLine(index, { isVehicle: e.target.checked })}
+                                    className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                  />
+                                  <span className="text-[11px] font-bold text-indigo-700">مركبة</span>
+                                </label>
+                                {item.isVehicle && (
+                                  <div className="mt-2 grid grid-cols-2 gap-1.5 bg-indigo-50/50 border border-indigo-100 rounded-lg p-2 min-w-[260px]">
+                                    <input
+                                      type="text"
+                                      dir="ltr"
+                                      placeholder="الشاسيه"
+                                      value={item.chassisNumber || ''}
+                                      onChange={(e) => updateLine(index, { chassisNumber: e.target.value })}
+                                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-mono font-bold text-slate-800 text-left"
+                                    />
+                                    <input
+                                      type="text"
+                                      dir="ltr"
+                                      placeholder="الموتور"
+                                      value={item.motorNumber || ''}
+                                      onChange={(e) => updateLine(index, { motorNumber: e.target.value })}
+                                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-mono font-bold text-slate-800 text-left"
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="الموديل"
+                                      value={item.modelYear || ''}
+                                      onChange={(e) => updateLine(index, { modelYear: e.target.value })}
+                                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="اللوحة"
+                                      value={item.plateNumber || ''}
+                                      onChange={(e) => updateLine(index, { plateNumber: e.target.value })}
+                                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="ملاحظات المركبة"
+                                      value={item.vehicleNotes || ''}
+                                      onChange={(e) => updateLine(index, { vehicleNotes: e.target.value })}
+                                      className="col-span-2 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                                    />
+                                  </div>
+                                )}
                               </td>
                               <td className="px-4 py-3.5">
                                 {isStocked ? (
@@ -3714,7 +3923,12 @@ export default function Invoices() {
                         ) : (
                           (detailsModalSale.items ?? []).map((item, idx) => (
                             <tr key={`${item.productId}-${idx}`} className="hover:bg-slate-50/70">
-                              <td className="px-4 py-3 font-bold text-slate-900">{item.productName}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900">
+                                <div>{item.productName}</div>
+                                {formatVehicleSpecsText(item) && (
+                                  <div className="text-[11px] font-bold text-indigo-700 mt-0.5">{formatVehicleSpecsText(item, ' • ')}</div>
+                                )}
+                              </td>
                               <td className="px-4 py-3 text-center font-bold text-slate-700">{item.quantity}</td>
                               <td className="px-4 py-3 font-semibold text-slate-700">{formatCurrency(item.unitPrice)}</td>
                               <td className="px-4 py-3 text-center text-slate-600">{item.discount || 0}%</td>

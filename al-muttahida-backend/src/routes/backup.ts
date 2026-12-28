@@ -36,6 +36,8 @@ const BACKUP_KEY_NAMES = [
   'CLOSING_PERIODS',
   'DOCUMENT_TEMPLATES',
   'SALE_GUARANTORS',
+  'LEGAL_CASES',
+  'DELETED_SALES_ARCHIVE',
 ] as const;
 
 type BackupKey = (typeof BACKUP_KEY_NAMES)[number];
@@ -70,6 +72,8 @@ const tableExportQueries: Record<Exclude<BackupKey, never>, string> = {
   CLOSING_PERIODS: 'SELECT * FROM closing_periods',
   DOCUMENT_TEMPLATES: 'SELECT * FROM document_templates',
   SALE_GUARANTORS: 'SELECT * FROM sale_guarantors',
+  LEGAL_CASES: 'SELECT * FROM legal_cases',
+  DELETED_SALES_ARCHIVE: 'SELECT * FROM deleted_sales_archive',
 };
 
 function safeStringify(value: unknown): string | null {
@@ -136,6 +140,12 @@ const KEY_ALIASES: Record<string, string> = {
   requestedAt: 'requested_at',
   reviewedBy: 'reviewed_by',
   reviewedAt: 'reviewed_at',
+  isVehicle: 'is_vehicle',
+  chassisNumber: 'chassis_number',
+  motorNumber: 'motor_number',
+  modelYear: 'model_year',
+  plateNumber: 'plate_number',
+  vehicleNotes: 'vehicle_notes',
 };
 
 function normalizeBackupRow(row: any) {
@@ -325,6 +335,32 @@ async function ensureSettingsBackupColumns(db: any) {
       ALTER TABLE settings ADD payment_channels_json NVARCHAR(MAX) NULL;
     IF COL_LENGTH('settings', 'telegram_config_json') IS NULL
       ALTER TABLE settings ADD telegram_config_json NVARCHAR(MAX) NULL;
+    IF COL_LENGTH('settings', 'ai_config_json') IS NULL
+      ALTER TABLE settings ADD ai_config_json NVARCHAR(MAX) NULL;
+    IF COL_LENGTH('products', 'is_vehicle') IS NULL
+      ALTER TABLE products ADD is_vehicle BIT NOT NULL DEFAULT 0;
+    IF COL_LENGTH('products', 'chassis_number') IS NULL
+      ALTER TABLE products ADD chassis_number NVARCHAR(100) NULL;
+    IF COL_LENGTH('products', 'motor_number') IS NULL
+      ALTER TABLE products ADD motor_number NVARCHAR(100) NULL;
+    IF COL_LENGTH('products', 'model_year') IS NULL
+      ALTER TABLE products ADD model_year NVARCHAR(20) NULL;
+    IF COL_LENGTH('products', 'plate_number') IS NULL
+      ALTER TABLE products ADD plate_number NVARCHAR(50) NULL;
+    IF COL_LENGTH('products', 'vehicle_notes') IS NULL
+      ALTER TABLE products ADD vehicle_notes NVARCHAR(500) NULL;
+    IF COL_LENGTH('sale_items', 'is_vehicle') IS NULL
+      ALTER TABLE sale_items ADD is_vehicle BIT NOT NULL DEFAULT 0;
+    IF COL_LENGTH('sale_items', 'chassis_number') IS NULL
+      ALTER TABLE sale_items ADD chassis_number NVARCHAR(100) NULL;
+    IF COL_LENGTH('sale_items', 'motor_number') IS NULL
+      ALTER TABLE sale_items ADD motor_number NVARCHAR(100) NULL;
+    IF COL_LENGTH('sale_items', 'model_year') IS NULL
+      ALTER TABLE sale_items ADD model_year NVARCHAR(20) NULL;
+    IF COL_LENGTH('sale_items', 'plate_number') IS NULL
+      ALTER TABLE sale_items ADD plate_number NVARCHAR(50) NULL;
+    IF COL_LENGTH('sale_items', 'vehicle_notes') IS NULL
+      ALTER TABLE sale_items ADD vehicle_notes NVARCHAR(500) NULL;
     IF COL_LENGTH('notifications', 'telegram_sent') IS NULL
       ALTER TABLE notifications ADD telegram_sent BIT NOT NULL DEFAULT 1;
     IF COL_LENGTH('shareholders', 'include_warehouse_profit') IS NULL
@@ -382,6 +418,8 @@ export function generateSqlBackup(backup: BackupFile): string {
     CLOSING_PERIODS: 'closing_periods',
     DOCUMENT_TEMPLATES: 'document_templates',
     SALE_GUARANTORS: 'sale_guarantors',
+    LEGAL_CASES: 'legal_cases',
+    DELETED_SALES_ARCHIVE: 'deleted_sales_archive',
   };
 
   for (const [key, rawRows] of Object.entries(backup.data || {})) {
@@ -608,6 +646,8 @@ export async function restoreBackupInTransaction(
   await new sql.Request(trx).query('DELETE FROM closing_periods');
   await new sql.Request(trx).query('DELETE FROM reschedule_requests');
   await new sql.Request(trx).query('DELETE FROM document_templates');
+  await new sql.Request(trx).query('DELETE FROM legal_cases');
+  await new sql.Request(trx).query('DELETE FROM deleted_sales_archive');
   await new sql.Request(trx).query('DELETE FROM dashboard_metrics_cache');
   await new sql.Request(trx).query('DELETE FROM sales');
   await new sql.Request(trx).query('DELETE FROM purchases');
@@ -668,6 +708,8 @@ export async function restoreBackupInTransaction(
     ['RESCHEDULE_REQUESTS', 'reschedule_requests'],
     ['CLOSING_PERIODS', 'closing_periods'],
     ['DOCUMENT_TEMPLATES', 'document_templates'],
+    ['LEGAL_CASES', 'legal_cases'],
+    ['DELETED_SALES_ARCHIVE', 'deleted_sales_archive'],
   ];
 
   for (const [key, table] of directTables) {
@@ -919,6 +961,7 @@ router.post('/restore-backup', requireAdmin, async (req: AuthedRequest, res) => 
       'shareholders',
       'sales-reps',
       'notifications',
+      'legal_cases',
     ]) {
       broadcastDataChange(topic, 'restore');
     }

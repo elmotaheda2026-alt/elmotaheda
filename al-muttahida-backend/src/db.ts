@@ -675,6 +675,12 @@ export async function initDb(): Promise<void> {
   ALTER TABLE products ALTER COLUMN category NVARCHAR(100) NULL;
   ALTER TABLE products ALTER COLUMN unit NVARCHAR(50) NULL;
   ALTER TABLE products ALTER COLUMN barcode NVARCHAR(100) NULL;
+  IF COL_LENGTH('products', 'is_vehicle') IS NULL ALTER TABLE products ADD is_vehicle BIT NOT NULL DEFAULT 0;
+  IF COL_LENGTH('products', 'chassis_number') IS NULL ALTER TABLE products ADD chassis_number NVARCHAR(100) NULL;
+  IF COL_LENGTH('products', 'motor_number') IS NULL ALTER TABLE products ADD motor_number NVARCHAR(100) NULL;
+  IF COL_LENGTH('products', 'model_year') IS NULL ALTER TABLE products ADD model_year NVARCHAR(20) NULL;
+  IF COL_LENGTH('products', 'plate_number') IS NULL ALTER TABLE products ADD plate_number NVARCHAR(50) NULL;
+  IF COL_LENGTH('products', 'vehicle_notes') IS NULL ALTER TABLE products ADD vehicle_notes NVARCHAR(500) NULL;
 
   -- Create filtered unique index (only if it doesn't already exist)
   IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UX_products_barcode' AND object_id = OBJECT_ID('products'))
@@ -767,6 +773,16 @@ export async function initDb(): Promise<void> {
     CREATE INDEX idx_sale_guarantors_sale_id ON sale_guarantors (sale_id, status, slot);
   IF COL_LENGTH('sale_items', 'unit_cost') IS NULL ALTER TABLE sale_items ADD unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0;
   IF COL_LENGTH('sale_items', 'fulfillment_type') IS NULL ALTER TABLE sale_items ADD fulfillment_type NVARCHAR(20) NULL DEFAULT 'on_demand';
+  IF COL_LENGTH('sale_items', 'is_vehicle') IS NULL ALTER TABLE sale_items ADD is_vehicle BIT NOT NULL DEFAULT 0;
+  IF COL_LENGTH('sale_items', 'chassis_number') IS NULL ALTER TABLE sale_items ADD chassis_number NVARCHAR(100) NULL;
+  IF COL_LENGTH('sale_items', 'motor_number') IS NULL ALTER TABLE sale_items ADD motor_number NVARCHAR(100) NULL;
+  IF COL_LENGTH('sale_items', 'model_year') IS NULL ALTER TABLE sale_items ADD model_year NVARCHAR(20) NULL;
+  IF COL_LENGTH('sale_items', 'plate_number') IS NULL ALTER TABLE sale_items ADD plate_number NVARCHAR(50) NULL;
+  IF COL_LENGTH('sale_items', 'vehicle_notes') IS NULL ALTER TABLE sale_items ADD vehicle_notes NVARCHAR(500) NULL;
+  IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_sale_items_chassis' AND object_id = OBJECT_ID('sale_items'))
+    EXEC(N'SET QUOTED_IDENTIFIER ON; CREATE NONCLUSTERED INDEX IX_sale_items_chassis ON sale_items (chassis_number) WHERE chassis_number IS NOT NULL');
+  IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_sale_items_motor' AND object_id = OBJECT_ID('sale_items'))
+    EXEC(N'SET QUOTED_IDENTIFIER ON; CREATE NONCLUSTERED INDEX IX_sale_items_motor ON sale_items (motor_number) WHERE motor_number IS NOT NULL');
   IF COL_LENGTH('sale_items', 'product_name') IS NOT NULL ALTER TABLE sale_items ALTER COLUMN product_name NVARCHAR(MAX);
 
   IF COL_LENGTH('sale_items', 'barcode') IS NOT NULL ALTER TABLE sale_items ALTER COLUMN barcode NVARCHAR(100) NULL;

@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { DatePicker } from '../components/DatePicker';
 import MonthPickerPopover from '../components/MonthPickerPopover';
 import { formatDateDisplay } from '../lib/dateUtils';
+import { formatVehicleSpecsText } from '../lib/vehicleUtils';
 import { formatWholeCurrency } from '../lib/utils';
 import LoadingState from '../components/LoadingState';
 import CurrencyText from '../components/CurrencyText';
@@ -131,7 +132,15 @@ export default function Sales() {
             (sale.customerName || '').toLowerCase().includes(q) ||
             (sale.invoiceNumber || '').toLowerCase().includes(q) ||
             (sale.financing?.salesRepName || '').toLowerCase().includes(q) ||
-            (sale.items || []).some((it) => (it.productName || '').toLowerCase().includes(q));
+            (sale.items || []).some((it) => {
+              const ql = q.toLowerCase();
+              return (
+                (it.productName || '').toLowerCase().includes(ql) ||
+                (it.chassisNumber || '').toLowerCase().includes(ql) ||
+                (it.motorNumber || '').toLowerCase().includes(ql) ||
+                (it.plateNumber || '').toLowerCase().includes(ql)
+              );
+            });
           if (!matchesSearch) return false;
         }
         if (!dateFrom && !dateTo) return true;
@@ -411,6 +420,10 @@ export default function Sales() {
                       <p className="font-black text-slate-900 text-sm break-words">{row.customerName}</p>
                     </div>
                     <p className="text-xs font-bold text-slate-700 mt-0.5">{row.productName} (الكمية: {row.quantity})</p>
+                    {(() => {
+                      const vText = formatVehicleSpecsText(row.sale.items?.find((it) => it.productName === row.productName && it.isVehicle));
+                      return vText ? <p className="text-[11px] font-bold text-indigo-700 mt-0.5 break-words">{vText}</p> : null;
+                    })()}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="text-[11px] font-mono text-slate-500">{formatDateDisplay(row.date)}</span>
@@ -461,6 +474,10 @@ export default function Sales() {
                   </td>
                   <td className="px-3.5 py-2.5 text-xs md:text-sm text-slate-800 print:px-2 print:py-1.5 print:text-[10px]">
                     <div className="font-bold">{row.productName}</div>
+                    {(() => {
+                      const vText = formatVehicleSpecsText(row.sale.items?.find((it) => it.productName === row.productName && it.isVehicle));
+                      return vText ? <div className="text-[10px] font-bold text-indigo-700 print:text-black print:text-[9px] mt-0.5">{vText}</div> : null;
+                    })()}
                     <div className="text-[11px] text-slate-500 print:text-[9px]">الكمية: {row.quantity}</div>
                   </td>
                   <td className="px-3.5 py-2.5 text-xs text-slate-700 font-mono print:px-2 print:py-1.5 print:text-[10px]">

@@ -22,7 +22,18 @@ const productSchema = z.object({
   minQuantity: z.number().nonnegative().default(0),
   image: z.string().optional().nullable(),
   description: z.string().optional().nullable(),
+  isVehicle: z.boolean().optional().default(false),
+  chassisNumber: z.string().max(100).optional().nullable(),
+  motorNumber: z.string().max(100).optional().nullable(),
+  modelYear: z.string().max(20).optional().nullable(),
+  plateNumber: z.string().max(50).optional().nullable(),
+  vehicleNotes: z.string().max(500).optional().nullable(),
 });
+
+const cleanVehicleField = (v?: string | null) => {
+  const s = String(v ?? '').trim();
+  return s.length > 0 ? s : null;
+};
 
 // GET /products — List (lightweight: excludes image NVARCHAR(MAX) column)
 router.get('/', requireAnyPermission('inventory:manage', 'sales:read', 'purchases:manage', 'reports:read'), async (_req, res) => {
@@ -32,7 +43,8 @@ router.get('/', requireAnyPermission('inventory:manage', 'sales:read', 'purchase
     const rows = await db.all(`
       SELECT id, name, barcode, category, fulfillment_type, unit,
              purchase_price, sale_price, discount, tax, quantity,
-             min_quantity, created_at, updated_at
+             min_quantity, is_vehicle, chassis_number, motor_number,
+             model_year, plate_number, vehicle_notes, created_at, updated_at
       FROM products
       ORDER BY created_at DESC
     `);
@@ -54,6 +66,12 @@ router.get('/', requireAnyPermission('inventory:manage', 'sales:read', 'purchase
       minQuantity: Number(row.min_quantity),
       image: null, // Loaded on demand via GET /products/:id
       description: undefined,
+      isVehicle: row.is_vehicle === 1 || row.is_vehicle === true,
+      chassisNumber: row.chassis_number || undefined,
+      motorNumber: row.motor_number || undefined,
+      modelYear: row.model_year || undefined,
+      plateNumber: row.plate_number || undefined,
+      vehicleNotes: row.vehicle_notes || undefined,
       createdAt: formatDate(row.created_at),
       updatedAt: formatDate(row.updated_at),
     }));
@@ -84,6 +102,12 @@ router.get('/:id', requireAnyPermission('inventory:manage', 'sales:read', 'purch
       minQuantity: Number(row.min_quantity),
       image: row.image,
       description: row.description,
+      isVehicle: row.is_vehicle === 1 || row.is_vehicle === true,
+      chassisNumber: row.chassis_number || undefined,
+      motorNumber: row.motor_number || undefined,
+      modelYear: row.model_year || undefined,
+      plateNumber: row.plate_number || undefined,
+      vehicleNotes: row.vehicle_notes || undefined,
       createdAt: formatDate(row.created_at),
       updatedAt: formatDate(row.updated_at),
     });
@@ -127,8 +151,9 @@ router.post('/', requireAnyPermission('inventory:manage', 'sales:write'), async 
         `INSERT INTO products (
           id, name, barcode, category, fulfillment_type, unit, purchase_price,
           sale_price, discount, tax, quantity, min_quantity, image, description,
+          is_vehicle, chassis_number, motor_number, model_year, plate_number, vehicle_notes,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         data.name,
         barcode,
@@ -143,6 +168,12 @@ router.post('/', requireAnyPermission('inventory:manage', 'sales:write'), async 
         data.minQuantity,
         data.image || null,
         data.description || null,
+        data.isVehicle ? 1 : 0,
+        data.isVehicle ? cleanVehicleField(data.chassisNumber) : null,
+        data.isVehicle ? cleanVehicleField(data.motorNumber) : null,
+        data.isVehicle ? cleanVehicleField(data.modelYear) : null,
+        data.isVehicle ? cleanVehicleField(data.plateNumber) : null,
+        data.isVehicle ? cleanVehicleField(data.vehicleNotes) : null,
         now,
         now,
       );
@@ -190,7 +221,9 @@ router.put('/:id', requirePermission('inventory:manage'), async (req: AuthedRequ
       `UPDATE products
        SET name = ?, barcode = ?, category = ?, fulfillment_type = ?, unit = ?,
            purchase_price = ?, sale_price = ?, discount = ?, tax = ?,
-           quantity = ?, min_quantity = ?, image = ?, description = ?, updated_at = ?
+           quantity = ?, min_quantity = ?, image = ?, description = ?,
+           is_vehicle = ?, chassis_number = ?, motor_number = ?, model_year = ?, plate_number = ?, vehicle_notes = ?,
+           updated_at = ?
        WHERE id = ?`,
       data.name,
       barcode,
@@ -205,6 +238,12 @@ router.put('/:id', requirePermission('inventory:manage'), async (req: AuthedRequ
       data.minQuantity,
       nextImage,
       data.description || null,
+      data.isVehicle ? 1 : 0,
+      data.isVehicle ? cleanVehicleField(data.chassisNumber) : null,
+      data.isVehicle ? cleanVehicleField(data.motorNumber) : null,
+      data.isVehicle ? cleanVehicleField(data.modelYear) : null,
+      data.isVehicle ? cleanVehicleField(data.plateNumber) : null,
+      data.isVehicle ? cleanVehicleField(data.vehicleNotes) : null,
       now,
       req.params.id,
     );

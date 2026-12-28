@@ -174,6 +174,12 @@ export interface Product {
   idCardFront?: string;
   idCardBack?: string;
   description?: string;
+  isVehicle?: boolean;
+  chassisNumber?: string;
+  motorNumber?: string;
+  modelYear?: string;
+  plateNumber?: string;
+  vehicleNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -189,6 +195,12 @@ export interface SaleItem {
   tax: number;
   total: number;
   fulfillmentType?: 'stocked' | 'on_demand';
+  isVehicle?: boolean;
+  chassisNumber?: string;
+  motorNumber?: string;
+  modelYear?: string;
+  plateNumber?: string;
+  vehicleNotes?: string;
 }
 
 export interface InstallmentSchedule {

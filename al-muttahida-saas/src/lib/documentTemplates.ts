@@ -4,6 +4,7 @@ import { formatDateDisplay } from './dateUtils';
 import { tafqeet } from './tafqeet';
 import { formatWholeCurrency } from './utils';
 import { escapeHtml, sanitizeTemplateHtml } from './htmlUtils';
+import { formatVehicleSpecsHtml, formatVehicleSpecsText } from './vehicleUtils';
 
 export type BuiltinTemplateKey =
   | 'creditApplication'
@@ -208,6 +209,12 @@ export const TEMPLATE_PLACEHOLDER_GROUPS = [
       { key: '{{amountInWords}}', label: 'المبلغ بالحروف' },
       { key: '{{sale.itemsTable}}', label: 'جدول أصناف الفاتورة' },
       { key: '{{sale.installmentsTable}}', label: 'جدول الأقساط' },
+      { key: '{{vehicle.details}}', label: 'بيانات المركبة (الحقول المملوءة فقط)' },
+      { key: '{{vehicle.chassis}}', label: 'رقم الشاسيه' },
+      { key: '{{vehicle.motor}}', label: 'رقم الموتور' },
+      { key: '{{vehicle.model}}', label: 'الموديل' },
+      { key: '{{vehicle.plate}}', label: 'رقم اللوحة' },
+      { key: '{{vehicle.notes}}', label: 'ملاحظات المركبة' },
     ],
   },
   {
@@ -267,7 +274,7 @@ function buildItemsTableHtml(sale: Sale, currency: string): string {
       (item, idx) => `
       <tr>
         <td style="border:1px solid #000;padding:5px 8px;text-align:center;">${idx + 1}</td>
-        <td style="border:1px solid #000;padding:5px 8px;text-align:right;font-weight:700;">${escapeHtml(item.productName || '---')}</td>
+        <td style="border:1px solid #000;padding:5px 8px;text-align:right;font-weight:700;">${escapeHtml(item.productName || '---')}${formatVehicleSpecsHtml(item)}</td>
         <td style="border:1px solid #000;padding:5px 8px;text-align:center;">${Number(item.quantity || 1)}</td>
         <td style="border:1px solid #000;padding:5px 8px;text-align:center;">${escapeHtml(formatWholeCurrency(Number(item.unitPrice || 0), currency))}</td>
         <td style="border:1px solid #000;padding:5px 8px;text-align:center;font-weight:700;">${escapeHtml(formatWholeCurrency(Number(item.total || 0), currency))}</td>
@@ -363,6 +370,12 @@ export function renderTemplateHtml(htmlTemplate: string, ctx: TemplateRenderCont
     '{{amountInWords}}': escapeHtml(ctx.amountInWords || tafqeet(ctx.amount || 0)),
     '{{sale.itemsTable}}': buildItemsTableHtml(ctx.sale, currency),
     '{{sale.installmentsTable}}': buildInstallmentsTableHtml(ctx.sale, currency),
+    '{{vehicle.details}}': escapeHtml((ctx.sale.items || []).map((it) => formatVehicleSpecsText(it)).filter(Boolean).join(' — ')),
+    '{{vehicle.chassis}}': escapeHtml((ctx.sale.items || []).find((it) => it.isVehicle && it.chassisNumber?.trim())?.chassisNumber?.trim() || ''),
+    '{{vehicle.motor}}': escapeHtml((ctx.sale.items || []).find((it) => it.isVehicle && it.motorNumber?.trim())?.motorNumber?.trim() || ''),
+    '{{vehicle.model}}': escapeHtml((ctx.sale.items || []).find((it) => it.isVehicle && it.modelYear?.trim())?.modelYear?.trim() || ''),
+    '{{vehicle.plate}}': escapeHtml((ctx.sale.items || []).find((it) => it.isVehicle && it.plateNumber?.trim())?.plateNumber?.trim() || ''),
+    '{{vehicle.notes}}': escapeHtml((ctx.sale.items || []).find((it) => it.isVehicle && it.vehicleNotes?.trim())?.vehicleNotes?.trim() || ''),
 
     '{{legal.firstPartyName}}': escapeHtml(ctx.firstPartyName || '---'),
     '{{legal.thirdPartyName}}': escapeHtml(ctx.thirdPartyName || '---'),

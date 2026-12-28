@@ -470,6 +470,24 @@ export function emitApiHealth(connected: boolean) {
         hasSuedOrOverdue: boolean;
       }>(`/sales/check-person-risk?${qs.toString()}`);
     },
+    checkVehicle: (params: { chassis?: string; motor?: string; excludeSaleId?: string }) => {
+      const qs = new URLSearchParams();
+      if (params.chassis) qs.set('chassis', params.chassis);
+      if (params.motor) qs.set('motor', params.motor);
+      if (params.excludeSaleId) qs.set('excludeSaleId', params.excludeSaleId);
+      return request<{
+        matches: Array<{
+          saleId: string;
+          invoiceNumber: string;
+          customerName: string;
+          status: string;
+          productName: string;
+          chassisNumber?: string;
+          motorNumber?: string;
+          plateNumber?: string;
+        }>;
+      }>(`/sales/check-vehicle?${qs.toString()}`);
+    },
     transferSaleContract: (
       saleId: string,
       payload: {

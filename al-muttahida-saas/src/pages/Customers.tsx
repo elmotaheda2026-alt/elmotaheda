@@ -23,33 +23,56 @@ const SEARCH_MODAL_LIMIT = 50;
 
 const compressImageFile = (file: File, maxWidth = 1280, maxHeight = 960, quality = 0.82): Promise<string> => {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        let width = img.width;
-        let height = img.height;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const mime = (file.type || '').toLowerCase();
+
+    if (mime === 'application/pdf' || ext === 'pdf') {
+      reject(new Error('الملف بصيغة PDF — يرجى حفظ السكانر بصيغة صورة (JPG أو PNG) ثم إعادة المحاولة.'));
+      return;
+    }
+    if (mime === 'image/tiff' || ext === 'tif' || ext === 'tiff') {
+      reject(new Error('الملف بصيغة TIFF غير مدعومة في المتصفح — يرجى حفظ السكانر بصيغة JPG أو PNG.'));
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(`تعذر قراءة الصورة (${file.name}). تأكد أنها بصيغة JPG أو PNG أو BMP صالحة.`));
+    };
+    img.onload = () => {
+      try {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          throw new Error('أبعاد الصورة غير صالحة.');
+        }
         if (width > maxWidth || height > maxHeight) {
           const ratio = Math.min(maxWidth / width, maxHeight / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
         }
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(reader.result as string);
-          return;
+          throw new Error('تعذر تجهيز مساحة ضغط الصورة.');
         }
+        // Fill white background so transparent PNG/BMP scanner files don't render black in JPEG
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = e.target?.result as string;
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        resolve(dataUrl);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('تعذر ضغط الصورة.'));
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
-    reader.readAsDataURL(file);
+    img.src = objectUrl;
   });
 };
 
@@ -164,43 +187,6 @@ export default function Customers() {
   const [webcamSide, setWebcamSide] = useState<'front' | 'back' | null>(null);
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null);
   const [, setIsProcessingImage] = useState(false);
-  const [isScanningIdCard, setIsScanningIdCard] = useState(false);
-  const aiIdCardInputRef = useRef<HTMLInputElement>(null);
-
-  const handleScanIdCardWithAi = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setIsScanningIdCard(true);
-    try {
-      const compressed = await compressImageFile(file, 1280, 960, 0.85);
-      const res = await api.aiExtractDocument({
-        documentType: 'id_card',
-        imageBase64: compressed,
-        imageMimeType: 'image/jpeg',
-      });
-      const d = res?.data || {};
-      const cleanNationalId = typeof d.nationalId === 'string' ? d.nationalId.replace(/\D/g, '').slice(0, 14) : '';
-      const derivedDob = cleanNationalId.length === 14 ? getBirthDateFromEgyptianNationalId(cleanNationalId) : '';
-      const derivedAge = derivedDob ? String(calculateAgeFromDate(derivedDob)) : '';
-      setFormData((prev) => ({
-        ...prev,
-        name: d.name ? String(d.name).trim() : prev.name,
-        nationalId: cleanNationalId || prev.nationalId,
-        dateOfBirth: derivedDob || prev.dateOfBirth,
-        age: derivedAge || prev.age,
-        address: d.address ? String(d.address).trim() : prev.address,
-        governorate: d.governorate ? String(d.governorate).trim() : prev.governorate,
-        gender: d.gender === 'female' ? 'female' : d.gender === 'male' ? 'male' : prev.gender,
-        idCardFront: prev.idCardFront || compressed,
-      }));
-      showToast('تمت قراءة بيانات البطاقة للمراجعة — اضغط حفظ بعد التأكد', 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'تعذر قراءة صورة البطاقة', 'error');
-    } finally {
-      setIsScanningIdCard(false);
-    }
-  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -332,8 +318,8 @@ export default function Customers() {
       pensionDate: formData.pensionDate || selectedCustomer?.pensionDate || '',
       ...(!isEditing ? { balance: 0, balanceType: 'debtor' as const } : {}),
       notes: formData.notes || undefined,
-      idCardFront: formData.idCardFront || undefined,
-      idCardBack: formData.idCardBack || undefined,
+      idCardFront: formData.idCardFront || (isEditing ? null : undefined),
+      idCardBack: formData.idCardBack || (isEditing ? null : undefined),
       image: undefined,
       guarantors: formData.guarantors,
       isSued: formData.isSued,
@@ -550,7 +536,8 @@ export default function Customers() {
       }));
       showToast(side === 'front' ? 'تم إدراج صورة وجه البطاقة بنجاح' : 'تم إدراج صورة ظهر البطاقة بنجاح', 'success');
     } catch (err: any) {
-      showToast('تعذر معالجة الصورة، يرجى تجربة صورة أخرى.', 'error');
+      console.error('ID card image upload error:', err);
+      showToast(err?.message || 'تعذر معالجة الصورة، يرجى تجربة صورة JPG أو PNG.', 'error');
     } finally {
       setIsProcessingImage(false);
       e.target.value = '';
@@ -1163,27 +1150,6 @@ export default function Customers() {
                 </h2>
               </div>
               <div className="flex items-center gap-2">
-                {isAdmin(user) && Boolean(settings.aiEnabled && settings.aiHasKey) && (
-                  <>
-                    <input
-                      ref={aiIdCardInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => void handleScanIdCardWithAi(e)}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={isScanningIdCard}
-                      onClick={() => aiIdCardInputRef.current?.click()}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white transition-colors text-xs font-bold cursor-pointer disabled:opacity-60"
-                      title="قراءة تلقائية للبطاقة (للمراجعة قبل الحفظ)"
-                    >
-                      <Camera size={14} />
-                      <span>{isScanningIdCard ? 'جاري قراءة البطاقة...' : 'قراءة من صورة البطاقة'}</span>
-                    </button>
-                  </>
-                )}
                 {isEditing && canDelete && (
                   <button
                     type="button"
@@ -1245,14 +1211,14 @@ export default function Customers() {
                   <input
                     ref={frontFileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff,.pdf"
                     className="hidden"
                     onChange={(e) => handleFileChange(e, 'front')}
                   />
                   <input
                     ref={backFileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff,.pdf"
                     className="hidden"
                     onChange={(e) => handleFileChange(e, 'back')}
                   />

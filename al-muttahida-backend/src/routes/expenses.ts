@@ -24,17 +24,25 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
   try {
     const db = await dbPromise;
     const rows = await db.all(
-      `SELECT e.*,
-              COALESCE(p.channel, 'cash') AS channel
-       FROM expenses e
-       OUTER APPLY (
-         SELECT TOP 1 channel
+      `;WITH ExpenseChannel AS (
+         SELECT p.reference_id,
+                p.channel,
+                ROW_NUMBER() OVER (PARTITION BY p.reference_id ORDER BY p.created_at DESC) AS rn
          FROM payments p
          WHERE p.reference_type = 'expense'
-           AND p.reference_id = e.id
            AND (p.status IS NULL OR p.status != 'voided')
-         ORDER BY p.created_at DESC
-       ) p
+       )
+       SELECT e.id,
+              e.category,
+              e.description,
+              e.amount,
+              e.date,
+              e.receipt,
+              e.created_by,
+              e.created_at,
+              COALESCE(ec.channel, 'cash') AS channel
+       FROM expenses e
+       LEFT JOIN ExpenseChannel ec ON ec.reference_id = e.id AND ec.rn = 1
        ORDER BY e.date DESC, e.created_at DESC`,
     );
     const mapped = rows.map((row: any) => ({

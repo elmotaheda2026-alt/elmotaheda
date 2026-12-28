@@ -72,6 +72,12 @@ const saleItemSchema = z.preprocess((value) => {
     unitPrice: item.unitPrice ?? item.unit_price,
     unitCost: item.unitCost ?? item.unit_cost,
     fulfillmentType: item.fulfillmentType ?? item.fulfillment_type ?? (item.sourceType === 'warehouse' ? 'stocked' : item.sourceType),
+    isVehicle: Boolean(item.isVehicle ?? item.is_vehicle ?? false),
+    chassisNumber: item.chassisNumber ?? item.chassis_number ?? null,
+    motorNumber: item.motorNumber ?? item.motor_number ?? null,
+    modelYear: item.modelYear ?? item.model_year ?? null,
+    plateNumber: item.plateNumber ?? item.plate_number ?? null,
+    vehicleNotes: item.vehicleNotes ?? item.vehicle_notes ?? null,
   };
 }, z.object({
   productId: z.string().min(1),
@@ -84,6 +90,12 @@ const saleItemSchema = z.preprocess((value) => {
   tax: z.number().nonnegative().default(0),
   total: z.number().nonnegative(),
   fulfillmentType: z.string().optional().nullable(),
+  isVehicle: z.boolean().optional().default(false),
+  chassisNumber: z.string().max(100).optional().nullable(),
+  motorNumber: z.string().max(100).optional().nullable(),
+  modelYear: z.string().max(20).optional().nullable(),
+  plateNumber: z.string().max(50).optional().nullable(),
+  vehicleNotes: z.string().max(500).optional().nullable(),
 }));
 
 const saleFinancingSchema = z.preprocess((value) => {
@@ -338,6 +350,12 @@ type SaleItemRow = {
   tax: number;
   total: number;
   fulfillment_type?: string | null;
+  is_vehicle?: number | boolean | null;
+  chassis_number?: string | null;
+  motor_number?: string | null;
+  model_year?: string | null;
+  plate_number?: string | null;
+  vehicle_notes?: string | null;
 };
 
 type ScheduleRow = {
@@ -377,18 +395,27 @@ type DueCollectionRow = {
 };
 
 function mapSaleItems(items: SaleItemRow[]) {
-  return items.map((item) => ({
-    productId: item.product_id,
-    productName: item.product_name,
-    barcode: item.barcode || '',
-    quantity: Number(item.quantity),
-    unitPrice: Number(item.unit_price),
-    unitCost: Number(item.unit_cost || 0),
-    discount: Number(item.discount),
-    tax: Number(item.tax),
-    total: Number(item.total),
-    fulfillmentType: item.fulfillment_type || undefined,
-  }));
+  return items.map((item) => {
+    const isVehicle = item.is_vehicle === 1 || item.is_vehicle === true;
+    return {
+      productId: item.product_id,
+      productName: item.product_name,
+      barcode: item.barcode || '',
+      quantity: Number(item.quantity),
+      unitPrice: Number(item.unit_price),
+      unitCost: Number(item.unit_cost || 0),
+      discount: Number(item.discount),
+      tax: Number(item.tax),
+      total: Number(item.total),
+      fulfillmentType: item.fulfillment_type || undefined,
+      isVehicle,
+      chassisNumber: item.chassis_number || undefined,
+      motorNumber: item.motor_number || undefined,
+      modelYear: item.model_year || undefined,
+      plateNumber: item.plate_number || undefined,
+      vehicleNotes: item.vehicle_notes || undefined,
+    };
+  });
 }
 
 function mapSchedules(schedules: ScheduleRow[]) {
@@ -568,10 +595,17 @@ async function insertSaleItemsAndAdjustStock(db: Awaited<typeof dbPromise>, sale
     const cost = item.unitCost || prodInfo?.purchase_price || 0;
     const fulfillmentType = item.fulfillmentType || prodInfo?.fulfillment_type || (item.unitPrice > cost && cost > 0 ? 'stocked' : 'on_demand');
 
+    const cleanOpt = (v?: string | null) => {
+      const s = String(v ?? '').trim();
+      return s.length > 0 ? s : null;
+    };
+    const isVehicle = Boolean(item.isVehicle);
+
     await db.run(
       `INSERT INTO sale_items (
-        id, sale_id, product_id, product_name, barcode, quantity, unit_price, unit_cost, discount, tax, total, fulfillment_type
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, sale_id, product_id, product_name, barcode, quantity, unit_price, unit_cost, discount, tax, total, fulfillment_type,
+        is_vehicle, chassis_number, motor_number, model_year, plate_number, vehicle_notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       uid(),
       saleId,
       item.productId,
@@ -584,6 +618,12 @@ async function insertSaleItemsAndAdjustStock(db: Awaited<typeof dbPromise>, sale
       item.tax,
       item.total,
       fulfillmentType,
+      isVehicle ? 1 : 0,
+      isVehicle ? cleanOpt(item.chassisNumber) : null,
+      isVehicle ? cleanOpt(item.motorNumber) : null,
+      isVehicle ? cleanOpt(item.modelYear) : null,
+      isVehicle ? cleanOpt(item.plateNumber) : null,
+      isVehicle ? cleanOpt(item.vehicleNotes) : null,
     );
 
     if (fulfillmentType === 'stocked') {
@@ -1148,8 +1188,9 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
 
         await txDb.run(
           `INSERT INTO sale_items (
-            id, sale_id, product_id, product_name, barcode, quantity, unit_price, unit_cost, discount, tax, total, fulfillment_type
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, sale_id, product_id, product_name, barcode, quantity, unit_price, unit_cost, discount, tax, total, fulfillment_type,
+            is_vehicle, chassis_number, motor_number, model_year, plate_number, vehicle_notes
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           uid(),
           createdSaleId,
           item.product_id,
@@ -1162,6 +1203,12 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
           newItemTax,
           newItemTotal,
           item.fulfillment_type || 'on_demand',
+          item.is_vehicle ? 1 : 0,
+          item.chassis_number || null,
+          item.motor_number || null,
+          item.model_year || null,
+          item.plate_number || null,
+          item.vehicle_notes || null,
         );
       }
 
@@ -1395,6 +1442,59 @@ router.post('/:id/guarantors/replace', requirePermission('sales:guarantors'), as
 
     const updated = await getMappedSale(sale.id);
     return res.json(updated);
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || 'Database error' });
+  }
+});
+
+// GET /sales/check-vehicle — non-blocking duplicate warning for chassis/motor numbers
+router.get('/check-vehicle', requireAnyPermission('sales:read', 'sales:write'), async (req, res) => {
+  const chassis = String(req.query.chassis || '').trim();
+  const motor = String(req.query.motor || '').trim();
+  const excludeSaleId = String(req.query.excludeSaleId || '').trim();
+
+  if (!chassis && !motor) {
+    return res.json({ matches: [] });
+  }
+
+  try {
+    const db = await dbPromise;
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (chassis) {
+      conditions.push('si.chassis_number = ?');
+      params.push(chassis);
+    }
+    if (motor) {
+      conditions.push('si.motor_number = ?');
+      params.push(motor);
+    }
+    let where = `s.status <> 'cancelled' AND (${conditions.join(' OR ')})`;
+    if (excludeSaleId) {
+      where += ' AND s.id <> ?';
+      params.push(excludeSaleId);
+    }
+    const rows = await db.all<any>(
+      `SELECT TOP 5 s.id AS sale_id, s.invoice_number, s.customer_name, s.status,
+              si.product_name, si.chassis_number, si.motor_number, si.plate_number
+       FROM sale_items si
+       JOIN sales s ON s.id = si.sale_id
+       WHERE ${where}
+       ORDER BY s.date DESC`,
+      ...params,
+    );
+    return res.json({
+      matches: rows.map((r) => ({
+        saleId: r.sale_id,
+        invoiceNumber: r.invoice_number,
+        customerName: r.customer_name,
+        status: r.status,
+        productName: r.product_name,
+        chassisNumber: r.chassis_number || undefined,
+        motorNumber: r.motor_number || undefined,
+        plateNumber: r.plate_number || undefined,
+      })),
+    });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
   }
