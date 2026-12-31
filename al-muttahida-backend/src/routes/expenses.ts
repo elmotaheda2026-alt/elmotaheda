@@ -4,7 +4,7 @@ import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
-import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
+import { uid, formatDate, parseDateInput, isPeriodClosed, nextPrefixedReceiptNumber, sendRouteError } from '../utils.js';
 import { createSystemNotification, formatMoney } from '../financialNotifications.js';
 import { broadcastDataChange } from '../realtime.js';
 
@@ -12,9 +12,9 @@ const router = Router();
 router.use(requireAuth);
 
 const expenseSchema = z.object({
-  category: z.string().min(1),
-  description: z.string().min(1),
-  amount: z.number().positive(),
+  category: z.string().trim().min(1, 'يرجى تحديد تصنيف المصروف'),
+  description: z.string().trim().min(1, 'يرجى إدخال وصف/بيان المصروف'),
+  amount: z.number().positive('مبلغ المصروف يجب أن يكون أكبر من الصفر'),
   date: z.string().min(8),
   receipt: z.string().optional().nullable(),
   channel: z.string().trim().min(1).max(64).default('cash'),
@@ -38,6 +38,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
       `;WITH ExpenseChannel AS (
          SELECT p.reference_id,
                 p.channel,
+                p.receipt_number,
                 ROW_NUMBER() OVER (PARTITION BY p.reference_id ORDER BY p.created_at DESC) AS rn
          FROM payments p
          WHERE p.reference_type = 'expense'
@@ -52,7 +53,8 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
               COALESCE(e.cost_center, 'financing') AS cost_center,
               e.created_by,
               e.created_at,
-              COALESCE(ec.channel, 'cash') AS channel
+              COALESCE(ec.channel, 'cash') AS channel,
+              ec.receipt_number
        FROM expenses e
        LEFT JOIN ExpenseChannel ec ON ec.reference_id = e.id AND ec.rn = 1
        ORDER BY e.date DESC, e.created_at DESC`,
@@ -64,6 +66,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
       amount: Number(row.amount),
       date: formatDate(row.date),
       receipt: row.receipt,
+      receiptNumber: row.receipt_number || undefined,
       channel: row.channel || 'cash',
       costCenter: row.cost_center === 'warehouse' ? 'warehouse' : 'financing',
       createdBy: row.created_by,
@@ -71,7 +74,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -98,7 +101,9 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
       return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تسجيل مصروفات فيها إلا بواسطة المدير.' });
     }
     const resolvedCostCenter = resolveExpenseCostCenter(data.costCenter, data.category);
+    let receiptNumber = '';
     await db.withTransaction(async (tx) => {
+      receiptNumber = await nextPrefixedReceiptNumber(tx, 'EXP-', 1000);
       await tx.run(
         `INSERT INTO expenses (
           id, category, description, amount, date, receipt, cost_center, created_by, created_at
@@ -114,7 +119,7 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
         now,
       );
 
-      // Automatically record corresponding cash-out treasury payment
+      // Automatically record corresponding cash-out treasury payment with sequential receipt number
       await tx.run(
         `INSERT INTO payments (
           id, type, amount, description, date, receipt_number, status, channel,
@@ -124,7 +129,7 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
         data.amount,
         `سند صرف: ${data.category} - ${data.description}`,
         data.date,
-        `EXP-${id.slice(-6).toUpperCase()}`,
+        receiptNumber,
         data.channel || 'cash',
         id,
         req.user?.name || 'system',
@@ -132,7 +137,7 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
       );
     });
 
-    await audit('expense.create', 'expense', id, req.user?.name || 'system', data);
+    await audit('expense.create', 'expense', id, req.user?.name || 'system', { ...data, receiptNumber });
     await createSystemNotification(
       'warning',
       'سند صرف جديد',
@@ -140,9 +145,9 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
     );
     broadcastDataChange('expenses', 'create', id);
     broadcastDataChange('payments', 'create', id);
-    return res.status(201).json({ id });
+    return res.status(201).json({ id, receiptNumber });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -203,7 +208,7 @@ router.put('/:id', requirePermission('payments:write'), async (req: AuthedReques
     broadcastDataChange('payments', 'update', req.params.id);
     return res.json({ message: 'Expense updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -227,7 +232,7 @@ router.delete('/:id', requirePermission('payments:write'), requireAdmin, async (
     broadcastDataChange('payments', 'delete', req.params.id);
     return res.json({ message: 'Expense deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

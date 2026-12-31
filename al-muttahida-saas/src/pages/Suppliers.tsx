@@ -23,7 +23,7 @@ export default function Suppliers() {
     phone: '',
     address: '',
     notes: '',
-    balance: 0,
+    balance: '',
   });
   const { settings, user } = useAuth();
   const canDelete = isAdmin(user);
@@ -74,19 +74,31 @@ export default function Suppliers() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingSupplier) return;
+    const numericBalance = formData.balance.trim() === '' ? 0 : parseFloat(formData.balance);
+    if (!Number.isFinite(numericBalance)) {
+      showToast('يرجى إدخال قيمة رصيد صحيحة.', 'warning');
+      return;
+    }
+    const payload = {
+      name: formData.name.trim(),
+      phone: formData.phone.trim(),
+      address: formData.address.trim(),
+      notes: formData.notes,
+      balance: Number(numericBalance.toFixed(2)),
+    };
     setIsSavingSupplier(true);
     try {
       if (editingSupplier) {
-        const balanceChanged = Math.abs(Number(formData.balance || 0) - Number(editingSupplier.balance || 0)) > 0.005;
+        const balanceChanged = Math.abs(payload.balance - Number(editingSupplier.balance || 0)) > 0.005;
         if (balanceChanged) {
-          await updateSupplier(editingSupplier.id, formData);
+          await updateSupplier(editingSupplier.id, payload);
         } else {
-          const { balance: _ignoredBalance, ...editableFields } = formData;
+          const { balance: _ignoredBalance, ...editableFields } = payload;
           await updateSupplier(editingSupplier.id, editableFields);
         }
         showToast('تم تحديث بيانات المورد بنجاح', 'success');
       } else {
-        await createSupplier(formData);
+        await createSupplier(payload);
         showToast('تم إضافة المورد بنجاح', 'success');
       }
       await loadSuppliers();
@@ -107,7 +119,7 @@ export default function Suppliers() {
       phone: supplier.phone,
       address: supplier.address,
       notes: supplier.notes || '',
-      balance: Number(supplier.balance || 0),
+      balance: supplier.balance ? String(supplier.balance) : '',
     });
     setShowModal(true);
   };
@@ -138,7 +150,7 @@ export default function Suppliers() {
   };
 
   const resetForm = () => {
-    setFormData({ name: '', phone: '', address: '', notes: '', balance: 0 });
+    setFormData({ name: '', phone: '', address: '', notes: '', balance: '' });
   };
 
   const filteredSuppliers = React.useMemo(() => {
@@ -386,8 +398,8 @@ export default function Suppliers() {
                 <input
                   type="number"
                   step="any"
-                  value={formData.balance === 0 ? '' : formData.balance}
-                  onChange={(e) => setFormData({ ...formData, balance: Number(e.target.value) || 0 })}
+                  value={formData.balance}
+                  onChange={(e) => setFormData({ ...formData, balance: e.target.value })}
                   className="input-ui text-xs h-9 w-full font-bold"
                   placeholder="0.00"
                 />

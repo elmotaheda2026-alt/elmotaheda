@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
-import { uid } from '../utils.js';
+import { uid, sendRouteError } from '../utils.js';
 import { audit } from '../audit.js';
 
 const router = Router();
@@ -119,7 +119,7 @@ router.get('/', requireAnyPermission('reports:read', 'payments:read', 'closing:w
     const rows = await db.all('SELECT * FROM closing_periods ORDER BY period_date DESC');
     return res.json(rows);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

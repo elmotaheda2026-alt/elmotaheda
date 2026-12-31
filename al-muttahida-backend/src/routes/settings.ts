@@ -7,7 +7,29 @@ import { clearNonAdminUserPermissionOverrides, getRolePermissions, hasPermission
 import { broadcastDataChange } from '../realtime.js';
 import type { Permission, UserRole } from '../types.js';
 import { invalidateTelegramConfigCache, parseTelegramConfig, testTelegramConnection } from '../telegramService.js';
+import { comparePassword, sendRouteError } from '../utils.js';
 import { DEFAULT_AI_PROMPTS, maskApiKey, parseAiConfig } from './ai.js';
+
+const clearDataAttempts = new Map<string, { count: number; resetAt: number }>();
+const CLEAR_DATA_MAX_ATTEMPTS = 5;
+const CLEAR_DATA_WINDOW_MS = 15 * 60 * 1000;
+
+function checkClearDataRateLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = clearDataAttempts.get(key);
+  if (!entry || now > entry.resetAt) return true;
+  return entry.count < CLEAR_DATA_MAX_ATTEMPTS;
+}
+
+function recordClearDataFailure(key: string): void {
+  const now = Date.now();
+  const entry = clearDataAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    clearDataAttempts.set(key, { count: 1, resetAt: now + CLEAR_DATA_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
 
 const router = Router();
 router.use(requireAuth);
@@ -213,7 +235,7 @@ router.get('/', async (req: AuthedRequest, res) => {
       aiCustomPrompts: aiCfg.customPrompts,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -283,7 +305,7 @@ router.put('/', requirePermission('settings:manage'), async (req: AuthedRequest,
     await audit('settings.update', 'settings', 'global', req.user?.name || 'system', data);
     return res.json({ message: 'Settings updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -295,7 +317,7 @@ router.get('/telegram', requirePermission('settings:manage'), async (_req, res) 
     const row = await db.get<{ telegram_config_json?: string | null }>('SELECT TOP 1 telegram_config_json FROM settings');
     return res.json(parseTelegramConfig(row?.telegram_config_json));
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -329,7 +351,7 @@ router.put('/telegram', requirePermission('settings:manage'), async (req: Authed
     });
     return res.json({ message: 'تم حفظ إعدادات تليجرام بنجاح', config: payload });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -368,7 +390,7 @@ router.get('/opening-balances', requireAnyPermission('settings:manage', 'reports
       updatedAt: new Date().toISOString(),
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -410,15 +432,40 @@ router.put('/opening-balances', requirePermission('settings:manage'), async (req
     await audit('opening_balances.update', 'settings', 'global', req.user?.name || 'system', parsed.data);
     return res.json({ message: 'Opening balances updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
-// POST /settings/clear-data
+// POST /settings/clear-data — Requires server-side admin password verification and clears all operational tables
 router.post('/clear-data', requirePermission('settings:manage'), requireAdmin, async (req: AuthedRequest, res) => {
+  const adminPassword = typeof req.body?.adminPassword === 'string' ? req.body.adminPassword : '';
+  if (!adminPassword.trim()) {
+    return res.status(400).json({ message: 'يرجى إدخال كلمة مرور مدير النظام لتأكيد مسح جميع البيانات.' });
+  }
+
+  const rateKey = `${req.user?.userId || req.ip}:clear-data`;
+  if (!checkClearDataRateLimit(rateKey)) {
+    return res.status(429).json({
+      message: 'تم تجاوز عدد محاولات التحقق المسموح بها، يرجى الانتظار 15 دقيقة ثم المحاولة.',
+    });
+  }
+
   try {
     const db = await dbPromise;
-    
+    const adminRow = await db.get<{ id: string; password_hash: string; is_active: number | boolean }>(
+      "SELECT id, password_hash, is_active FROM users WHERE id = ? AND role = 'admin'",
+      req.user!.userId,
+    );
+    if (!adminRow || !(adminRow.is_active === 1 || adminRow.is_active === true)) {
+      return res.status(403).json({ message: 'حساب المدير غير صالح أو غير نشط.' });
+    }
+    const validPass = await comparePassword(adminPassword, adminRow.password_hash);
+    if (!validPass) {
+      recordClearDataFailure(rateKey);
+      return res.status(401).json({ message: 'كلمة مرور مدير النظام غير صحيحة.' });
+    }
+    clearDataAttempts.delete(rateKey);
+
     // Delete child tables before parent tables atomically inside a transaction
     await db.withTransaction(async (txDb) => {
       await txDb.run('DELETE FROM sale_items');
@@ -442,15 +489,21 @@ router.post('/clear-data', requirePermission('settings:manage'), requireAdmin, a
       await txDb.run('DELETE FROM audit_log');
       await txDb.run('DELETE FROM closing_periods');
       await txDb.run('DELETE FROM dashboard_metrics_cache');
+      await txDb.run("IF OBJECT_ID('legal_cases', 'U') IS NOT NULL DELETE FROM legal_cases");
+      await txDb.run("IF OBJECT_ID('deleted_sales_archive', 'U') IS NOT NULL DELETE FROM deleted_sales_archive");
+      await txDb.run("IF OBJECT_ID('document_templates', 'U') IS NOT NULL DELETE FROM document_templates");
+      await txDb.run("IF OBJECT_ID('realtime_events', 'U') IS NOT NULL DELETE FROM realtime_events");
+      await txDb.run("IF OBJECT_ID('idempotency_keys', 'U') IS NOT NULL DELETE FROM idempotency_keys");
       await txDb.run('DELETE FROM customers');
       await txDb.run('DELETE FROM suppliers');
       await txDb.run('DELETE FROM products');
     });
-    
+
     await audit('database.clear', 'database', 'global', req.user?.name || 'system', {});
+    broadcastDataChange('settings', 'clear_data');
     return res.json({ message: 'تم حذف جميع البيانات بنجاح' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error, 'تعذر مسح البيانات، يرجى المحاولة مرة أخرى.');
   }
 });
 
@@ -512,7 +565,7 @@ router.put('/role-permissions', requireAdmin, async (req: AuthedRequest, res) =>
     broadcastDataChange('users', 'update');
     return res.json({ message: 'تم تحديث صلاحيات الأدوار بنجاح', rolePermissions: updatedMatrix });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -556,7 +609,7 @@ router.put('/payment-channels', requirePermission('settings:manage'), async (req
     broadcastDataChange('settings', 'update');
     return res.json({ message: 'تم حفظ قنوات الدفع بنجاح', paymentChannels: sanitized });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -589,7 +642,7 @@ router.get('/ai', requireAdmin, async (_req: AuthedRequest, res) => {
       securityMode: 'strict_read_only',
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -669,7 +722,7 @@ router.put('/ai', requireAdmin, async (req: AuthedRequest, res) => {
       customPrompts: nextConfig.customPrompts,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

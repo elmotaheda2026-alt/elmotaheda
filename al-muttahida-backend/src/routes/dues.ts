@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { dbPromise } from '../db.js';
 import { requireAnyPermission, requireAuth } from '../middleware/auth.js';
-import { formatDate } from '../utils.js';
+import { formatDate, sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -465,7 +465,7 @@ router.get('/', requireAnyPermission('payments:read', 'sales:read'), async (req,
     });
     return res.json(data);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

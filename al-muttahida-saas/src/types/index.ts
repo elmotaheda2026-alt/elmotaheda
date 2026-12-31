@@ -166,6 +166,7 @@ export interface Product {
   unit: string;
   purchasePrice: number;
   salePrice: number;
+  allowZeroPrice?: boolean;
   discount: number;
   tax: number;
   quantity: number;
@@ -376,6 +377,7 @@ export interface Expense {
   amount: number;
   date: string;
   receipt?: string;
+  receiptNumber?: string;
   channel?: Payment['channel'];
   createdBy: string;
   createdAt: string;

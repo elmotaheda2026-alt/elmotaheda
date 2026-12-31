@@ -161,12 +161,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
         .catch(() => {});
       return true;
-    } catch (e) {
+    } catch (e: any) {
       if (isApiMode()) {
         console.warn('API login failed', e);
         clearApiToken();
         setUser(null);
-        return false;
+        const status = Number(e?.status || 0);
+        if (status === 401) {
+          return false;
+        }
+        if (status === 429) {
+          throw new Error(e?.message || 'تم تجاوز عدد محاولات الدخول المسموح بها، يرجى المحاولة بعد قليل.');
+        }
+        if (status >= 500) {
+          throw new Error('حدث خطأ داخلي في الخادم (500)، يرجى التحقق من السيرفر والمحاولة مرة أخرى.');
+        }
+        if (e?.isNetworkError || status === 0) {
+          throw new Error(e?.message || 'تعذر الاتصال بالخادم. يرجى التأكد من تشغيل السيرفر واتصال الشبكة.');
+        }
+        throw new Error(e?.message || 'تعذر إتمام تسجيل الدخول.');
       }
 
       db.initializeDatabase();

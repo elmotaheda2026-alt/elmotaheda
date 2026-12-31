@@ -52,8 +52,10 @@ export function hasTopLevelOrderBy(query: string): boolean {
   return keywordAtTopLevel(query, /\bORDER\s+BY\b/gi);
 }
 
+export const MAX_PAGE_LIMIT = 200;
+
 export function applyPagination(query: string, pagination: PaginationOptions): string {
-  const limit = Math.min(Math.max(1, Number(pagination.limit) || 20), 50);
+  const limit = Math.min(Math.max(1, Number(pagination.limit) || 20), MAX_PAGE_LIMIT);
   const offset = (Math.max(1, Number(pagination.page) || 1) - 1) * limit;
   const trimmedQuery = query.trim();
   const orderBy = hasTopLevelOrderBy(trimmedQuery) ? '' : 'ORDER BY id ';

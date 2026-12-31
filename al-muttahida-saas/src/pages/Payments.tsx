@@ -1577,6 +1577,10 @@ export default function Payments() {
   };
 
   const openEditInstallmentModal = async (schedule: InstallmentSchedule) => {
+    if (!isAdmin(user) && !hasPermission(user, 'payments:reverse')) {
+      setMessage({ type: 'error', text: 'ليس لديك صلاحية تعديل أو إلغاء سداد الأقساط.' });
+      return;
+    }
     let matchedPayments: Payment[] = payments.filter(
       (p) => isValidInstallmentReceipt(p) && p.installmentId && p.installmentId === schedule.id
     );
@@ -1632,8 +1636,8 @@ export default function Payments() {
       setEditingInstallmentModal((prev) => prev && { ...prev, error: 'أدخل مبلغاً صحيحاً أكبر من الصفر.' });
       return;
     }
-    if (user?.role !== 'admin' && isDateClosed(date)) {
-      setEditingInstallmentModal((prev) => prev && { ...prev, error: 'التاريخ المختار مغلق مالياً.' });
+    if (user?.role !== 'admin' && (isDateClosed(payment.date) || isDateClosed(date))) {
+      setEditingInstallmentModal((prev) => prev && { ...prev, error: 'التاريخ المختار أو تاريخ الإيصال الأصلي مغلق مالياً.' });
       return;
     }
 
@@ -1679,7 +1683,15 @@ export default function Payments() {
 
   const handleCancelInstallmentFromModal = async () => {
     if (!editingInstallmentModal) return;
+    if (!isAdmin(user) && !hasPermission(user, 'payments:reverse')) {
+      setEditingInstallmentModal((prev) => prev && { ...prev, error: 'ليس لديك صلاحية عكس وإلغاء الحركات المالية.' });
+      return;
+    }
     const { schedule, payment } = editingInstallmentModal;
+    if (user?.role !== 'admin' && isDateClosed(payment.date)) {
+      setEditingInstallmentModal((prev) => prev && { ...prev, error: 'لا يمكن إلغاء سداد في فترة مالية مغلقة.' });
+      return;
+    }
 
     setEditingInstallmentModal((prev) => prev && { ...prev, saving: true, error: '' });
     setReversingScheduleId(schedule.id);
@@ -3549,13 +3561,13 @@ export default function Payments() {
                                                   : schedule.status
                                             }
                                           />
-                                          {selectedSale?.status !== 'settled_early' && (schedule.paidAmount > 0 || schedule.status === 'paid') && (isApiMode() || getPaymentForSchedule(schedule.id)) && (
+                                          {(isAdmin(user) || hasPermission(user, 'payments:reverse')) && selectedSale?.status !== 'settled_early' && (schedule.paidAmount > 0 || schedule.status === 'paid') && (isApiMode() || getPaymentForSchedule(schedule.id)) && (
                                             <button
                                               type="button"
                                               onClick={() => openEditInstallmentModal(schedule)}
                                               disabled={reversingScheduleId === schedule.id}
                                               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition-colors cursor-pointer whitespace-nowrap"
-                                              title="تعديل مبلغ أو تاريخ السداد أو إلغاء السداد"
+                                              title="تعديل تاريخ/بيان السداد أو إلغاء السداد"
                                             >
                                               <Pencil size={11} />
                                               <span>تعديل / تراجع</span>

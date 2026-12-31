@@ -342,10 +342,10 @@ export function initializeDatabase(): void {
 }
 
 // Clear all business data (keep admin user and settings)
-export async function clearAllData(): Promise<void> {
+export async function clearAllData(adminPassword = ''): Promise<void> {
   if (isApiMode()) {
     try {
-      await api.clearAllData();
+      await api.clearAllData(adminPassword);
       apiMemoryStore.clear();
       return;
     } catch (err) {

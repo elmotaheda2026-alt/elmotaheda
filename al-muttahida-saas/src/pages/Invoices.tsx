@@ -1472,6 +1472,14 @@ export default function Invoices() {
       return;
     }
 
+    if (!editingSaleId && selectedCustomer.isSued) {
+      setMessage({
+        type: 'error',
+        text: `لا يمكن إصدار فاتورة أو تعاقد جديد للعميل "${selectedCustomer.name}" لأنه محول للشئون القانونية (مرفوع عليه قضية).`,
+      });
+      return;
+    }
+
     if (items.length === 0) {
       setMessage({ type: 'error', text: 'أضف صنفًا واحدًا على الأقل.' });
       return;
@@ -1909,15 +1917,30 @@ export default function Invoices() {
                               setCustomerSearchTerm(c.name);
                               setShowCustomerSuggestions(false);
                             }}
-                            className="w-full text-right px-4 py-2.5 text-sm text-slate-700 hover:bg-sky-50 hover:text-sky-700 font-medium transition-colors cursor-pointer"
+                            className={`w-full text-right px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                              c.isSued
+                                ? 'bg-rose-50/70 text-rose-800 hover:bg-rose-100/80'
+                                : 'text-slate-700 hover:bg-sky-50 hover:text-sky-700'
+                            }`}
                           >
                             <span>{c.name}</span>
+                            {c.isSued && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white shrink-0">
+                                محول قانونياً
+                              </span>
+                            )}
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
                 </Field>
+
+                {!editingSaleId && selectedCustomer?.isSued && (
+                  <div className="md:col-span-2 xl:col-span-4 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-rose-800 text-xs font-black flex items-center gap-2">
+                    <span>⛔ تحذير: العميل «{selectedCustomer.name}» محول للشئون القانونية (مرفوع عليه قضية) ولا يمكن إصدار فواتير أو تعاقدات جديدة له.</span>
+                  </div>
+                )}
 
                 <Field label="مندوب المبيعات">
                   <div ref={salesRepContainerRef} className="relative w-full">
@@ -2957,7 +2980,7 @@ export default function Invoices() {
                 ) : (
                   <button
                     onClick={saveInvoice}
-                    disabled={isSavingInvoice}
+                    disabled={isSavingInvoice || (!editingSaleId && Boolean(selectedCustomer?.isSued))}
                     className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold text-white transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${editingSaleId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
                       }`}
                   >

@@ -3,19 +3,20 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
-import { uid, formatDate } from '../utils.js';
+import { uid, formatDate, sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
 
 const productSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().trim().min(1, 'اسم الصنف مطلوب'),
   barcode: z.string().optional().nullable(),
   category: z.string().default(''),
   fulfillmentType: z.enum(['stocked', 'on_demand']).default('on_demand'),
   unit: z.string().default(''),
   purchasePrice: z.number().nonnegative(),
   salePrice: z.number().nonnegative(),
+  allowZeroPrice: z.boolean().optional().default(false),
   discount: z.number().nonnegative().default(0),
   tax: z.number().nonnegative().default(0),
   quantity: z.number().nonnegative().default(0),
@@ -77,7 +78,7 @@ router.get('/', requireAnyPermission('inventory:manage', 'sales:read', 'purchase
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -112,7 +113,7 @@ router.get('/:id', requireAnyPermission('inventory:manage', 'sales:read', 'purch
       updatedAt: formatDate(row.updated_at),
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -124,6 +125,11 @@ router.post('/', requireAnyPermission('inventory:manage', 'sales:write'), async 
   }
 
   const data = parsed.data;
+  if (data.fulfillmentType === 'stocked' && !data.allowZeroPrice && (data.purchasePrice <= 0 || data.salePrice <= 0)) {
+    return res.status(400).json({
+      message: 'يجب إدخال سعر شراء وسعر بيع أكبر من الصفر للأصناف المخزنية.',
+    });
+  }
   if (data.salePrice < data.purchasePrice && data.purchasePrice > 0) {
     return res.status(400).json({
       message: `سعر البيع (${data.salePrice} ج) لا يمكن أن يكون أقل من سعر الشراء والتكلفة (${data.purchasePrice} ج). يرجى مراجعة الأسعار لمنع البيع بخسارة.`
@@ -182,10 +188,10 @@ router.post('/', requireAnyPermission('inventory:manage', 'sales:write'), async 
     await audit('product.create', 'product', id, req.user?.name || 'system', { ...data, barcode });
     return res.status(201).json({ id, barcode });
   } catch (error: any) {
-    if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
+    if (error?.message?.includes('UNIQUE') || error?.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'الباركود مسجل بالفعل لمنتج آخر' });
     }
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -197,6 +203,11 @@ router.put('/:id', requirePermission('inventory:manage'), async (req: AuthedRequ
   }
 
   const data = parsed.data;
+  if (data.fulfillmentType === 'stocked' && !data.allowZeroPrice && (data.purchasePrice <= 0 || data.salePrice <= 0)) {
+    return res.status(400).json({
+      message: 'يجب إدخال سعر شراء وسعر بيع أكبر من الصفر للأصناف المخزنية.',
+    });
+  }
   if (data.salePrice < data.purchasePrice && data.purchasePrice > 0) {
     return res.status(400).json({
       message: `سعر البيع (${data.salePrice} ج) لا يمكن أن يكون أقل من سعر الشراء والتكلفة (${data.purchasePrice} ج). يرجى مراجعة الأسعار لمنع البيع بخسارة.`
@@ -251,10 +262,10 @@ router.put('/:id', requirePermission('inventory:manage'), async (req: AuthedRequ
     await audit('product.update', 'product', req.params.id, req.user?.name || 'system', data);
     return res.json({ message: 'Product updated successfully' });
   } catch (error: any) {
-    if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
+    if (error?.message?.includes('UNIQUE') || error?.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'الباركود مسجل بالفعل لمنتج آخر' });
     }
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -302,7 +313,7 @@ router.delete('/:id', requirePermission('inventory:manage'), requireAdmin, async
     await audit('product.delete', 'product', req.params.id, req.user?.name || 'system', { id: req.params.id });
     return res.json({ message: 'Product deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

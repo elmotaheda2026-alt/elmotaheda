@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { hasPermission } from '../permissions.js';
-import { uid, formatDate } from '../utils.js';
+import { uid, formatDate, sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -63,7 +63,7 @@ function canViewNotification(user: AuthedRequest['user'], row: { title?: string;
           }));
         return res.json(mapped);
       } catch (error: any) {
-        return res.status(500).json({ message: error.message || 'Database error' });
+        return sendRouteError(res, error);
       }
     });
 
@@ -91,7 +91,7 @@ function canViewNotification(user: AuthedRequest['user'], row: { title?: string;
         );
         return res.status(201).json({ id });
       } catch (error: any) {
-        return res.status(500).json({ message: error.message || 'Database error' });
+        return sendRouteError(res, error);
       }
     });
 
@@ -111,7 +111,7 @@ function canViewNotification(user: AuthedRequest['user'], row: { title?: string;
         }
         return res.json({ message: 'All visible notifications marked as read', updated: visibleIds.length });
       } catch (error: any) {
-        return res.status(500).json({ message: error.message || 'Database error' });
+        return sendRouteError(res, error);
       }
     });
 
@@ -133,7 +133,7 @@ function canViewNotification(user: AuthedRequest['user'], row: { title?: string;
         await db.run('UPDATE notifications SET is_read = 1 WHERE id = ?', req.params.id);
         return res.json({ message: 'Notification marked as read' });
       } catch (error: any) {
-        return res.status(500).json({ message: error.message || 'Database error' });
+        return sendRouteError(res, error);
       }
     });
 
@@ -149,7 +149,7 @@ function canViewNotification(user: AuthedRequest['user'], row: { title?: string;
         await db.run('DELETE FROM notifications WHERE id = ?', req.params.id);
         return res.json({ message: 'Notification deleted successfully' });
       } catch (error: any) {
-        return res.status(500).json({ message: error.message || 'Database error' });
+        return sendRouteError(res, error);
       }
     });
 

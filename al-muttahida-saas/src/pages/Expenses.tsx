@@ -96,14 +96,14 @@ export default function Expenses() {
     category: string;
     costCenter: 'financing' | 'warehouse';
     description: string;
-    amount: number;
+    amount: string;
     date: string;
     channel: TreasuryChannel;
   }>({
     category: '',
     costCenter: 'financing',
     description: '',
-    amount: 0,
+    amount: '',
     date: formatLocalDate(new Date()),
     channel: 'cash',
   });
@@ -194,7 +194,7 @@ export default function Expenses() {
 
   const openAddModal = () => {
     setEditingExpense(null);
-    setFormData({ category: '', costCenter: 'financing', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
+    setFormData({ category: '', costCenter: 'financing', description: '', amount: '', date: formatLocalDate(new Date()), channel: 'cash' });
     setShowModal(true);
   };
 
@@ -204,7 +204,7 @@ export default function Expenses() {
       category: expense.category || '',
       costCenter: resolveExpenseScope(expense),
       description: expense.description || '',
-      amount: Number(expense.amount || 0),
+      amount: expense.amount ? String(expense.amount) : '',
       date: toYMD(expense.date) || formatLocalDate(new Date()),
       channel: getPaymentChannelMeta(expense.channel).id,
     });
@@ -214,11 +214,11 @@ export default function Expenses() {
   const closeExpenseModal = () => {
     setShowModal(false);
     setEditingExpense(null);
-    setFormData({ category: '', costCenter: 'financing', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
+    setFormData({ category: '', costCenter: 'financing', description: '', amount: '', date: formatLocalDate(new Date()), channel: 'cash' });
   };
 
   const handlePrintVoucher = async (expense: Expense) => {
-    const voucherNo = `EXP-${String(expense.id).slice(-6).toUpperCase()}`;
+    const voucherNo = expense.receiptNumber || `EXP-${String(expense.id).slice(-6).toUpperCase()}`;
     const channelMeta = getPaymentChannelMeta(expense.channel);
     const html = `
       <!DOCTYPE html>
@@ -272,18 +272,19 @@ export default function Expenses() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.category || !formData.description || formData.amount <= 0) {
-      showToast('يرجى ملء جميع الحقول المطلوبة بمبلغ صحيح', 'warning');
+    const numericAmount = parseFloat(formData.amount);
+    if (!formData.category.trim() || !formData.description.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      showToast('يرجى ملء التصنيف والوصف (بدون مسافات فارغة) بمبلغ صحيح أكبر من الصفر', 'warning');
       return;
     }
 
     setIsSubmitting(true);
     try {
       const payload = {
-        category: formData.category,
+        category: formData.category.trim(),
         costCenter: formData.costCenter,
-        description: formData.description,
-        amount: formData.amount,
+        description: formData.description.trim(),
+        amount: Number(numericAmount.toFixed(2)),
         date: formData.date,
         channel: formData.channel,
       };
@@ -767,8 +768,8 @@ export default function Expenses() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-2xl overflow-hidden animate-fadeIn">
-            <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+          <div className="bg-white rounded-xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
+            <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <h3 className="text-base font-black text-slate-800">{editingExpense ? 'تعديل سند الصرف' : 'إضافة سند صرف جديد'}</h3>
               <button
                 type="button"
@@ -779,7 +780,7 @@ export default function Expenses() {
                 ✕
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-4 space-y-3.5">
+            <form onSubmit={handleSubmit} className="p-4 space-y-3.5 overflow-y-auto">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">التصنيف</label>
                 <select
@@ -855,8 +856,8 @@ export default function Expenses() {
                   type="number"
                   step="0.01"
                   min="0.01"
-                  value={formData.amount === 0 ? '' : formData.amount}
-                  onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })}
+                  value={formData.amount}
+                  onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                   className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs md:text-sm font-bold font-mono text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 hover:border-slate-300 transition-all"
                   onKeyDown={(e) => ['e', 'E', '+', '-'].includes(e.key) && e.preventDefault()}
                   placeholder="0.00"

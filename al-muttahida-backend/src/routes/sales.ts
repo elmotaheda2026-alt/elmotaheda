@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
+import { MAX_PAGE_LIMIT } from '../dbQuery.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
-import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
+import { uid, formatDate, parseDateInput, isPeriodClosed, sendRouteError } from '../utils.js';
 import { createSystemNotification, formatMoney } from '../financialNotifications.js';
 import { getCollectionDues } from './dues.js';
 
@@ -768,7 +769,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read', 'reports:rea
     const pagination = (req.query.page || req.query.limit)
       ? {
         page: Math.max(1, Number(req.query.page || 1)),
-        limit: Math.min(Math.max(1, Number(req.query.limit || 20)), 50)
+        limit: Math.min(Math.max(1, Number(req.query.limit || 20)), MAX_PAGE_LIMIT)
       }
       : undefined;
 
@@ -864,7 +865,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read', 'reports:rea
       sales
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -883,7 +884,7 @@ router.get('/collection-due', requireAnyPermission('sales:read', 'payments:read'
     });
     return res.json(data);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 async function generateNextSaleInvoiceNumber(db: any): Promise<string> {
@@ -909,7 +910,7 @@ router.get('/next-invoice-number', requirePermission('sales:read'), async (_req,
     const invoiceNumber = await generateNextSaleInvoiceNumber(db);
     return res.json({ invoiceNumber });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1026,7 +1027,7 @@ router.get('/check-person-risk', requireAnyPermission('sales:read', 'sales:write
       hasSuedOrOverdue,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1412,7 +1413,7 @@ router.get('/customer/:customerId/latest-guarantors', requireAnyPermission('sale
 
     return res.json({ guarantors: [null, null, null], source: 'none' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1425,7 +1426,7 @@ router.get('/:id/guarantors', requireAnyPermission('sales:read', 'payments:read'
     );
     return res.json(mapSaleGuarantors(rows));
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1528,7 +1529,7 @@ router.post('/:id/guarantors/replace', requirePermission('sales:guarantors'), as
     const updated = await getMappedSale(sale.id);
     return res.json(updated);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1581,7 +1582,7 @@ router.get('/check-vehicle', requireAnyPermission('sales:read', 'sales:write'), 
       })),
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1593,7 +1594,7 @@ router.get('/:id', requireAnyPermission('sales:read', 'payments:read', 'reports:
     }
     return res.json(sale);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1636,9 +1637,17 @@ router.post('/', requirePermission('sales:write'), idempotencyGuard(), async (re
     if (req.user?.role !== 'admin' && await isPeriodClosed(db, data.date)) {
       return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن إصدار فواتير فيها إلا بواسطة المدير.' });
     }
-    const customer = await db.get('SELECT id FROM customers WHERE id = ?', data.customerId);
+    const customer = await db.get<{ id: string; name?: string; is_sued?: number | boolean }>(
+      'SELECT id, name, is_sued FROM customers WHERE id = ?',
+      data.customerId,
+    );
     if (!customer) {
       return res.status(400).json({ message: 'Customer not found' });
+    }
+    if (customer.is_sued === 1 || customer.is_sued === true) {
+      return res.status(409).json({
+        message: 'لا يمكن إصدار فاتورة أو تعاقد جديد لعميل محول للشئون القانونية / مرفوع عليه قضية.',
+      });
     }
 
     await db.withTransaction(async (txDb: typeof db) => {
@@ -1909,7 +1918,7 @@ router.post('/', requirePermission('sales:write'), idempotencyGuard(), async (re
     if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'Invoice number already exists' });
     }
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1959,9 +1968,17 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       });
     }
 
-    const customer = await db.get('SELECT id FROM customers WHERE id = ?', data.customerId);
+    const customer = await db.get<{ id: string; name?: string; is_sued?: number | boolean }>(
+      'SELECT id, name, is_sued FROM customers WHERE id = ?',
+      data.customerId,
+    );
     if (!customer) {
       return res.status(400).json({ message: 'Customer not found' });
+    }
+    if (customer.is_sued === 1 || customer.is_sued === true) {
+      return res.status(409).json({
+        message: 'لا يمكن إصدار فاتورة أو تعاقد جديد لعميل محول للشئون القانونية / مرفوع عليه قضية.',
+      });
     }
 
     await db.withTransaction(async (txDb) => {
@@ -2079,7 +2096,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
     if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'Invoice number already exists' });
     }
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -2280,7 +2297,7 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
 
     return res.json({ message: 'تم حذف الفاتورة بنجاح وحفظ نسخة كاملة في الأرشيف', archiveId });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -2488,7 +2505,7 @@ router.post('/:id/return', requirePermission('sales:write'), requireAdmin, idemp
       refundReceipt,
     });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -2783,7 +2800,7 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
       sale: updatedSaleRow ? mapSale(updatedSaleRow, [], mapSchedules(updatedSchedules)) : null,
     });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 };
 
@@ -3027,7 +3044,7 @@ router.post('/:id/reschedule', requirePermission('sales:reschedule'), async (req
       sale: updatedSaleRow ? mapSale(updatedSaleRow, [], mapSchedules(updatedSchedules)) : null,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 router.post('/:id/installments/postpone', requirePermission('sales:reschedule'), handleDeferOrPostpone);
@@ -3251,7 +3268,7 @@ router.post('/:id/undo-defer-installment', requirePermission('sales:reschedule')
       sale: updatedSaleRow ? mapSale(updatedSaleRow, mapSaleItems(await db.all<SaleItemRow>('SELECT * FROM sale_items WHERE sale_id = ?', saleId)), mapSchedules(updatedSchedules)) : null,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -3281,7 +3298,7 @@ const handleUpdateInstallmentNote = async (req: any, res: any) => {
     );
     return res.json({ ok: true, id: installmentId, notes: noteValue });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 };
 
@@ -3307,7 +3324,7 @@ const handleUpdateSaleCollectionNote = async (req: any, res: any) => {
     await db.run('UPDATE sales SET collection_note = ? WHERE id = ?', noteValue, saleId);
     return res.json({ ok: true, id: saleId, invoiceNote: noteValue });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 };
 

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { formatDate, isPeriodClosed, parseDateInput } from '../utils.js';
+import { formatDate, isPeriodClosed, parseDateInput, sendRouteError } from '../utils.js';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
@@ -1370,7 +1370,7 @@ router.post('/auto-capitalize', idempotencyGuard(), async (req: AuthedRequest, r
           : 'لا توجد دورات أرباح مستحقة للرسملة التلقائية حالياً.',
     });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1424,7 +1424,7 @@ router.get('/live-trading', async (req, res) => {
       shareholders: enrichedShareholders,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1530,7 +1530,7 @@ router.post('/settle-period', idempotencyGuard(), async (req: AuthedRequest, res
       message: `تم اعتماد وتثبيت أرباح (${settledCount}) شريك/مساهم بإجمالي ${formatMoney(totalSettledAmount)}.`,
     });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1585,7 +1585,7 @@ router.delete('/settlements/:id', requireAdmin, async (req: AuthedRequest, res) 
       message: `تم فك وإلغاء التسوية بنجاح وعكس (${reversedTxCount}) قيد توزيع أرباح.`,
     });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1621,7 +1621,7 @@ router.get('/', async (_req, res) => {
     });
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1734,7 +1734,7 @@ router.post('/', async (req: AuthedRequest, res) => {
     }
     return res.status(201).json({ id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1849,7 +1849,7 @@ router.put('/:id', async (req: AuthedRequest, res) => {
     await audit('shareholder.update', 'shareholder', req.params.id, req.user?.name || 'system', { ...data, joinedDate, payoutPreference, payoutCycleMonths, payoutNoticeDays, nextPayoutDate });
     return res.json({ message: 'Shareholder updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1939,7 +1939,7 @@ router.patch('/:id/payout-preference', async (req: AuthedRequest, res) => {
       noticeDeadlineDate,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -2026,7 +2026,10 @@ router.delete('/transactions/:id', requireAdmin, async (req: AuthedRequest, res)
     }
     return res.json({ message: 'Transaction deleted and reversed successfully' });
   } catch (error: any) {
-    return res.status(error.message === 'Transaction not found' ? 404 : 500).json({ message: error.message || 'Database error' });
+    if (error?.message === 'Transaction not found') {
+      return res.status(404).json({ message: 'Transaction not found' });
+    }
+    return sendRouteError(res, error);
   }
 });
 
@@ -2052,7 +2055,7 @@ router.delete('/:id', requireAdmin, async (req: AuthedRequest, res) => {
     await audit('shareholder.delete', 'shareholder', req.params.id, req.user?.name || 'system', { id: req.params.id });
     return res.json({ message: 'Shareholder deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -2075,7 +2078,7 @@ router.get('/transactions', async (_req, res) => {
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -2411,7 +2414,7 @@ router.post('/capitalize-profits', async (req: AuthedRequest, res) => {
       message: `تمت رسملة وتدوير الأرباح بنجاح وإضافتها لرأس المال بقيمة إجمالية ${formatMoney(totalCapitalized)}.`,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

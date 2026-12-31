@@ -4,7 +4,7 @@ import { dbPromise } from '../db.js';
 import { requireAdmin, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
-import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
+import { uid, formatDate, parseDateInput, isPeriodClosed, nextPrefixedReceiptNumber, sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -80,7 +80,7 @@ router.get('/', requirePermission('purchases:manage'), async (_req, res) => {
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -124,7 +124,7 @@ router.get('/:id', requirePermission('purchases:manage'), async (req, res) => {
       items: mappedItems,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -277,6 +277,7 @@ router.post('/', requirePermission('purchases:manage'), idempotencyGuard(), asyn
 
       // Record cash outflow in treasury when upfront cash is paid on the purchase invoice
       if (Number(data.paid || 0) > 0) {
+        const purReceiptNumber = await nextPrefixedReceiptNumber(txDb, 'PUR-', 1000);
         await txDb.run(
           `INSERT INTO payments (
             id, type, amount, description, date, receipt_number, status, channel,
@@ -287,7 +288,7 @@ router.post('/', requirePermission('purchases:manage'), idempotencyGuard(), asyn
           Number(data.paid),
           `سداد نقدي مع فاتورة شراء رقم ${data.invoiceNumber} - ${data.supplierName}`,
           data.date,
-          `PUR-${id.slice(-6).toUpperCase()}`,
+          purReceiptNumber,
           id,
           data.supplierId,
           data.invoiceNumber,
@@ -307,13 +308,13 @@ router.post('/', requirePermission('purchases:manage'), idempotencyGuard(), asyn
 
     return res.status(201).json({ id });
   } catch (error: any) {
-    if (error.message === 'المورد المحدد غير موجود في النظام') {
-      return res.status(400).json({ message: error.message });
+    if (error?.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+      return sendRouteError(res, error);
     }
-    if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
+    if (error?.message?.includes('UNIQUE') || error?.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'رقم فاتورة الشراء مسجل بالفعل' });
     }
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -411,7 +412,7 @@ router.delete('/:id', requirePermission('purchases:manage'), requireAdmin, async
     });
     return res.json({ message: 'تم إلغاء فاتورة الشراء ورد كمياتها للمخزون وتعديل حساب المورد بنجاح.' });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

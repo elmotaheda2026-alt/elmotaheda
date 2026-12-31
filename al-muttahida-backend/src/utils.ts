@@ -10,8 +10,23 @@ export function uid() {
 
 export async function isPeriodClosed(db: any, dateStr: string): Promise<boolean> {
   if (!dateStr) return false;
-  const day = String(dateStr).slice(0, 10);
-  const month = String(dateStr).slice(0, 7);
+  let normalized = String(dateStr).trim();
+  const dmyMatch = /^([0-3]?\d)[/-]([0-1]?\d)[/-](\d{4})$/.exec(normalized);
+  if (dmyMatch) {
+    normalized = `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+  } else {
+    const ymdMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(normalized);
+    if (ymdMatch) {
+      normalized = `${ymdMatch[1]}-${ymdMatch[2].padStart(2, '0')}-${ymdMatch[3].padStart(2, '0')}`;
+    } else {
+      const parsed = new Date(normalized);
+      if (!isNaN(parsed.getTime())) {
+        normalized = parsed.toISOString().slice(0, 10);
+      }
+    }
+  }
+  const day = normalized.slice(0, 10);
+  const month = normalized.slice(0, 7);
   const closed = await db.get(
     `SELECT 1 FROM closing_periods 
      WHERE status = 'closed' 
@@ -20,6 +35,47 @@ export async function isPeriodClosed(db: any, dateStr: string): Promise<boolean>
     month
   );
   return !!closed;
+}
+
+/**
+ * Generates a collision-free sequential receipt number (e.g., EXP-1001, PUR-1001)
+ * using row/range locks inside an active transaction.
+ */
+export async function nextPrefixedReceiptNumber(
+  txDb: any,
+  prefix: string,
+  startAt = 1000,
+): Promise<string> {
+  const row = (await txDb.get(
+    `SELECT MAX(TRY_CONVERT(BIGINT, SUBSTRING(receipt_number, LEN(?) + 1, 32))) AS max_num
+     FROM payments WITH (UPDLOCK, HOLDLOCK)
+     WHERE receipt_number LIKE ?
+       AND TRY_CONVERT(BIGINT, SUBSTRING(receipt_number, LEN(?) + 1, 32)) IS NOT NULL`,
+    prefix,
+    `${prefix}%`,
+    prefix,
+  )) as { max_num: number | null } | undefined;
+  const maxNum = Number(row?.max_num || 0);
+  return `${prefix}${Math.max(startAt, maxNum) + 1}`;
+}
+
+/**
+ * Sends a sanitized HTTP error response from route catch blocks.
+ * Preserves explicit 4xx domain/validation errors while never leaking raw SQL/internal 5xx messages.
+ */
+export function sendRouteError(
+  res: any,
+  error: any,
+  fallbackMessage = 'حدث خطأ داخلي في الخادم، يرجى المحاولة مرة أخرى.',
+) {
+  const rawStatus = Number(error?.statusCode || error?.status || 500);
+  const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+  // eslint-disable-next-line no-console
+  console.error(`[API Error ${status}]`, error?.message || error);
+  if (status < 500) {
+    return res.status(status).json({ message: error?.message || fallbackMessage });
+  }
+  return res.status(500).json({ message: fallbackMessage });
 }
 
 export async function hashPassword(password: string) {
@@ -52,26 +108,60 @@ export function formatDateDisplay(dateStr?: string | null): string {
 }
 
 /**
- * Parse a date string in `DD/MM/YYYY` format and return an ISO string.
- * If the input is already a valid ISO date, it will be returned unchanged.
- * Throws an error if the format is invalid.
+ * Parse a date string in `DD/MM/YYYY` or `YYYY-MM-DD` (or ISO) format and return an ISO string.
+ * Rejects impossible calendar dates such as 31/02/2026 or 2026-04-31.
  */
 export function parseDateInput(dateStr: string): string {
   const trimmed = String(dateStr || '').trim();
-  // Check DD/MM/YYYY or DD-MM-YYYY FIRST so 05/11/2026 is always Nov 5 (not May 11!)
-  const dmyMatch = /^([0-3]?\d)[/-]([0-1]?\d)[/-](\d{4})$/.exec(trimmed);
-  if (dmyMatch) {
-    const day = dmyMatch[1].padStart(2, '0');
-    const month = dmyMatch[2].padStart(2, '0');
-    const year = dmyMatch[3];
-    const parsed = new Date(`${year}-${month}-${day}T00:00:00.000Z`);
-    if (!isNaN(parsed.getTime())) return parsed.toISOString();
+  if (!trimmed) {
+    throw new Error('تاريخ غير صالح؛ يرجى إدخال تاريخ بصيغة DD/MM/YYYY أو YYYY-MM-DD');
   }
 
-  // Next, check YYYY-MM-DD (or full ISO)
-  const iso = new Date(trimmed);
-  if (!isNaN(iso.getTime())) return iso.toISOString();
+  const validateCalendarParts = (year: number, month: number, day: number): string | null => {
+    if (year < 1900 || year > 2200 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return null;
+    }
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (
+      isNaN(dt.getTime()) ||
+      dt.getUTCFullYear() !== year ||
+      dt.getUTCMonth() + 1 !== month ||
+      dt.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return dt.toISOString();
+  };
 
-  throw new Error('Invalid date format, expected DD/MM/YYYY or YYYY-MM-DD');
+  // Check DD/MM/YYYY or DD-MM-YYYY FIRST so 05/11/2026 is always Nov 5 (not May 11!)
+  const dmyMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10);
+    const year = parseInt(dmyMatch[3], 10);
+    const valid = validateCalendarParts(year, month, day);
+    if (valid) return valid;
+    throw new Error('تاريخ غير صالح في التقويم (مثل 31/02)؛ يرجى مراجعة اليوم والشهر.');
+  }
+
+  // Next, check YYYY-MM-DD (with optional ISO time suffix)
+  const ymdMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T|\s)/.exec(trimmed);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const month = parseInt(ymdMatch[2], 10);
+    const day = parseInt(ymdMatch[3], 10);
+    const valid = validateCalendarParts(year, month, day);
+    if (!valid) {
+      throw new Error('تاريخ غير صالح في التقويم (مثل 31/02)؛ يرجى مراجعة اليوم والشهر.');
+    }
+    // Preserve full ISO timestamp if valid time portion was supplied
+    const fullIso = new Date(trimmed);
+    if (!isNaN(fullIso.getTime()) && trimmed.includes('T')) {
+      return fullIso.toISOString();
+    }
+    return valid;
+  }
+
+  throw new Error('صيغة التاريخ غير صالحة؛ المتوقع DD/MM/YYYY أو YYYY-MM-DD');
 }
 

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { formatDate } from '../utils.js';
+import { formatDate, sendRouteError } from '../utils.js';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
@@ -77,7 +77,7 @@ router.get('/admins', requireAnyPermission('users:manage', 'payments:write'), as
     );
     return res.json(rows);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -98,7 +98,7 @@ router.get('/', requirePermission('users:manage'), async (_req, res) => {
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -172,7 +172,7 @@ router.post('/', requirePermission('users:manage'), async (req: AuthedRequest, r
 
     return res.status(201).json({ id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -253,7 +253,7 @@ router.put('/:id', requirePermission('users:manage'), async (req: AuthedRequest,
 
     return res.json({ message: 'User updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -297,7 +297,7 @@ router.patch('/:id/status', requirePermission('users:manage'), async (req: Authe
 
     return res.json({ message: 'تم تحديث حالة المستخدم بنجاح', isActive: parsed.data.isActive });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -320,7 +320,7 @@ router.delete('/:id', requirePermission('users:manage'), requireAdmin, async (re
     broadcastDataChange('users', 'delete');
     return res.json({ message: 'User deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 router.delete('/', requirePermission('users:manage'), requireAdmin, async (req: AuthedRequest, res) => {
@@ -334,7 +334,7 @@ router.delete('/', requirePermission('users:manage'), requireAdmin, async (req: 
     await audit('user.bulkDelete', 'user', '-', req.user?.name || 'system', {});
     return res.json({ message: 'All users deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

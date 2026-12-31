@@ -631,6 +631,7 @@ export default function Settings() {
 
   const [isSavingCompany, setIsSavingCompany] = useState(false);
   const [isClearingData, setIsClearingData] = useState(false);
+  const [clearDataPassword, setClearDataPassword] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -720,13 +721,18 @@ export default function Settings() {
 
   const handleClearData = async () => {
     if (isClearingData) return;
+    if (isApiMode() && !clearDataPassword.trim()) {
+      showToast('يرجى إدخال كلمة مرور مدير النظام للتأكيد.', 'warning');
+      return;
+    }
     setIsClearingData(true);
     try {
-      await clearAllData();
+      await clearAllData(clearDataPassword);
+      setClearDataPassword('');
       setShowDeleteConfirm(false);
       window.location.reload();
     } catch (err: any) {
-      showToast(err.message || 'تعذر مسح البيانات.', 'error');
+      showToast(err?.message || 'تعذر مسح البيانات.', 'error');
     } finally {
       setIsClearingData(false);
     }
@@ -1905,17 +1911,35 @@ export default function Settings() {
                     <li>كتالوج الاصناف</li>
                     <li>بيانات المناديب</li>
                   </ul>
-                  <p className="text-rose-600 font-bold text-sm mb-6">لا يمكن التراجع عن هذا الاجراء!</p>
+                  <p className="text-rose-600 font-bold text-sm mb-4">لا يمكن التراجع عن هذا الاجراء!</p>
+                  {isApiMode() && (
+                    <div className="mb-5">
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        أدخل كلمة مرور مدير النظام للتأكيد *
+                      </label>
+                      <input
+                        type="password"
+                        value={clearDataPassword}
+                        onChange={(e) => setClearDataPassword(e.target.value)}
+                        placeholder="كلمة مرور المدير"
+                        autoFocus
+                        className="input-ui w-full text-sm font-bold"
+                      />
+                    </div>
+                  )}
                   <div className="flex gap-3">
                     <button
                       onClick={() => void handleClearData()}
-                      disabled={isClearingData}
+                      disabled={isClearingData || (isApiMode() && !clearDataPassword.trim())}
                       className="flex-1 bg-rose-600 text-white px-4 py-2 rounded-lg hover:bg-rose-700 transition-colors font-bold text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isClearingData ? 'جاري المسح...' : 'نعم، امسح كل شيء'}
                     </button>
                     <button
-                      onClick={() => setShowDeleteConfirm(false)}
+                      onClick={() => {
+                        setShowDeleteConfirm(false);
+                        setClearDataPassword('');
+                      }}
                       className="flex-1 bg-slate-100 text-slate-800 px-4 py-2 rounded-lg hover:bg-slate-200 transition-colors font-bold text-sm"
                     >
                       الغاء

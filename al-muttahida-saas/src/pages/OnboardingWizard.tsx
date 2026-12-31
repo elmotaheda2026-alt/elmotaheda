@@ -1187,7 +1187,7 @@ export default function OnboardingWizard() {
                                 type="password"
                                 value={customPassword}
                                 onChange={(e) => setCustomPassword(e.target.value)}
-                                placeholder="Alm@2026#App"
+                                placeholder="أدخل كلمة مرور SQL Server"
                                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                 dir="ltr"
                               />

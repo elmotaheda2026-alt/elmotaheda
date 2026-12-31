@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAuth, requirePermission } from '../middleware/auth.js';
 import { computeUnifiedProfitLedger } from '../financialEngine.js';
+import { sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth, requirePermission('reports:read'));
@@ -476,7 +477,7 @@ router.get('/dashboard/metrics-cached', async (_req, res) => {
       isCached: false,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -489,7 +490,7 @@ router.post('/dashboard/refresh-cache', requireAdmin, async (_req, res) => {
     const cache = await db.get<any>('SELECT last_refreshed_at FROM dashboard_metrics_cache WHERE id = 1');
     return res.json({ message: 'Cache refreshed', lastRefreshedAt: cache?.last_refreshed_at || new Date().toISOString() });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

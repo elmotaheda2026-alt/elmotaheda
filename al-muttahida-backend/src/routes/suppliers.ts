@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { formatDate, formatDateDisplay } from '../utils.js';
+import { formatDate, formatDateDisplay, sendRouteError } from '../utils.js';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, type AuthedRequest } from '../middleware/auth.js';
@@ -31,7 +31,7 @@ router.get('/', requireAnyPermission('sales:read', 'purchases:manage', 'payments
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -295,7 +295,7 @@ router.get('/:id/statement', requireAnyPermission('sales:read', 'purchases:manag
       transactions,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -329,7 +329,7 @@ router.post('/', requireAnyPermission('sales:write', 'purchases:manage'), async 
     await audit('supplier.create', 'supplier', id, req.user?.name || 'system', data);
     return res.status(201).json({ id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -382,7 +382,7 @@ router.put('/:id', requireAnyPermission('sales:write', 'purchases:manage'), asyn
     await audit('supplier.update', 'supplier', req.params.id, req.user?.name || 'system', data);
     return res.json({ message: 'Supplier updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -478,7 +478,7 @@ router.delete('/:id', requireAnyPermission('users:manage', 'purchases:manage'), 
     });
     return res.json({ message: 'Supplier deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

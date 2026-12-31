@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
+import { sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -823,7 +824,7 @@ router.get('/daily-brief', requireAnyPermission('dashboard:view', 'reports:read'
     await audit('ai.daily_brief', 'ai', 'daily_brief', req.user?.name || 'user', { refreshed: forceRefresh });
     return res.json({ enabled: true, configured: true, assistantName: config.assistantName, brief, cached: false });
   } catch (err: any) {
-    return res.status(500).json({ message: err?.message || 'تعذر توليد الملخص اليومي' });
+    return sendRouteError(res, err, 'تعذر توليد الملخص اليومي.');
   }
 });
 
@@ -925,7 +926,7 @@ ${JSON.stringify(entityLookup ? { ...snapshot, lookupResults: entityLookup } : s
       snapshotAt: snapshot.asOfDate,
     });
   } catch (err: any) {
-    return res.status(500).json({ message: err?.message || 'حدث خطأ أثناء التواصل مع المساعد الذكي' });
+    return sendRouteError(res, err, 'حدث خطأ أثناء التواصل مع المساعد الذكي.');
   }
 });
 
@@ -1021,7 +1022,7 @@ router.post('/extract-document', requireAnyPermission('sales:write', 'payments:w
 
     return res.json({ ok: true, mode: 'read_only', data: extracted });
   } catch (err: any) {
-    return res.status(500).json({ message: err?.message || 'تعذر تحليل الصورة' });
+    return sendRouteError(res, err, 'تعذر تحليل الصورة.');
   }
 });
 

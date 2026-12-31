@@ -10,7 +10,7 @@ import {
   upsertUserAuthSnapshot,
 } from '../permissions.js';
 import type { UserRole } from '../types.js';
-import { comparePassword, hashPassword, signToken, uid } from '../utils.js';
+import { comparePassword, hashPassword, sendRouteError, signToken, uid } from '../utils.js';
 
 const router = Router();
 
@@ -146,7 +146,7 @@ router.get('/me', requireAuth, async (req: AuthedRequest, res) => {
       rolePermissions: getRolePermissions(),
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

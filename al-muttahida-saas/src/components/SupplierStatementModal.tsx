@@ -23,7 +23,7 @@ import { Supplier, SupplierStatement } from '../types';
 import { getSupplierStatement } from '../lib/storage';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
-import { isAdmin } from '../lib/permissions';
+import { hasPermission, isAdmin } from '../lib/permissions';
 import { formatWholeCurrency } from '../lib/utils';
 import { formatDateDisplay, today } from '../lib/dateUtils';
 import { api, isApiMode } from '../lib/apiClient';
@@ -47,6 +47,7 @@ export default function SupplierStatementModal({
 }: SupplierStatementModalProps) {
   const { settings, user } = useAuth();
   const { confirmDialog, showToast } = useDialog();
+  const canWritePayment = hasPermission(user, 'payments:write');
   const [deletingPurchaseId, setDeletingPurchaseId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -175,6 +176,10 @@ export default function SupplierStatementModal({
   // Handle Quick Payment
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWritePayment) {
+      showToast('ليس لديك صلاحية تسجيل سداد للموردين', 'error');
+      return;
+    }
     if (!supplier || !payAmount || Number(payAmount) <= 0) {
       showToast('يرجى إدخال مبلغ صحيح لسداد دفعة المورد', 'warning');
       return;
@@ -538,26 +543,28 @@ export default function SupplierStatementModal({
 
           {/* Action buttons in header */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (!showPayDrawer) {
-                  setPayAmount(currentBal > 0 ? currentBal : '');
-                  setPayDate(today());
-                  setPayNotes(`سداد دفعة نقدية للمورد: ${supplier.name}`);
-                }
-                setShowPayDrawer(!showPayDrawer);
-              }}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 ${
-                showPayDrawer
-                  ? 'bg-emerald-700 text-white ring-2 ring-emerald-300'
-                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-              }`}
-              title="سداد دفعة نقدية للمورد وتخفيض حسابه"
-            >
-              <DollarSign size={14} />
-              <span>{showPayDrawer ? 'إلغاء السداد' : '+ سداد دفعة'}</span>
-            </button>
+            {canWritePayment && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showPayDrawer) {
+                    setPayAmount(currentBal > 0 ? currentBal : '');
+                    setPayDate(today());
+                    setPayNotes(`سداد دفعة نقدية للمورد: ${supplier.name}`);
+                  }
+                  setShowPayDrawer(!showPayDrawer);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 ${
+                  showPayDrawer
+                    ? 'bg-emerald-700 text-white ring-2 ring-emerald-300'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+                title="سداد دفعة نقدية للمورد وتخفيض حسابه"
+              >
+                <DollarSign size={14} />
+                <span>{showPayDrawer ? 'إلغاء السداد' : '+ سداد دفعة'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -594,7 +601,7 @@ export default function SupplierStatementModal({
         {/* Content Container (Simplified without horizontal scrolling) */}
         <div className="flex-1 overflow-y-auto flex flex-col p-4 space-y-3">
           {/* Quick Payment Inline Drawer */}
-          {showPayDrawer && (
+          {canWritePayment && showPayDrawer && (
             <div className="bg-emerald-50/70 border border-emerald-300 rounded-2xl p-3.5 shadow-sm animate-fadeIn">
               <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-emerald-200">
                 <div className="flex items-center gap-2">

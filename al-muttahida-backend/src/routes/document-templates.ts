@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
+import { sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -143,7 +144,7 @@ router.get('/', async (_req, res) => {
     );
     return res.json(rows.map(mapTemplateRow));
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -182,7 +183,7 @@ router.post('/', requirePermission('settings:manage'), async (req: AuthedRequest
     await audit('document_template.create', 'document_templates', id, req.user?.name || 'system', { name: data.name });
     return res.status(201).json(mapTemplateRow(created));
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -233,7 +234,7 @@ router.put('/:id', requirePermission('settings:manage'), async (req: AuthedReque
     await audit('document_template.update', 'document_templates', id, req.user?.name || 'system', { name: updated.name });
     return res.json(mapTemplateRow(updated));
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -276,7 +277,7 @@ router.post('/:id/reset', requirePermission('settings:manage'), async (req: Auth
     await audit('document_template.reset', 'document_templates', id, req.user?.name || 'system', {});
     return res.json(mapTemplateRow(updated));
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -297,7 +298,7 @@ router.delete('/:id', requirePermission('settings:manage'), async (req: AuthedRe
     await audit('document_template.delete', 'document_templates', id, req.user?.name || 'system', { name: existing.name });
     return res.json({ message: 'تم حذف القالب بنجاح' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

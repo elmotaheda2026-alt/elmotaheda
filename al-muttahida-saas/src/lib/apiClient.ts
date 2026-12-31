@@ -313,12 +313,19 @@ export function emitApiHealth(connected: boolean) {
       void probeBackendHealth(base, 3500).then((alive) => {
         emitApiHealth(alive);
       });
-      throw networkErr;
+      const wrappedNetworkErr: any = new Error(
+        networkErr?.name === 'TimeoutError'
+          ? 'انتهت مهلة الاتصال بالخادم، يرجى المحاولة مرة أخرى.'
+          : 'تعذر الاتصال بالخادم. يرجى التأكد من تشغيل السيرفر واتصال الشبكة.',
+      );
+      wrappedNetworkErr.isNetworkError = true;
+      wrappedNetworkErr.status = 0;
+      throw wrappedNetworkErr;
     }
     emitApiHealth(response.status !== 502 && response.status !== 503 && response.status !== 504);
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      if (response.status === 401) {
+      if (response.status === 401 && path !== '/auth/login') {
         clearApiToken();
         if (typeof window !== 'undefined' && !window.location.hash.includes('login')) {
           window.location.hash = '#/login';
@@ -339,7 +346,9 @@ export function emitApiHealth(connected: boolean) {
           errorMsg = detail;
         }
       }
-      throw new Error(errorMsg || `Request failed with status ${response.status}`);
+      const httpErr: any = new Error(errorMsg || `Request failed with status ${response.status}`);
+      httpErr.status = response.status;
+      throw httpErr;
     }
     const text = await response.text();
     if (!text.trim()) throw new Error(`Invalid API response for ${path}: empty response body`);
@@ -727,7 +736,7 @@ export function emitApiHealth(connected: boolean) {
     // Expenses
     listExpenses: () => requestArray<any>('/expenses', 'expenses'),
     createExpense: (payload: any, idempotencyKey?: string) =>
-      request<{ id: string }>('/expenses', {
+      request<{ id: string; receiptNumber?: string }>('/expenses', {
         method: 'POST',
         headers: idempotencyHeaders(idempotencyKey),
         body: JSON.stringify(payload),
@@ -852,7 +861,11 @@ export function emitApiHealth(connected: boolean) {
       }),
     getOpeningBalances: () => request<any>('/settings/opening-balances'),
     updateOpeningBalances: (payload: any) => request<{ message: string }>('/settings/opening-balances', { method: 'PUT', body: JSON.stringify(payload) }),
-    clearAllData: () => request<{ message: string }>('/settings/clear-data', { method: 'POST' }),
+    clearAllData: (adminPassword: string) =>
+      request<{ message: string }>('/settings/clear-data', {
+        method: 'POST',
+        body: JSON.stringify({ adminPassword }),
+      }),
     exportBackup: () =>
       request<any>('/settings/backup', {
         signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(300_000) : undefined,

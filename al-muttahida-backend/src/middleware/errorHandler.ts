@@ -1,19 +1,18 @@
 // src/middleware/errorHandler.ts
 import { Request, Response, NextFunction } from 'express';
 
-// Centralized error handling middleware
+// Centralized error handling middleware (never leaks raw SQL/internal 5xx errors)
 export function errorHandler(err: any, _req: Request, res: Response, _next: NextFunction) {
   console.error('Error:', err);
-  const status = err.status || 500;
-  const isProd = process.env.NODE_ENV === 'production';
+  const rawStatus = Number(err?.statusCode || err?.status || 500);
+  const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
   const message =
-    isProd && status >= 500
+    status >= 500
       ? 'حدث خطأ داخلي في الخادم، يرجى المحاولة مرة أخرى.'
-      : err.message || 'Internal Server Error';
+      : err?.message || 'طلب غير صالح';
   res.status(status).json({
     success: false,
     status,
     message,
-    ...(!isProd && { stack: err.stack }),
   });
 }

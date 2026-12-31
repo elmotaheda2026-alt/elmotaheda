@@ -17,8 +17,8 @@ export const usingSqlite = false;
  */
 function buildCandidateConfig(
   serverTarget: string,
-  user = 'alm_app',
-  password = 'Alm@2026#App',
+  user: string,
+  password: string,
   database = 'AlMuttahida_New',
   explicitPort?: number
 ): any {
@@ -75,13 +75,19 @@ function getCandidateConfigs(): any[] {
       : undefined;
   const targetDb = saved?.database || config.sql.database || 'AlMuttahida_New';
 
+  const configuredUser = saved?.dbUser || process.env.DB_USER || config.sql.user || 'alm_app';
+  const configuredPass = saved?.dbPassword || process.env.DB_PASSWORD || config.sql.password;
+  if (!configuredPass) {
+    throw new Error('Missing database password: set DB_PASSWORD in .env or configure dbPassword in config.json.');
+  }
+
   const addTarget = (
     target: string,
-    user = 'alm_app',
-    password = 'Alm@2026#App',
+    user = configuredUser,
+    password = configuredPass,
     explicitPort?: number
   ) => {
-    if (!target) return;
+    if (!target || !password) return;
     const key = `${target}:${explicitPort ?? 'dyn'}:${user}`;
     if (!seenTargets.has(key)) {
       seenTargets.add(key);
@@ -93,8 +99,8 @@ function getCandidateConfigs(): any[] {
   if (saved?.lastSuccessfulServer) {
     addTarget(
       saved.lastSuccessfulServer,
-      saved.dbUser || 'alm_app',
-      saved.dbPassword || 'Alm@2026#App',
+      saved.dbUser || configuredUser,
+      saved.dbPassword || configuredPass,
       savedDbPort
     );
   }
@@ -102,27 +108,25 @@ function getCandidateConfigs(): any[] {
     const host = saved.host || saved.server || 'localhost';
     addTarget(
       `${host}\\${saved.instanceName}`,
-      saved.dbUser || 'alm_app',
-      saved.dbPassword || 'Alm@2026#App',
+      saved.dbUser || configuredUser,
+      saved.dbPassword || configuredPass,
       savedDbPort
     );
   } else if (saved?.host) {
     addTarget(
       saved.host,
-      saved.dbUser || 'alm_app',
-      saved.dbPassword || 'Alm@2026#App',
+      saved.dbUser || configuredUser,
+      saved.dbPassword || configuredPass,
       savedDbPort || 1433
     );
   }
 
-  // 2. Standard TCP & SQL Browser candidates with configured or default alm_app credentials
-  const fallbackUser = saved?.dbUser || process.env.DB_USER || 'alm_app';
-  const fallbackPass = saved?.dbPassword || process.env.DB_PASSWORD || 'Alm@2026#App';
-  addTarget('127.0.0.1', fallbackUser, fallbackPass, 1433);
-  addTarget('localhost', fallbackUser, fallbackPass, 1433);
-  addTarget('localhost\\SQLEXPRESS', fallbackUser, fallbackPass);
-  addTarget('localhost\\SQLEXPRESS', fallbackUser, fallbackPass, 1433);
-  addTarget('.\\SQLEXPRESS', fallbackUser, fallbackPass);
+  // 2. Standard TCP & SQL Browser candidates using configured credentials only (never hardcoded)
+  addTarget('127.0.0.1', configuredUser, configuredPass, 1433);
+  addTarget('localhost', configuredUser, configuredPass, 1433);
+  addTarget('localhost\\SQLEXPRESS', configuredUser, configuredPass);
+  addTarget('localhost\\SQLEXPRESS', configuredUser, configuredPass, 1433);
+  addTarget('.\\SQLEXPRESS', configuredUser, configuredPass);
 
   return list;
 }
@@ -1358,51 +1362,37 @@ export async function initDb(): Promise<void> {
     console.error('Error creating performance indexes:', err);
   }
 
-  // Seed default admin user ONLY if database has 0 users or ALLOW_SEED=true
+  // Initial admin provisioning: never auto-seed hardcoded 'admin123'.
+  // Keep any existing users untouched; on a fresh DB, only provision when ADMIN_INITIAL_PASSWORD is explicitly configured.
   try {
     const userCountRow = await db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
     const totalUsers = Number(userCountRow?.cnt || 0);
-    const allowSeed = (process.env.ALLOW_SEED || '').toLowerCase() === 'true';
-    if (totalUsers === 0 || allowSeed) {
-      const admin = await db.get<{ id: string }>('SELECT id FROM users WHERE username = ?', 'admin');
-      if (!admin?.id) {
-        const initialAdminPass = process.env.ADMIN_INITIAL_PASSWORD || 'admin123';
-        const passwordHash = await hashPassword(initialAdminPass);
-        const allPermissions = {
-          'sales:read': true,
-          'sales:write': true,
-          'sales:reschedule': true,
-          'payments:read': true,
-          'payments:write': true,
-          'payments:reverse': true,
-          'reports:read': true,
-          'closing:write': true,
-          'users:manage': true,
-          'inventory:manage': true,
-          'purchases:manage': true,
-          'settings:manage': true,
-          'shareholders:manage': true,
-          'notifications:read': true,
-        };
+    if (totalUsers === 0) {
+      const envInitialPass = String(process.env.ADMIN_INITIAL_PASSWORD || '').trim();
+      const weakPasswords = new Set(['admin123', 'password', 'password123', '123456', '12345678']);
+      if (envInitialPass.length >= 8 && !weakPasswords.has(envInitialPass.toLowerCase())) {
+        const passwordHash = await hashPassword(envInitialPass);
         await db.run(
           `INSERT INTO users (id, name, username, password_hash, role, is_active, phone, permissions, created_at)
-           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, 1, ?, NULL, ?)`,
           uid(),
           'المدير العام',
           'admin',
           passwordHash,
           'admin',
           '01000000000',
-          JSON.stringify(allPermissions),
           new Date().toISOString()
         );
         // eslint-disable-next-line no-console
-        console.log('✅ Default admin user initialized.');
+        console.log('✅ Initial admin user provisioned from ADMIN_INITIAL_PASSWORD.');
+      } else {
+        // eslint-disable-next-line no-console
+        console.warn('⚠️ Fresh database has 0 users. Configure ADMIN_INITIAL_PASSWORD (>= 8 chars) or complete initial admin setup via OnboardingWizard / POST /auth/seed-admin.');
       }
     }
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('Error seeding default admin user:', err);
+    console.error('Error checking initial admin user:', err);
   }
 
   // Note: Legacy migration that zeroed stocked products has been removed to preserve warehouse inventory.
@@ -1642,27 +1632,183 @@ export async function initDb(): Promise<void> {
     console.error('Error refreshing dashboard cache:', err);
   }
 
-  // Enforce foreign key constraints
-  try {
-    await db.run(`
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_sales_customers')
-        ALTER TABLE sales ADD CONSTRAINT FK_sales_customers FOREIGN KEY (customer_id) REFERENCES customers(id);
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_sale_items_sales')
-        ALTER TABLE sale_items ADD CONSTRAINT FK_sale_items_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_installment_schedules_sales')
-        ALTER TABLE installment_schedules ADD CONSTRAINT FK_installment_schedules_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_payments_customers')
-        ALTER TABLE payments ADD CONSTRAINT FK_payments_customers FOREIGN KEY (customer_id) REFERENCES customers(id);
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_payments_sales')
-        ALTER TABLE payments ADD CONSTRAINT FK_payments_sales FOREIGN KEY (sale_id) REFERENCES sales(id);
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_purchase_items_purchases')
-        ALTER TABLE purchase_items ADD CONSTRAINT FK_purchase_items_purchases FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE;
-      IF NOT EXISTS (SELECT * FROM sys.foreign_keys WHERE name = 'FK_purchases_suppliers')
-        ALTER TABLE purchases ADD CONSTRAINT FK_purchases_suppliers FOREIGN KEY (supplier_id) REFERENCES suppliers(id);
-    `);
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Error applying foreign key constraints:', err);
+  // Enforce foreign key constraints, non-negative CHECK constraints, and UNIQUE indexes safely & idempotently
+  const schemaGuards: Array<{ name: string; sql: string }> = [
+    {
+      name: 'FK_sales_customers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_sales_customers')
+            ALTER TABLE sales ADD CONSTRAINT FK_sales_customers FOREIGN KEY (customer_id) REFERENCES customers(id);`,
+    },
+    {
+      name: 'FK_sale_items_sales',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_sale_items_sales')
+            ALTER TABLE sale_items ADD CONSTRAINT FK_sale_items_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;`,
+    },
+    {
+      name: 'FK_sale_items_products',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_sale_items_products')
+            AND NOT EXISTS (SELECT 1 FROM sale_items si WHERE si.product_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM products p WHERE p.id = si.product_id))
+            ALTER TABLE sale_items ADD CONSTRAINT FK_sale_items_products FOREIGN KEY (product_id) REFERENCES products(id);`,
+    },
+    {
+      name: 'FK_sale_guarantors_sales',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_sale_guarantors_sales')
+            AND NOT EXISTS (SELECT 1 FROM sale_guarantors sg WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id = sg.sale_id))
+            ALTER TABLE sale_guarantors ADD CONSTRAINT FK_sale_guarantors_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;`,
+    },
+    {
+      name: 'FK_installment_schedules_sales',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_installment_schedules_sales')
+            ALTER TABLE installment_schedules ADD CONSTRAINT FK_installment_schedules_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;`,
+    },
+    {
+      name: 'FK_payments_customers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_payments_customers')
+            ALTER TABLE payments ADD CONSTRAINT FK_payments_customers FOREIGN KEY (customer_id) REFERENCES customers(id);`,
+    },
+    {
+      name: 'FK_payments_sales',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_payments_sales')
+            ALTER TABLE payments ADD CONSTRAINT FK_payments_sales FOREIGN KEY (sale_id) REFERENCES sales(id);`,
+    },
+    {
+      name: 'FK_payments_suppliers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_payments_suppliers')
+            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.supplier_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM suppliers s WHERE s.id = p.supplier_id))
+            ALTER TABLE payments ADD CONSTRAINT FK_payments_suppliers FOREIGN KEY (supplier_id) REFERENCES suppliers(id);`,
+    },
+    {
+      name: 'FK_purchase_items_purchases',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_purchase_items_purchases')
+            ALTER TABLE purchase_items ADD CONSTRAINT FK_purchase_items_purchases FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE;`,
+    },
+    {
+      name: 'FK_purchase_items_products',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_purchase_items_products')
+            AND NOT EXISTS (SELECT 1 FROM purchase_items pi WHERE pi.product_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM products p WHERE p.id = pi.product_id))
+            ALTER TABLE purchase_items ADD CONSTRAINT FK_purchase_items_products FOREIGN KEY (product_id) REFERENCES products(id);`,
+    },
+    {
+      name: 'FK_purchases_suppliers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_purchases_suppliers')
+            ALTER TABLE purchases ADD CONSTRAINT FK_purchases_suppliers FOREIGN KEY (supplier_id) REFERENCES suppliers(id);`,
+    },
+    {
+      name: 'FK_shareholder_tx_shareholders',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_shareholder_tx_shareholders')
+            AND NOT EXISTS (SELECT 1 FROM shareholder_transactions st WHERE NOT EXISTS (SELECT 1 FROM shareholders sh WHERE sh.id = st.shareholder_id))
+            ALTER TABLE shareholder_transactions ADD CONSTRAINT FK_shareholder_tx_shareholders FOREIGN KEY (shareholder_id) REFERENCES shareholders(id);`,
+    },
+    {
+      name: 'FK_collection_tasks_sales',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_collection_tasks_sales')
+            AND NOT EXISTS (SELECT 1 FROM collection_tasks ct WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id = ct.sale_id))
+            ALTER TABLE collection_tasks ADD CONSTRAINT FK_collection_tasks_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;`,
+    },
+    {
+      name: 'FK_collection_tasks_customers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_collection_tasks_customers')
+            AND NOT EXISTS (SELECT 1 FROM collection_tasks ct WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = ct.customer_id))
+            ALTER TABLE collection_tasks ADD CONSTRAINT FK_collection_tasks_customers FOREIGN KEY (customer_id) REFERENCES customers(id);`,
+    },
+    {
+      name: 'FK_reschedule_requests_sales',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_reschedule_requests_sales')
+            AND NOT EXISTS (SELECT 1 FROM reschedule_requests rr WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id = rr.sale_id))
+            ALTER TABLE reschedule_requests ADD CONSTRAINT FK_reschedule_requests_sales FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE;`,
+    },
+    {
+      name: 'FK_reschedule_requests_customers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_reschedule_requests_customers')
+            AND NOT EXISTS (SELECT 1 FROM reschedule_requests rr WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = rr.customer_id))
+            ALTER TABLE reschedule_requests ADD CONSTRAINT FK_reschedule_requests_customers FOREIGN KEY (customer_id) REFERENCES customers(id);`,
+    },
+    {
+      name: 'FK_legal_cases_customers',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_legal_cases_customers')
+            AND NOT EXISTS (SELECT 1 FROM legal_cases lc WHERE lc.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = lc.customer_id))
+            ALTER TABLE legal_cases ADD CONSTRAINT FK_legal_cases_customers FOREIGN KEY (customer_id) REFERENCES customers(id);`,
+    },
+    // Non-negative CHECK constraints (clean tiny negative rounding artifacts before enforcing)
+    {
+      name: 'CK_products_nonneg',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_products_nonneg' AND parent_object_id = OBJECT_ID('products'))
+            AND NOT EXISTS (SELECT 1 FROM products WHERE purchase_price < 0 OR sale_price < 0 OR quantity < 0)
+            ALTER TABLE products ADD CONSTRAINT CK_products_nonneg CHECK (purchase_price >= 0 AND sale_price >= 0 AND quantity >= 0);`,
+    },
+    {
+      name: 'CK_sales_nonneg',
+      sql: `UPDATE sales SET remaining = 0 WHERE remaining < 0 AND remaining > -1;
+            IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_sales_nonneg' AND parent_object_id = OBJECT_ID('sales'))
+            AND NOT EXISTS (SELECT 1 FROM sales WHERE total < 0 OR paid < 0 OR remaining < 0)
+            ALTER TABLE sales ADD CONSTRAINT CK_sales_nonneg CHECK (total >= 0 AND paid >= 0 AND remaining >= 0);`,
+    },
+    {
+      name: 'CK_purchases_nonneg',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_purchases_nonneg' AND parent_object_id = OBJECT_ID('purchases'))
+            AND NOT EXISTS (SELECT 1 FROM purchases WHERE total < 0 OR paid < 0 OR remaining < 0)
+            ALTER TABLE purchases ADD CONSTRAINT CK_purchases_nonneg CHECK (total >= 0 AND paid >= 0 AND remaining >= 0);`,
+    },
+    {
+      name: 'CK_payments_amount_nonneg',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_payments_amount_nonneg' AND parent_object_id = OBJECT_ID('payments'))
+            AND NOT EXISTS (SELECT 1 FROM payments WHERE amount < 0)
+            ALTER TABLE payments ADD CONSTRAINT CK_payments_amount_nonneg CHECK (amount >= 0);`,
+    },
+    {
+      name: 'CK_expenses_amount_pos',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_expenses_amount_pos' AND parent_object_id = OBJECT_ID('expenses'))
+            AND NOT EXISTS (SELECT 1 FROM expenses WHERE amount <= 0)
+            ALTER TABLE expenses ADD CONSTRAINT CK_expenses_amount_pos CHECK (amount > 0);`,
+    },
+    {
+      name: 'CK_installment_schedules_nonneg',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_installment_schedules_nonneg' AND parent_object_id = OBJECT_ID('installment_schedules'))
+            AND NOT EXISTS (SELECT 1 FROM installment_schedules WHERE amount < 0 OR paid_amount < 0)
+            ALTER TABLE installment_schedules ADD CONSTRAINT CK_installment_schedules_nonneg CHECK (amount >= 0 AND paid_amount >= 0);`,
+    },
+    {
+      name: 'CK_shareholders_capital_nonneg',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_shareholders_capital_nonneg' AND parent_object_id = OBJECT_ID('shareholders'))
+            AND NOT EXISTS (SELECT 1 FROM shareholders WHERE capital < 0)
+            ALTER TABLE shareholders ADD CONSTRAINT CK_shareholders_capital_nonneg CHECK (capital >= 0);`,
+    },
+    // UNIQUE indexes (deduplicate/guard cleanly so legacy rows never crash startup)
+    {
+      name: 'UX_closing_periods_type_date',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_closing_periods_type_date' AND object_id = OBJECT_ID('closing_periods'))
+            AND NOT EXISTS (SELECT 1 FROM closing_periods GROUP BY period_type, period_date HAVING COUNT(*) > 1)
+            CREATE UNIQUE NONCLUSTERED INDEX UX_closing_periods_type_date ON closing_periods (period_type, period_date);`,
+    },
+    {
+      name: 'UX_installment_schedules_sale_month',
+      sql: `IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_installment_schedules_sale_month' AND object_id = OBJECT_ID('installment_schedules'))
+            AND NOT EXISTS (SELECT 1 FROM installment_schedules GROUP BY sale_id, month_index HAVING COUNT(*) > 1)
+            CREATE UNIQUE NONCLUSTERED INDEX UX_installment_schedules_sale_month ON installment_schedules (sale_id, month_index);`,
+    },
+    {
+      name: 'UX_customers_phone_nonempty',
+      sql: `UPDATE customers SET phone = LTRIM(RTRIM(phone)) WHERE phone IS NOT NULL AND phone <> LTRIM(RTRIM(phone));
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_customers_phone_nonempty' AND object_id = OBJECT_ID('customers'))
+            AND NOT EXISTS (SELECT 1 FROM customers WHERE phone IS NOT NULL AND phone <> N'' GROUP BY phone HAVING COUNT(*) > 1)
+            CREATE UNIQUE NONCLUSTERED INDEX UX_customers_phone_nonempty ON customers (phone) WHERE phone IS NOT NULL AND phone <> N'';`,
+    },
+    {
+      name: 'UX_customers_national_id_nonempty',
+      sql: `UPDATE customers SET national_id = LTRIM(RTRIM(national_id)) WHERE national_id IS NOT NULL AND national_id <> LTRIM(RTRIM(national_id));
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_customers_national_id_nonempty' AND object_id = OBJECT_ID('customers'))
+            AND NOT EXISTS (SELECT 1 FROM customers WHERE national_id IS NOT NULL AND national_id <> N'' GROUP BY national_id HAVING COUNT(*) > 1)
+            CREATE UNIQUE NONCLUSTERED INDEX UX_customers_national_id_nonempty ON customers (national_id) WHERE national_id IS NOT NULL AND national_id <> N'';`,
+    },
+  ];
+
+  for (const guard of schemaGuards) {
+    try {
+      await db.run(guard.sql);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[Schema Guard] Skipped ${guard.name}:`, err instanceof Error ? err.message : String(err));
+    }
   }
 
   // Normalize negative rounding artifacts, void double-counted reversal contra-entries,

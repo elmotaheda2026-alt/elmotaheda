@@ -102,24 +102,27 @@ export default function LegalReferralModal({
 
   const handleConfirm = () => {
     if (isSubmitting) return;
-    if (allowPartySelection) {
-      if (!defendantName.trim()) {
-        setFormError('يرجى إدخال اسم المدعى عليه');
-        return;
-      }
-      if (!caseNumber.trim()) {
-        setFormError('يرجى إدخال رقم القضية');
-        return;
-      }
-      if (!caseCourt.trim()) {
-        setFormError('يرجى إدخال المحكمة / القسم');
-        return;
-      }
+    if (allowPartySelection && !defendantName.trim()) {
+      setFormError('يرجى إدخال اسم المدعى عليه');
+      return;
+    }
+    if (!caseNumber.trim()) {
+      setFormError('يرجى إدخال رقم القضية');
+      return;
+    }
+    const cleanYear = caseYear.trim();
+    if (!/^\d{4}$/.test(cleanYear) || Number(cleanYear) < 2000 || Number(cleanYear) > 2100) {
+      setFormError('يرجى إدخال سنة قضية صحيحة (4 أرقام، مثل 2026)');
+      return;
+    }
+    if (!caseCourt.trim()) {
+      setFormError('يرجى إدخال المحكمة / القسم');
+      return;
     }
     setFormError(null);
     void onConfirm({
       caseNumber: caseNumber.trim(),
-      caseYear: caseYear.trim() || currentYear,
+      caseYear: cleanYear,
       caseCourt: caseCourt.trim(),
       caseNotes: caseNotes.trim(),
       partyType,
@@ -327,7 +330,7 @@ export default function LegalReferralModal({
             <div className="sm:col-span-2">
               <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
                 <FileText size={13} className="text-rose-500" />
-                <span>رقم القضية</span>
+                <span>رقم القضية *</span>
               </label>
               <input
                 type="text"
@@ -342,7 +345,7 @@ export default function LegalReferralModal({
             <div>
               <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
                 <Calendar size={13} className="text-rose-500" />
-                <span>لسنة</span>
+                <span>لسنة *</span>
               </label>
               <input
                 type="text"
@@ -358,7 +361,7 @@ export default function LegalReferralModal({
           <div>
             <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
               <Building2 size={13} className="text-rose-500" />
-              <span>المحكمة / القسم / النيابة</span>
+              <span>المحكمة / القسم / النيابة *</span>
             </label>
             <input
               type="text"

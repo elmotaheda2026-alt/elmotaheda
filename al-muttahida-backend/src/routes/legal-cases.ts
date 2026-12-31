@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
-import { uid } from '../utils.js';
+import { uid, sendRouteError } from '../utils.js';
 import { broadcastDataChange } from '../realtime.js';
 import { createSystemNotification } from '../financialNotifications.js';
 
@@ -117,7 +117,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req,
 
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -183,7 +183,7 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
     broadcastDataChange('customers', 'update', data.customerId || id);
     return res.status(201).json({ id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -250,7 +250,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
     broadcastDataChange('customers', 'update', data.customerId || req.params.id);
     return res.json({ message: 'تم تحديث بيانات القضية بنجاح', id: req.params.id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -278,7 +278,7 @@ router.delete('/:id', requirePermission('sales:write'), async (req: AuthedReques
     broadcastDataChange('customers', 'update', existing.customer_id || req.params.id);
     return res.json({ message: 'تم حذف القضية بنجاح' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

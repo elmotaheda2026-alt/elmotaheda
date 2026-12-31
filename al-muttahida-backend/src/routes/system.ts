@@ -2,6 +2,7 @@ import { Router } from 'express';
 import os from 'os';
 import { config, getSavedConfig, saveAppConfig } from '../config.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { sendRouteError } from '../utils.js';
 
 function isLoopbackRequest(req: any): boolean {
   const ip = String(req.ip || req.socket?.remoteAddress || '');
@@ -88,7 +89,7 @@ router.get('/network-info', (req, res) => {
         : {}),
     });
   } catch (err: any) {
-    res.status(500).json({ ok: false, error: err.message });
+    return sendRouteError(res, err, 'تعذر معالجة طلب إعدادات النظام.');
   }
 });
 
@@ -98,7 +99,7 @@ router.get('/db-config', requireAuth, requirePermission('settings:manage'), (_re
     const saved = readConfig();
     res.json({ ok: true, config: sanitizeConfigForResponse(saved) });
   } catch (err: any) {
-    res.status(500).json({ ok: false, error: err.message });
+    return sendRouteError(res, err, 'تعذر معالجة طلب إعدادات النظام.');
   }
 });
 
@@ -140,7 +141,7 @@ router.post('/db-config', (req, res, next) => {
     writeConfig(updated);
     res.json({ ok: true, message: 'Configuration saved successfully', config: sanitizeConfigForResponse(updated) });
   } catch (err: any) {
-    res.status(500).json({ ok: false, error: err.message });
+    return sendRouteError(res, err, 'تعذر معالجة طلب إعدادات النظام.');
   }
 });
 

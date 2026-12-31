@@ -7,7 +7,7 @@ import { extractApiPermissions, setRolePermissions, setUserAuthSnapshot } from '
 import { broadcastDataChange } from '../realtime.js';
 import type { UserRole } from '../types.js';
 import { audit } from '../audit.js';
-import { hashPassword, uid } from '../utils.js';
+import { hashPassword, sendRouteError, uid } from '../utils.js';
 import { getAutoBackupConfig, updateAutoBackupConfig, performAutoBackup } from '../autoBackupService.js';
 
 const router = Router();
@@ -51,7 +51,7 @@ type BackupFile = {
 };
 
 const tableExportQueries: Record<Exclude<BackupKey, never>, string> = {
-  USERS: 'SELECT id, name, username, password_hash, role, is_active, phone, permissions, created_at FROM users',
+  USERS: 'SELECT id, name, username, role, is_active, phone, permissions, created_at FROM users',
   CUSTOMERS: 'SELECT * FROM customers',
   SUPPLIERS: 'SELECT * FROM suppliers',
   PRODUCTS: 'SELECT * FROM products',
@@ -220,6 +220,51 @@ export function buildFallbackSchedulesForSale(sale: any) {
   return schedules;
 }
 
+function scrubJsonSecretFields(raw: unknown, secretKeys: string[]): string | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const copy: Record<string, any> = { ...parsed };
+    for (const key of secretKeys) {
+      if (key in copy) {
+        copy[key] = '';
+      }
+    }
+    return JSON.stringify(copy);
+  } catch {
+    return null;
+  }
+}
+
+function scrubSettingsRowForBackup(row: Record<string, any>) {
+  const scrubbed = { ...row };
+  if ('whatsapp_config_json' in scrubbed) {
+    scrubbed.whatsapp_config_json = scrubJsonSecretFields(scrubbed.whatsapp_config_json, [
+      'whatsappAccessToken',
+      'accessToken',
+      'access_token',
+      'token',
+    ]);
+  }
+  if ('telegram_config_json' in scrubbed) {
+    scrubbed.telegram_config_json = scrubJsonSecretFields(scrubbed.telegram_config_json, [
+      'botToken',
+      'bot_token',
+      'token',
+    ]);
+  }
+  if ('ai_config_json' in scrubbed) {
+    scrubbed.ai_config_json = scrubJsonSecretFields(scrubbed.ai_config_json, [
+      'apiKey',
+      'api_key',
+      'secret',
+      'token',
+    ]);
+  }
+  return scrubbed;
+}
+
 export async function exportBackup(): Promise<BackupFile> {
   const db = await dbPromise;
   const data = {} as Record<string, string | null>;
@@ -271,6 +316,10 @@ export async function exportBackup(): Promise<BackupFile> {
         ...purchase,
         items: purchaseItemsByPurchaseId.get(purchase.id) || [],
       }));
+    } else if (key === 'USERS') {
+      rows = rows.map(({ password_hash: _ph, password: _pw, ...safeUser }) => safeUser);
+    } else if (key === 'SETTINGS') {
+      rows = rows.map((settingRow) => scrubSettingsRowForBackup(settingRow));
     }
     data[key] = JSON.stringify(rows);
   }
@@ -458,6 +507,7 @@ export function generateSqlBackup(backup: BackupFile): string {
       const cols = Object.keys(row).filter((col) => {
         if (tableName === 'sales' && (col === 'items' || col === 'financing')) return false;
         if (tableName === 'purchases' && col === 'items') return false;
+        if (tableName === 'users' && (col === 'password_hash' || col === 'password')) return false;
         return true;
       });
       if (cols.length === 0) continue;
@@ -534,7 +584,7 @@ router.get('/backup', async (_req, res) => {
     const backup = await exportBackup();
     return res.json(backup);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error, 'تعذر تصدير النسخة الاحتياطية.');
   }
 });
 
@@ -547,7 +597,7 @@ router.get('/backup.sql', async (_req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="almuttahida-backup-' + date + '.sql"');
     return res.send(sqlContent);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error, 'تعذر تصدير النسخة الاحتياطية بصيغة SQL.');
   }
 });
 
@@ -558,7 +608,7 @@ router.get('/auto-backup', async (_req, res) => {
     const config = getAutoBackupConfig();
     return res.json(config);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Error fetching auto-backup config' });
+    return sendRouteError(res, error, 'تعذر جلب إعدادات النسخ الاحتياطي التلقائي.');
   }
 });
 
@@ -580,7 +630,7 @@ router.put('/auto-backup', async (req: AuthedRequest, res) => {
     await audit('settings.auto_backup.update', 'settings', 'auto-backup', req.user?.name || 'system', { config: updated });
     return res.json({ message: 'تم حفظ إعدادات النسخ الاحتياطي التلقائي بنجاح', config: updated });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Error updating auto-backup config' });
+    return sendRouteError(res, error, 'تعذر تحديث إعدادات النسخ الاحتياطي التلقائي.');
   }
 });
 
@@ -591,10 +641,10 @@ router.post('/auto-backup/run', async (req: AuthedRequest, res) => {
       await audit('settings.auto_backup.run', 'settings', 'auto-backup', req.user?.name || 'system', { fileName: result.fileName, filePath: result.filePath });
       return res.json({ message: 'تم إنشاء النسخة الاحتياطية بنجاح وحفظها في المجلد المحدد', ...result });
     } else {
-      return res.status(500).json({ message: result.error || 'فشل إنشاء النسخة الاحتياطية' });
+      return res.status(500).json({ message: 'فشل إنشاء النسخة الاحتياطية التلقائية.' });
     }
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Error executing auto backup' });
+    return sendRouteError(res, error, 'تعذر تنفيذ النسخ الاحتياطي التلقائي.');
   }
 });
 
@@ -633,6 +683,15 @@ export async function restoreBackupInTransaction(
     created_at: user.created_at || user.createdAt || new Date().toISOString(),
   }));
 
+  // Preserve existing password hashes before clearing users so redacted backups do not lock out active accounts
+  const existingUsersRes = await new sql.Request(trx).query('SELECT username, password_hash FROM users');
+  const existingHashByUsername = new Map<string, string>();
+  for (const existingUser of existingUsersRes.recordset || []) {
+    if (existingUser?.username && existingUser?.password_hash) {
+      existingHashByUsername.set(String(existingUser.username).toLowerCase(), String(existingUser.password_hash));
+    }
+  }
+
   step('clearing tables');
   await new sql.Request(trx).query('DELETE FROM sale_guarantors');
   await new sql.Request(trx).query('DELETE FROM sale_items');
@@ -666,9 +725,18 @@ export async function restoreBackupInTransaction(
   restoredCounts.users = 0;
   for (const user of users) {
     let passwordHash = user.password_hash;
+    let isActiveFlag = user.is_active;
     if (!passwordHash) {
-      const plain = user.raw_password.trim().length > 0 ? user.raw_password : 'admin123';
-      passwordHash = await hashPassword(plain);
+      const preservedHash = existingHashByUsername.get(String(user.username).toLowerCase());
+      if (preservedHash) {
+        passwordHash = preservedHash;
+      } else if (user.raw_password.trim().length > 0) {
+        passwordHash = await hashPassword(user.raw_password.trim());
+      } else {
+        // Never seed default admin123 on restore; lock unknown redacted account until admin resets password
+        passwordHash = await hashPassword(`LOCKED_${uid()}_${uid()}`);
+        isActiveFlag = 0;
+      }
     }
     const request = new sql.Request(trx);
     request.input('id', user.id);
@@ -676,7 +744,7 @@ export async function restoreBackupInTransaction(
     request.input('username', user.username);
     request.input('password_hash', passwordHash);
     request.input('role', user.role);
-    request.input('is_active', user.is_active);
+    request.input('is_active', isActiveFlag);
     request.input('phone', user.phone);
     request.input('permissions', user.permissions);
     request.input('created_at', user.created_at);
@@ -980,7 +1048,9 @@ router.post('/restore-backup', requireAdmin, async (req: AuthedRequest, res) => 
     try {
       await trx.rollback();
     } catch {}
-    return res.status(500).json({ message: (error.message || 'Database error') + ' (restore step: ' + restoreStep + ')' });
+    // eslint-disable-next-line no-console
+    console.error(`[Backup Restore Error at step: ${restoreStep}]`, error);
+    return sendRouteError(res, error, `تعذر استعادة النسخة الاحتياطية (المرحلة: ${restoreStep}).`);
   }
 });
 

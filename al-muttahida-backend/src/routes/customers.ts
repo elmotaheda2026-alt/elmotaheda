@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
+import { MAX_PAGE_LIMIT } from '../dbQuery.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
-import { uid, formatDate } from '../utils.js';
+import { uid, formatDate, parseDateInput, sendRouteError } from '../utils.js';
 import { broadcastDataChange } from '../realtime.js';
 
 const router = Router();
@@ -18,17 +19,17 @@ const guarantorSchema = z.object({
 }).nullable();
 
 const customerSchema = z.object({
-  customerNumber: z.string().min(1),
-  name: z.string().min(1),
-  phone: z.string().min(1),
+  customerNumber: z.string().trim().min(1),
+  name: z.string().trim().min(1, 'اسم العميل مطلوب'),
+  phone: z.string().trim().min(1, 'رقم الهاتف مطلوب'),
   email: z.string().email().optional().nullable().or(z.literal('')),
-  address: z.string().min(1),
+  address: z.string().trim().min(1, 'العنوان مطلوب'),
   gender: z.enum(['male', 'female']),
-  city: z.string().min(1),
-  governorate: z.string().min(1),
-  region: z.string().min(1),
-  dateOfBirth: z.string().min(1),
-  nationalId: z.string().min(1),
+  city: z.string().trim().min(1),
+  governorate: z.string().trim().min(1),
+  region: z.string().trim().min(1),
+  dateOfBirth: z.string().trim().min(1, 'تاريخ الميلاد مطلوب'),
+  nationalId: z.string().trim().min(1, 'الرقم القومي مطلوب'),
   age: z.number().int(),
   pensionDate: z.string().default(''),
   balance: z.number().default(0),
@@ -45,6 +46,102 @@ const customerSchema = z.object({
   caseCourt: z.string().optional().nullable(),
   caseNotes: z.string().optional().nullable(),
 });
+
+function validateCustomerFields(data: {
+  phone?: string;
+  nationalId?: string;
+  dateOfBirth?: string;
+  age?: number;
+}): { error?: string; normalizedDob?: string; computedAge?: number } {
+  const phoneDigits = String(data.phone || '').replace(/\D/g, '');
+  if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+    return { error: 'رقم الهاتف غير صالح؛ يجب أن يحتوي على 10 أرقام على الأقل (حتى 15 رقماً).' };
+  }
+
+  const nidDigits = String(data.nationalId || '').replace(/\D/g, '');
+  if (!/^\d{14}$/.test(nidDigits)) {
+    return { error: 'الرقم القومي غير صالح؛ يجب أن يتكون من 14 رقماً صحيحاً.' };
+  }
+
+  let parsedDobIso = '';
+  try {
+    parsedDobIso = parseDateInput(String(data.dateOfBirth || ''));
+  } catch {
+    return { error: 'تاريخ الميلاد غير صالح؛ يرجى إدخال تاريخ صحيح.' };
+  }
+
+  const dobDate = new Date(parsedDobIso);
+  const todayUtc = new Date();
+  const todayYmd = todayUtc.toISOString().slice(0, 10);
+  const dobYmd = parsedDobIso.slice(0, 10);
+  if (dobYmd > todayYmd) {
+    return { error: 'تاريخ الميلاد لا يمكن أن يكون في المستقبل.' };
+  }
+
+  let computedAge = todayUtc.getUTCFullYear() - dobDate.getUTCFullYear();
+  const mDiff = todayUtc.getUTCMonth() - dobDate.getUTCMonth();
+  if (mDiff < 0 || (mDiff === 0 && todayUtc.getUTCDate() < dobDate.getUTCDate())) {
+    computedAge -= 1;
+  }
+  if (computedAge < 0 || computedAge > 120 || (typeof data.age === 'number' && data.age < 0)) {
+    return { error: 'العمر المحسوب غير صالح (لا يمكن أن يكون سالباً أو أكبر من 120 سنة).' };
+  }
+
+  return { normalizedDob: dobYmd, computedAge };
+}
+
+async function syncLegalCaseForCustomer(
+  db: Awaited<typeof dbPromise>,
+  customerId: string,
+  customerName: string,
+  customerPhone: string | null,
+  caseNumber: string | null,
+  caseYear: string | null,
+  caseCourt: string | null,
+  caseNotes: string | null,
+  filingDate: string,
+  createdBy: string,
+  now: string,
+) {
+  if (!caseNumber || !caseCourt) return;
+  const resolvedYear = caseYear || String(new Date().getFullYear());
+  const existingCase = await db.get<any>(
+    `SELECT id FROM legal_cases WHERE customer_id = ? AND party_type = 'customer' AND case_number = ? AND case_year = ?`,
+    customerId,
+    caseNumber,
+    resolvedYear,
+  );
+  if (existingCase) {
+    await db.run(
+      `UPDATE legal_cases SET case_court = ?, notes = ?, status = 'open', updated_at = ? WHERE id = ?`,
+      caseCourt,
+      caseNotes,
+      now,
+      existingCase.id,
+    );
+  } else {
+    await db.run(
+      `INSERT INTO legal_cases (
+        id, customer_id, customer_name, party_type, defendant_name, defendant_phone,
+        case_number, case_year, case_court, status, filing_date, notes,
+        created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
+      uid(),
+      customerId,
+      customerName || null,
+      customerName || '',
+      customerPhone || null,
+      caseNumber,
+      resolvedYear,
+      caseCourt,
+      filingDate || now,
+      caseNotes,
+      createdBy || 'system',
+      now,
+      now,
+    );
+  }
+}
 
 // GET /customers (lightweight list: omits heavy base64 images; supports optional server-side pagination)
 router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req, res) => {
@@ -73,7 +170,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req,
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const pagination =
       rawPage && rawLimit
-        ? { page: Math.max(1, Math.trunc(rawPage)), limit: Math.min(200, Math.max(1, Math.trunc(rawLimit))) }
+        ? { page: Math.max(1, Math.trunc(rawPage)), limit: Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.trunc(rawLimit))) }
         : undefined;
 
     const baseColumns = `id, customer_number, name, phone, email, address, gender,
@@ -158,7 +255,7 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req,
 
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -175,7 +272,7 @@ router.get('/next-number', requireAnyPermission('sales:read', 'payments:read'), 
     const nextNum = Math.max(Number(maxRow?.maxNum || 0), Number(countRow?.total || 0)) + 1;
     return res.json({ customerNumber: `C-${String(nextNum).padStart(4, '0')}` });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -217,7 +314,7 @@ router.get('/:id', requireAnyPermission('sales:read', 'payments:read'), async (r
       updatedAt: row.updated_at || null,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -231,6 +328,19 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
   }
 
   const data = parsed.data;
+  const fieldValidation = validateCustomerFields(data);
+  if (fieldValidation.error) {
+    return res.status(400).json({ message: fieldValidation.error });
+  }
+  const normalizedDob = fieldValidation.normalizedDob || data.dateOfBirth;
+  const computedAge = fieldValidation.computedAge ?? data.age;
+  const finalCaseNumber = data.isSued ? (data.caseNumber?.trim() || null) : null;
+  const finalCaseYear = data.isSued ? (data.caseYear?.trim() || null) : null;
+  const finalCaseCourt = data.isSued ? (data.caseCourt?.trim() || null) : null;
+  const finalCaseNotes = data.isSued ? (data.caseNotes?.trim() || null) : null;
+  if (data.isSued && (!finalCaseNumber || !finalCaseYear || !finalCaseCourt)) {
+    return res.status(400).json({ message: 'عند تحويل العميل للشئون القانونية يجب إدخال رقم القضية وسنتها والمحكمة.' });
+  }
   const id = uid();
   const now = new Date().toISOString();
   const finalSuedDate = data.isSued ? (data.suedDate || now) : null;
@@ -270,21 +380,22 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
       `INSERT INTO customers (
         id, customer_number, name, phone, email, address, gender, city, governorate, region,
         date_of_birth, national_id, age, pension_date, balance, balance_type,
-        notes, image, id_card_front, id_card_back, guarantors, is_sued, sued_date, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        notes, image, id_card_front, id_card_back, guarantors, is_sued, sued_date,
+        case_number, case_year, case_court, case_notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       data.customerNumber,
       data.name,
-      data.phone,
+      cleanPhone,
       data.email || null,
       data.address,
       data.gender,
       data.city,
       data.governorate,
       data.region,
-      data.dateOfBirth,
-      data.nationalId,
-      data.age,
+      normalizedDob,
+      cleanNid,
+      computedAge,
       data.pensionDate,
       data.balance,
       data.balanceType,
@@ -295,18 +406,39 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
       data.guarantors ? JSON.stringify(data.guarantors) : null,
       data.isSued ? 1 : 0,
       finalSuedDate,
+      finalCaseNumber,
+      finalCaseYear,
+      finalCaseCourt,
+      finalCaseNotes,
       now,
       now,
     );
+
+    if (data.isSued && finalCaseNumber && finalCaseCourt) {
+      await syncLegalCaseForCustomer(
+        db,
+        id,
+        data.name,
+        cleanPhone || null,
+        finalCaseNumber,
+        finalCaseYear,
+        finalCaseCourt,
+        finalCaseNotes,
+        finalSuedDate || now,
+        req.user?.name || 'system',
+        now,
+      );
+      broadcastDataChange('legal_cases', 'create', id);
+    }
 
     const { image: _img, idCardFront: _icf, idCardBack: _icb, ...auditPayload } = data;
     await audit('customer.create', 'customer', id, req.user?.name || 'system', auditPayload);
     return res.status(201).json({ id, customerNumber: data.customerNumber });
   } catch (error: any) {
-    if (error.message?.includes('UNIQUE')) {
-      return res.status(409).json({ message: 'رقم العميل مسجل بالفعل لنظام آخر' });
+    if (error?.message?.includes('UNIQUE') || error?.number === 2601 || error?.number === 2627) {
+      return res.status(409).json({ message: 'رقم العميل أو الهاتف أو الرقم القومي مسجل بالفعل لعميل آخر' });
     }
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -321,12 +453,18 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
   }
 
   const data = parsed.data;
+  const fieldValidation = validateCustomerFields(data);
+  if (fieldValidation.error) {
+    return res.status(400).json({ message: fieldValidation.error });
+  }
+  const normalizedDob = fieldValidation.normalizedDob || data.dateOfBirth;
+  const computedAge = fieldValidation.computedAge ?? data.age;
   const now = new Date().toISOString();
 
   try {
     const db = await dbPromise;
     const existing = await db.get<any>(
-      'SELECT id, customer_number, sued_date, case_number, case_year, case_court, case_notes, image, id_card_front, id_card_back FROM customers WHERE id = ?',
+      'SELECT id, customer_number, is_sued, sued_date, case_number, case_year, case_court, case_notes, image, id_card_front, id_card_back FROM customers WHERE id = ?',
       req.params.id,
     );
     if (!existing) {
@@ -373,6 +511,15 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       ? (isValidExistingSuedDate(data.suedDate) ? data.suedDate : (isValidExistingSuedDate(existing.sued_date) ? existing.sued_date : now))
       : null;
 
+    const nextCaseNumber = data.isSued ? (data.caseNumber !== undefined ? (data.caseNumber?.trim() || null) : (existing.case_number || null)) : null;
+    const nextCaseYear = data.isSued ? (data.caseYear !== undefined ? (data.caseYear?.trim() || null) : (existing.case_year || null)) : null;
+    const nextCaseCourt = data.isSued ? (data.caseCourt !== undefined ? (data.caseCourt?.trim() || null) : (existing.case_court || null)) : null;
+    const nextCaseNotes = data.isSued ? (data.caseNotes !== undefined ? (data.caseNotes?.trim() || null) : (existing.case_notes || null)) : null;
+    const wasAlreadySued = existing.is_sued === 1 || existing.is_sued === true;
+    if (data.isSued && !wasAlreadySued && (!nextCaseNumber || !nextCaseYear || !nextCaseCourt)) {
+      return res.status(400).json({ message: 'عند تحويل العميل للشئون القانونية يجب إدخال رقم القضية وسنتها والمحكمة.' });
+    }
+
     // Preserve live financial balance managed atomically by sales & payments
     await db.run(
       `UPDATE customers
@@ -384,16 +531,16 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
        WHERE id = ?`,
       data.customerNumber || existing.customer_number,
       data.name,
-      data.phone,
+      cleanPhone,
       data.email || null,
       data.address,
       data.gender,
       data.city,
       data.governorate,
       data.region,
-      data.dateOfBirth,
-      data.nationalId,
-      data.age,
+      normalizedDob,
+      cleanNid,
+      computedAge,
       data.pensionDate,
       data.balanceType,
       data.notes || null,
@@ -403,13 +550,30 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       data.guarantors ? JSON.stringify(data.guarantors) : null,
       data.isSued ? 1 : 0,
       finalSuedDate,
-      data.isSued ? (data.caseNumber !== undefined ? (data.caseNumber?.trim() || null) : (existing.case_number || null)) : null,
-      data.isSued ? (data.caseYear !== undefined ? (data.caseYear?.trim() || null) : (existing.case_year || null)) : null,
-      data.isSued ? (data.caseCourt !== undefined ? (data.caseCourt?.trim() || null) : (existing.case_court || null)) : null,
-      data.isSued ? (data.caseNotes !== undefined ? (data.caseNotes?.trim() || null) : (existing.case_notes || null)) : null,
+      nextCaseNumber,
+      nextCaseYear,
+      nextCaseCourt,
+      nextCaseNotes,
       now,
       req.params.id,
     );
+
+    if (data.isSued && nextCaseNumber && nextCaseCourt) {
+      await syncLegalCaseForCustomer(
+        db,
+        req.params.id,
+        data.name,
+        cleanPhone || null,
+        nextCaseNumber,
+        nextCaseYear,
+        nextCaseCourt,
+        nextCaseNotes,
+        finalSuedDate || now,
+        req.user?.name || 'system',
+        now,
+      );
+      broadcastDataChange('legal_cases', 'update', req.params.id);
+    }
 
     const { image: _img, idCardFront: _icf, idCardBack: _icb, ...auditPayload } = data;
     await audit('customer.update', 'customer', req.params.id, req.user?.name || 'system', auditPayload);
@@ -423,7 +587,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       },
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -472,6 +636,18 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
     const finalCaseCourt = isSued ? (caseCourt !== undefined ? (caseCourt?.trim() || null) : (existing.case_court || null)) : null;
     const finalCaseNotes = isSued ? (caseNotes !== undefined ? (caseNotes?.trim() || null) : (existing.case_notes || null)) : null;
 
+    if (isSued) {
+      if (!finalCaseNumber) {
+        return res.status(400).json({ message: 'يرجى إدخال رقم القضية قبل تحويل العميل للشئون القانونية.' });
+      }
+      if (!finalCaseYear || !/^\d{4}$/.test(finalCaseYear)) {
+        return res.status(400).json({ message: 'يرجى إدخال سنة القضية (4 أرقام، مثل 2026).' });
+      }
+      if (!finalCaseCourt) {
+        return res.status(400).json({ message: 'يرجى إدخال المحكمة / القسم المختص بالقضية.' });
+      }
+    }
+
     await db.run(
       `UPDATE customers
        SET is_sued = ?, sued_date = ?, case_number = ?, case_year = ?, case_court = ?, case_notes = ?, updated_at = ?
@@ -486,44 +662,22 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
       req.params.id
     );
 
-    // Keep legal_cases register in sync when a case number is provided
+    // Keep legal_cases register in sync when customer is referred to legal affairs
     if (isSued && finalCaseNumber && finalCaseCourt) {
-      const existingCase = await db.get<any>(
-        `SELECT id FROM legal_cases WHERE customer_id = ? AND party_type = 'customer' AND case_number = ? AND case_year = ?`,
+      await syncLegalCaseForCustomer(
+        db,
         req.params.id,
+        existing.name || '',
+        existing.phone || null,
         finalCaseNumber,
-        finalCaseYear || String(new Date().getFullYear()),
+        finalCaseYear,
+        finalCaseCourt,
+        finalCaseNotes,
+        finalSuedDate || now,
+        req.user?.name || 'system',
+        now,
       );
-      if (existingCase) {
-        await db.run(
-          `UPDATE legal_cases SET case_court = ?, notes = ?, status = 'open', updated_at = ? WHERE id = ?`,
-          finalCaseCourt,
-          finalCaseNotes,
-          now,
-          existingCase.id,
-        );
-      } else {
-        await db.run(
-          `INSERT INTO legal_cases (
-            id, customer_id, customer_name, party_type, defendant_name, defendant_phone,
-            case_number, case_year, case_court, status, filing_date, notes,
-            created_by, created_at, updated_at
-          ) VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
-          uid(),
-          req.params.id,
-          existing.name || null,
-          existing.name || '',
-          existing.phone || null,
-          finalCaseNumber,
-          finalCaseYear || String(new Date().getFullYear()),
-          finalCaseCourt,
-          finalSuedDate || now,
-          finalCaseNotes,
-          req.user?.name || 'system',
-          now,
-          now,
-        );
-      }
+      broadcastDataChange('legal_cases', 'sync', req.params.id);
     }
 
     await audit('customer.toggle_sued', 'customer', req.params.id, req.user?.name || 'system', {
@@ -547,7 +701,7 @@ router.patch('/:id/toggle-sued', requirePermission('sales:write'), async (req: A
       updatedAt: now,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -589,7 +743,7 @@ router.delete('/:id', requirePermission('users:manage'), requireAdmin, async (re
     broadcastDataChange('customers', 'delete', req.params.id);
     return res.json({ message: 'Customer deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

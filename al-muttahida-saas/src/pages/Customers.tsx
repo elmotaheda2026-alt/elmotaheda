@@ -301,20 +301,52 @@ export default function Customers() {
     e.preventDefault();
     if (isSavingCustomer) return;
     setError(null);
+
+    const trimmedName = formData.name.trim();
+    const phoneDigits = String(formData.phone || '').replace(/\D/g, '');
+    const nidDigits = String(formData.nationalId || '').replace(/\D/g, '');
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const parsedAge = parseInt(formData.age, 10);
+
+    if (!trimmedName) {
+      setError('يرجى إدخال اسم العميل.');
+      return;
+    }
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setError('رقم الهاتف غير صالح؛ يجب أن يحتوي على 10 أرقام على الأقل.');
+      return;
+    }
+    if (!/^\d{14}$/.test(nidDigits)) {
+      setError('الرقم القومي غير صالح؛ يجب أن يتكون من 14 رقماً صحيحاً.');
+      return;
+    }
+    if (!formData.dateOfBirth || formData.dateOfBirth > todayIso) {
+      setError('تاريخ الميلاد غير صالح أو يقع في المستقبل.');
+      return;
+    }
+    if (Number.isNaN(parsedAge) || parsedAge < 0 || parsedAge > 120) {
+      setError('العمر المحسوب غير صالح (لا يمكن أن يكون سالباً أو أكبر من 120 سنة).');
+      return;
+    }
+    if (formData.isSued && (!formData.caseNumber.trim() || !formData.caseYear.trim() || !formData.caseCourt.trim())) {
+      setError('عند تحويل العميل للشئون القانونية يجب إدخال رقم القضية وسنتها والمحكمة.');
+      return;
+    }
+
     setIsSavingCustomer(true);
 
     const customerData: Partial<Customer> = {
-      name: formData.name,
-      phone: formData.phone,
+      name: trimmedName,
+      phone: phoneDigits,
       email: formData.email || undefined,
-      address: formData.address,
+      address: formData.address.trim(),
       gender: formData.gender,
-      city: formData.city,
-      governorate: formData.governorate,
-      region: formData.region,
+      city: formData.city.trim(),
+      governorate: formData.governorate.trim(),
+      region: formData.region.trim(),
       dateOfBirth: formData.dateOfBirth,
-      nationalId: formData.nationalId,
-      age: parseInt(formData.age) || 0,
+      nationalId: nidDigits,
+      age: parsedAge,
       pensionDate: formData.pensionDate || selectedCustomer?.pensionDate || '',
       ...(!isEditing ? { balance: 0, balanceType: 'debtor' as const } : {}),
       notes: formData.notes || undefined,

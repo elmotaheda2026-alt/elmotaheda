@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
-import { uid, formatDate } from '../utils.js';
+import { uid, formatDate, sendRouteError } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -56,7 +56,7 @@ router.get('/', requireAnyPermission('payments:read', 'sales:read'), async (req:
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -97,7 +97,7 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
     await audit('collection_task.create', 'collection_task', id, req.user?.name || 'system', data);
     return res.status(201).json({ id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -158,7 +158,7 @@ router.put('/:id', requireAnyPermission('sales:write', 'payments:write'), async 
     await audit('collection_task.update', 'collection_task', req.params.id, req.user?.name || 'system', data);
     return res.json({ message: 'Collection task updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -175,7 +175,7 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
     await audit('collection_task.delete', 'collection_task', req.params.id, req.user?.name || 'system', { id: req.params.id });
     return res.json({ message: 'Collection task deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 

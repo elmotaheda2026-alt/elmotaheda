@@ -1,17 +1,40 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
+import { MAX_PAGE_LIMIT } from '../dbQuery.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { idempotencyGuard } from '../middleware/idempotency.js';
 import { hasPermission } from '../permissions.js';
 import { audit } from '../audit.js';
-import { uid, formatDate, parseDateInput, comparePassword, isPeriodClosed } from '../utils.js';
+import { uid, formatDate, parseDateInput, comparePassword, isPeriodClosed, sendRouteError } from '../utils.js';
 import { createSystemNotification, financialMovementLabel, formatMoney } from '../financialNotifications.js';
 import { broadcastDataChange } from '../realtime.js';
 import { parsePaymentChannelsJson } from './settings.js';
 
 const router = Router();
 router.use(requireAuth);
+
+// Strict rate limiter for early-settlement admin password verification (prevents brute-forcing admin credentials)
+const earlySettlementAuthAttempts = new Map<string, { count: number; resetAt: number }>();
+const EARLY_SETTLEMENT_MAX_ATTEMPTS = 5;
+const EARLY_SETTLEMENT_WINDOW_MS = 15 * 60 * 1000;
+
+function checkEarlySettlementAuthLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = earlySettlementAuthAttempts.get(key);
+  if (!entry || now > entry.resetAt) return true;
+  return entry.count < EARLY_SETTLEMENT_MAX_ATTEMPTS;
+}
+
+function recordEarlySettlementAuthFailure(key: string): void {
+  const now = Date.now();
+  const entry = earlySettlementAuthAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    earlySettlementAuthAttempts.set(key, { count: 1, resetAt: now + EARLY_SETTLEMENT_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
 
 async function nextReceiptNumber(txDb?: any) {
   const executor = txDb || (await dbPromise);
@@ -285,7 +308,7 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
       period,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -304,10 +327,10 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
     const rawPage = typeof req.query.page === 'string' ? Number(req.query.page) : undefined;
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
 
-    // Build pagination object only when both page and limit are supplied
+    // Build pagination object only when both page and limit are supplied (aligned with dbQuery MAX_PAGE_LIMIT)
     const pagination =
       rawPage && rawLimit
-        ? { page: Math.max(1, Math.trunc(rawPage)), limit: Math.max(1, Math.trunc(rawLimit)) }
+        ? { page: Math.max(1, Math.trunc(rawPage)), limit: Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.trunc(rawLimit))) }
         : undefined;
 
     const where: string[] = [];
@@ -400,7 +423,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
 
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -440,20 +463,30 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
           });
         }
 
+        const authLimitKey = `${req.user?.userId || req.ip}:${String(adminUsername).trim().toLowerCase()}`;
+        if (!checkEarlySettlementAuthLimit(authLimitKey)) {
+          return res.status(429).json({
+            message: 'تم تجاوز الحد الأقصى لمحاولات التحقق من كلمة مرور المدير، يرجى الانتظار 15 دقيقة.',
+          });
+        }
+
         const adminUser = await db.get<{ id: string; name: string; username: string; role: string; password_hash: string; is_active: number | boolean }>(
           "SELECT id, name, username, role, password_hash, is_active FROM users WHERE username = ? AND role = 'admin'",
           adminUsername,
         );
 
         if (!adminUser || !(adminUser.is_active === 1 || adminUser.is_active === true)) {
+          recordEarlySettlementAuthFailure(authLimitKey);
           return res.status(403).json({ message: 'حساب المدير المحدد غير موجود أو غير نشط' });
         }
 
         const passwordMatch = await comparePassword(adminPassword, adminUser.password_hash);
         if (!passwordMatch) {
+          recordEarlySettlementAuthFailure(authLimitKey);
           return res.status(401).json({ message: 'كلمة مرور المدير غير صحيحة، تم رفض الموافقة' });
         }
 
+        earlySettlementAuthAttempts.delete(authLimitKey);
         authorizingAdminName = adminUser.name || adminUser.username;
       }
 
@@ -924,7 +957,7 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
     broadcastDataChange('notifications', 'create');
     return res.status(201).json({ id, receiptNumber });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1351,7 +1384,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
     if (original.supplier_id) broadcastDataChange('suppliers', 'update', original.supplier_id);
     return res.json({ message: 'Reversed', reverseId });
   } catch (error: any) {
-    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -1536,7 +1569,7 @@ router.patch('/:id', requireAdmin, async (req: AuthedRequest, res) => {
     if (original.sale_id) broadcastDataChange('sales', 'update', original.sale_id);
     return res.json({ message: 'Updated' });
   } catch (error: any) {
-    return res.status(400).json({ message: error.message || 'Failed to update payment' });
+    return sendRouteError(res, error, 'تعذر تحديث بيانات الحركة المالية.');
   }
 });
 

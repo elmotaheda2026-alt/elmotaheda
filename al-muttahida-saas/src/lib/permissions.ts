@@ -142,7 +142,13 @@ const MOBILE_BLOCKED_WRITE_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'sales:guarantors',
   'payments:write',
   'payments:reverse',
+  'payments:early_settlement',
   'closing:write',
+  'users:manage',
+  'inventory:manage',
+  'purchases:manage',
+  'settings:manage',
+  'shareholders:manage',
 ]);
 
 export const PERMISSION_CATALOG: { key: Permission; label: string; category: string }[] = [

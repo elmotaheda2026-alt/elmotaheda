@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
-import { uid, formatDate } from '../utils.js';
+import { uid, formatDate, sendRouteError } from '../utils.js';
 import { broadcastDataChange } from '../realtime.js';
 
 const router = Router();
@@ -48,7 +48,7 @@ router.get('/', requireAnyPermission('sales:read', 'reports:read'), async (_req,
     }));
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -85,7 +85,7 @@ router.post('/', requirePermission('users:manage'), async (req: AuthedRequest, r
     await audit('sales_rep.create', 'sales_rep', id, req.user?.name || 'system', data);
     return res.status(201).json({ id });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -127,7 +127,7 @@ router.put('/:id', requirePermission('users:manage'), async (req: AuthedRequest,
     await audit('sales_rep.update', 'sales_rep', req.params.id, req.user?.name || 'system', data);
     return res.json({ message: 'Sales representative updated successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -217,7 +217,7 @@ router.post('/:id/transfer-clients', requirePermission('users:manage'), async (r
       deactivatedSource: deactivateSource,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
@@ -244,7 +244,7 @@ router.delete('/:id', requirePermission('users:manage'), requireAdmin, async (re
     await audit('sales_rep.delete', 'sales_rep', req.params.id, req.user?.name || 'system', { id: req.params.id });
     return res.json({ message: 'Sales representative deleted successfully' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return sendRouteError(res, error);
   }
 });
 
