@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
 import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
 
@@ -20,7 +21,7 @@ const purchaseItemSchema = z.object({
 });
 
 const purchaseSchema = z.object({
-  invoiceNumber: z.string().min(1),
+  invoiceNumber: z.string().trim().optional().nullable(),
   supplierId: z.string().min(1),
   supplierName: z.string().min(1),
   items: z.array(purchaseItemSchema).min(1),
@@ -128,7 +129,7 @@ router.get('/:id', requirePermission('purchases:manage'), async (req, res) => {
 });
 
 // POST /purchases
-router.post('/', requirePermission('purchases:manage'), async (req: AuthedRequest, res) => {
+router.post('/', requirePermission('purchases:manage'), idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = purchaseSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid purchase payload', errors: parsed.error.format() });
@@ -163,19 +164,31 @@ router.post('/', requirePermission('purchases:manage'), async (req: AuthedReques
         throw Object.assign(new Error('المورد المحدد غير موجود في النظام'), { statusCode: 400 });
       }
 
-      // Auto-generate unique purchase invoice number on collision or empty input (prevents multi-PC 409)
-      const existingPo = data.invoiceNumber?.trim()
-        ? await txDb.get('SELECT 1 FROM purchases WITH (UPDLOCK, HOLDLOCK) WHERE invoice_number = ?', data.invoiceNumber.trim())
-        : { exists: 1 };
-      if (existingPo || !data.invoiceNumber?.trim()) {
-        const prefixMatch = String(data.invoiceNumber || 'INV-PO-1000').match(/^([A-Za-z0-9_-]*?PO-)/i);
-        const prefix = prefixMatch ? prefixMatch[1] : 'INV-PO-';
+      // Reject explicit duplicate purchase invoice numbers with 409 instead of silently duplicating.
+      // Auto-generate atomically only when invoiceNumber is omitted/empty.
+      const requestedInvoiceNumber = String(data.invoiceNumber || '').trim();
+      if (requestedInvoiceNumber) {
+        const existingPo = await txDb.get(
+          'SELECT 1 AS ok FROM purchases WITH (UPDLOCK, HOLDLOCK) WHERE invoice_number = ?',
+          requestedInvoiceNumber,
+        );
+        if (existingPo) {
+          throw Object.assign(
+            new Error(`رقم فاتورة الشراء (${requestedInvoiceNumber}) مستخدم بالفعل؛ لا يمكن تكرار رقم الفاتورة.`),
+            { statusCode: 409 },
+          );
+        }
+        data.invoiceNumber = requestedInvoiceNumber;
+      } else {
+        const prefix = 'INV-PO-';
         const maxPo = (await txDb.get(
           `SELECT MAX(TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 1, 32))) AS max_num
            FROM purchases WITH (UPDLOCK, HOLDLOCK)
-           WHERE invoice_number LIKE ?`,
+           WHERE invoice_number LIKE ?
+             AND TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 1, 32)) IS NOT NULL`,
           prefix,
           `${prefix}%`,
+          prefix,
         )) as { max_num: number | null } | undefined;
         const nextNum = Math.max(1000, Number(maxPo?.max_num || 0)) + 1;
         data.invoiceNumber = `${prefix}${nextNum}`;
@@ -224,6 +237,9 @@ router.post('/', requirePermission('purchases:manage'), async (req: AuthedReques
           item.total,
         );
 
+        // Compute net landed unit cost incorporating per-unit discount and tax so inventory valuation matches purchase total
+        const netUnitCost = roundMoney(Math.max(0, Number(item.unitPrice || 0) - Number(item.discount || 0) + Number(item.tax || 0)));
+
         // Increase product inventory in SQL Server (only for stocked warehouse products) and update weighted-average purchase price
         await txDb.run(
           `UPDATE products
@@ -236,12 +252,12 @@ router.post('/', requirePermission('purchases:manage'), async (req: AuthedReques
                quantity = CASE WHEN fulfillment_type = 'stocked' THEN quantity + ? ELSE quantity END,
                updated_at = ?
            WHERE id = ?`,
-          item.unitPrice,
+          netUnitCost,
           item.quantity,
-          item.unitPrice,
+          netUnitCost,
           item.quantity,
-          item.unitPrice,
-          item.unitPrice,
+          netUnitCost,
+          netUnitCost,
           item.quantity,
           now,
           item.productId,
@@ -323,6 +339,22 @@ router.delete('/:id', requirePermission('purchases:manage'), requireAdmin, async
         throw Object.assign(new Error('فاتورة الشراء غير موجودة أو تم حذفها بالفعل'), { statusCode: 404 });
       }
 
+      // Block deleting a purchase if subsequent supplier payments have been allocated against it
+      const downPayRow = (await txDb.get(
+        `SELECT COALESCE(SUM(amount), 0) AS total
+         FROM payments
+         WHERE reference_type = 'purchase_downpayment' AND reference_id = ? AND (status IS NULL OR status <> 'voided')`,
+        req.params.id,
+      )) as { total: number } | undefined;
+      const upfrontPaid = roundMoney(Number(downPayRow?.total || 0));
+      const allocatedSubsequentPayments = roundMoney(Number(lockedPurchase.paid || 0) - upfrontPaid);
+      if (allocatedSubsequentPayments > 0.01) {
+        throw Object.assign(
+          new Error(`لا يمكن حذف فاتورة الشراء لأنها تحتوي على دفعات مورد مسددة بقيمة (${allocatedSubsequentPayments} جنيه)؛ يرجى عكس دفعات المورد أولاً.`),
+          { statusCode: 409 },
+        );
+      }
+
       const items = (await txDb.all(
         'SELECT product_id, product_name, quantity FROM purchase_items WHERE purchase_id = ?',
         req.params.id,
@@ -379,7 +411,7 @@ router.delete('/:id', requirePermission('purchases:manage'), requireAdmin, async
     });
     return res.json({ message: 'تم إلغاء فاتورة الشراء ورد كمياتها للمخزون وتعديل حساب المورد بنجاح.' });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 

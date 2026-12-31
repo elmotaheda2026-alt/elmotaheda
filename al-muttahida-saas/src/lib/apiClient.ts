@@ -346,6 +346,17 @@ export function emitApiHealth(connected: boolean) {
     try { return JSON.parse(text) as T; } catch { throw new Error(`Invalid API response for ${path}: response body is not valid JSON`); }
   }
 
+  function generateIdempotencyKey(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  function idempotencyHeaders(idempotencyKey?: string): Record<string, string> {
+    return { 'Idempotency-Key': (idempotencyKey && idempotencyKey.trim()) || generateIdempotencyKey() };
+  }
+
   export const api = {
     health: () => request<{ ok: boolean }>('/health'),
     seedAdmin: () => request<{ message: string }>('/auth/seed-admin', { method: 'POST' }),
@@ -404,13 +415,26 @@ export function emitApiHealth(connected: boolean) {
       if (filters.dateBasis) params.set('dateBasis', filters.dateBasis);
       return requestArray<any>(`/dues?${params.toString()}`, 'dues', options);
     },
-    createSale: (payload: any) => request<{ id: string; invoiceNumber?: string }>('/sales', { method: 'POST', body: JSON.stringify(payload) }),
+    createSale: (payload: any, idempotencyKey?: string) =>
+      request<{
+        id: string;
+        invoiceNumber?: string;
+        paymentId?: string | null;
+        receiptNumber?: string | null;
+        autoPurchaseNumbers?: string[];
+        createdProductIds?: string[];
+      }>('/sales', {
+        method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      }),
     updateSale: (id: string, payload: any) =>
       request<{ message: string }>(`/sales/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
     deleteSale: (id: string) => request<{ message: string }>(`/sales/${id}`, { method: 'DELETE' }),
-    returnSale: (id: string, payload: { reason?: string; returnDate?: string; refundAmount?: number }) =>
+    returnSale: (id: string, payload: { reason?: string; returnDate?: string; refundAmount?: number }, idempotencyKey?: string) =>
       request<{ message: string; refundAmount: number; refundReceipt?: string | null }>(`/sales/${id}/return`, {
         method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
         body: JSON.stringify(payload),
       }),
     undoDeferInstallment: (saleId: string, installmentId: string) =>
@@ -498,9 +522,11 @@ export function emitApiHealth(connected: boolean) {
         reason?: string;
         guarantors?: Array<{ name: string; phone: string; nationalId: string; address: string; relationship: string } | null>;
       },
+      idempotencyKey?: string,
     ) =>
       request<{ oldSale: any; newSale: any }>(`/sales/${encodeURIComponent(saleId)}/transfer`, {
         method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
         body: JSON.stringify(payload),
         signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(60_000) : undefined,
       }),
@@ -600,7 +626,12 @@ export function emitApiHealth(connected: boolean) {
         } | null;
       }>(`/payments/summary${qs ? `?${qs}` : ''}`);
     },
-    createPayment: (payload: any) => request<{ id: string; receiptNumber: string }>('/payments', { method: 'POST', body: JSON.stringify(payload) }),
+    createPayment: (payload: any, idempotencyKey?: string) =>
+      request<{ id: string; receiptNumber: string }>('/payments', {
+        method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      }),
     updatePayment: (id: string, payload: { amount: number; date: string; description?: string }) =>
       request<{ message: string }>(`/payments/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
     reversePayment: (id: string) => request<{ message: string }>(`/payments/${id}/reverse`, { method: 'POST' }),
@@ -685,12 +716,22 @@ export function emitApiHealth(connected: boolean) {
     // Purchases
     listPurchases: () => requestArray<any>('/purchases', 'purchases'),
     getPurchase: (id: string) => request<any>(`/purchases/${id}`),
-    createPurchase: (payload: any) => request<{ id: string }>('/purchases', { method: 'POST', body: JSON.stringify(payload) }),
+    createPurchase: (payload: any, idempotencyKey?: string) =>
+      request<{ id: string }>('/purchases', {
+        method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      }),
     deletePurchase: (id: string) => request<{ message: string }>(`/purchases/${id}`, { method: 'DELETE' }),
 
     // Expenses
     listExpenses: () => requestArray<any>('/expenses', 'expenses'),
-    createExpense: (payload: any) => request<{ id: string }>('/expenses', { method: 'POST', body: JSON.stringify(payload) }),
+    createExpense: (payload: any, idempotencyKey?: string) =>
+      request<{ id: string }>('/expenses', {
+        method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      }),
     updateExpense: (id: string, payload: any) => request<{ message: string }>(`/expenses/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
     deleteExpense: (id: string) => request<{ message: string }>(`/expenses/${id}`, { method: 'DELETE' }),
 
@@ -732,12 +773,22 @@ export function emitApiHealth(connected: boolean) {
         body: JSON.stringify(payload),
       }),
     listShareholderTransactions: () => requestArray<any>('/shareholders/transactions', 'shareholder transactions'),
-    createShareholderTransaction: (payload: any) => request<{ id: string }>('/shareholders/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+    createShareholderTransaction: (payload: any, idempotencyKey?: string) =>
+      request<{ id: string }>('/shareholders/transactions', {
+        method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      }),
     deleteShareholderTransaction: (id: string) => request<{ message: string }>(`/shareholders/transactions/${id}`, { method: 'DELETE' }),
     capitalizeProfits: (shareholderId?: string) =>
       request<{ success: boolean; totalCapitalized: number; message: string }>('/shareholders/capitalize-profits', {
         method: 'POST',
         body: JSON.stringify({ shareholderId }),
+      }),
+    autoCapitalizeShareholders: (idempotencyKey?: string) =>
+      request<{ success: boolean; capitalizedCount: number; totalCapitalized: number; message: string }>('/shareholders/auto-capitalize', {
+        method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
       }),
     getShareholdersLiveTrading: (filters: { periodFrom?: string; periodTo?: string; profitBasis?: 'realized' | 'accrual' } = {}) => {
       const params = new URLSearchParams();
@@ -747,9 +798,10 @@ export function emitApiHealth(connected: boolean) {
       const q = params.toString();
       return request<any>(`/shareholders/live-trading${q ? `?${q}` : ''}`);
     },
-    settleShareholdersPeriod: (payload: { periodFrom?: string | null; periodTo: string; profitBasis?: 'realized' | 'accrual'; notes?: string }) =>
+    settleShareholdersPeriod: (payload: { periodFrom?: string | null; periodTo: string; profitBasis?: 'realized' | 'accrual'; notes?: string }, idempotencyKey?: string) =>
       request<{ success: boolean; settledCount: number; totalSettledAmount: number; message: string }>('/shareholders/settle-period', {
         method: 'POST',
+        headers: idempotencyHeaders(idempotencyKey),
         body: JSON.stringify(payload),
       }),
     deleteShareholderSettlement: (id: string) =>

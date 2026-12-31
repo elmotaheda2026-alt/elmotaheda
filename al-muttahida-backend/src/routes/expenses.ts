@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
 import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
 import { createSystemNotification, formatMoney } from '../financialNotifications.js';
@@ -17,7 +18,17 @@ const expenseSchema = z.object({
   date: z.string().min(8),
   receipt: z.string().optional().nullable(),
   channel: z.string().trim().min(1).max(64).default('cash'),
+  costCenter: z.enum(['financing', 'warehouse']).optional(),
 });
+
+function resolveExpenseCostCenter(costCenter?: 'financing' | 'warehouse', category?: string): 'financing' | 'warehouse' {
+  if (costCenter === 'warehouse' || costCenter === 'financing') return costCenter;
+  const norm = String(category || '').trim().toLowerCase();
+  if (norm === 'مصاريف مخزن' || norm === 'مصاريف المخزن' || norm === 'مخزن' || norm === 'warehouse') {
+    return 'warehouse';
+  }
+  return 'financing';
+}
 
 // GET /expenses
 router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_req, res) => {
@@ -38,6 +49,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
               e.amount,
               e.date,
               e.receipt,
+              COALESCE(e.cost_center, 'financing') AS cost_center,
               e.created_by,
               e.created_at,
               COALESCE(ec.channel, 'cash') AS channel
@@ -53,6 +65,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
       date: formatDate(row.date),
       receipt: row.receipt,
       channel: row.channel || 'cash',
+      costCenter: row.cost_center === 'warehouse' ? 'warehouse' : 'financing',
       createdBy: row.created_by,
       createdAt: formatDate(row.created_at),
     }));
@@ -63,7 +76,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (_r
 });
 
 // POST /expenses
-router.post('/', requirePermission('payments:write'), async (req: AuthedRequest, res) => {
+router.post('/', requirePermission('payments:write'), idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = expenseSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid expense payload', errors: parsed.error.format() });
@@ -84,17 +97,19 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
     if (req.user?.role !== 'admin' && await isPeriodClosed(db, data.date)) {
       return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تسجيل مصروفات فيها إلا بواسطة المدير.' });
     }
+    const resolvedCostCenter = resolveExpenseCostCenter(data.costCenter, data.category);
     await db.withTransaction(async (tx) => {
       await tx.run(
         `INSERT INTO expenses (
-          id, category, description, amount, date, receipt, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, category, description, amount, date, receipt, cost_center, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         data.category,
         data.description,
         data.amount,
         data.date,
         data.receipt || null,
+        resolvedCostCenter,
         req.user?.name || 'system',
         now,
       );
@@ -156,16 +171,18 @@ router.put('/:id', requirePermission('payments:write'), async (req: AuthedReques
       return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تعديل مصروفاتها إلا بواسطة المدير.' });
     }
 
+    const resolvedCostCenter = resolveExpenseCostCenter(data.costCenter, data.category);
     await db.withTransaction(async (tx) => {
       await tx.run(
         `UPDATE expenses
-         SET category = ?, description = ?, amount = ?, date = ?, receipt = ?
+         SET category = ?, description = ?, amount = ?, date = ?, receipt = ?, cost_center = ?
          WHERE id = ?`,
         data.category,
         data.description,
         data.amount,
         data.date,
         data.receipt || null,
+        resolvedCostCenter,
         req.params.id,
       );
 

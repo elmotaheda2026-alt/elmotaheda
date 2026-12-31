@@ -738,9 +738,13 @@ export default function Shareholders() {
     };
   }, [liveShareholders]);
 
+  const [busyPayoutPartnerId, setBusyPayoutPartnerId] = useState<string | null>(null);
+  const [isUpdatingGlobalCycle, setIsUpdatingGlobalCycle] = useState(false);
+
   const handleQuickPayoutPreference = async (partner: any, nextPref: 'cash' | 'capitalize' | 'ask') => {
     const curPref = partner.payoutPreference === 'cash' ? 'cash' : 'capitalize';
-    if (!canManageShareholders || curPref === nextPref) return;
+    if (!canManageShareholders || curPref === nextPref || busyPayoutPartnerId === partner.id) return;
+    setBusyPayoutPartnerId(partner.id);
     const todayIso = localTodayIso();
     const partnerCycle = Number(partner.payoutCycleMonths ?? payoutPlanSummary.currentCycleMonths);
     const nextDate =
@@ -780,6 +784,8 @@ export default function Shareholders() {
     } catch (err: any) {
       showToast(err?.message || 'تعذر تحديث تفضيل الأرباح', 'error');
       await loadData();
+    } finally {
+      setBusyPayoutPartnerId(null);
     }
   };
 
@@ -838,7 +844,8 @@ export default function Shareholders() {
   };
 
   const handleGlobalCycleChange = async (nextCycle: number) => {
-    if (!canManageShareholders || ![1, 3, 6, 12].includes(nextCycle) || liveShareholders.length === 0) return;
+    if (isUpdatingGlobalCycle || !canManageShareholders || ![1, 3, 6, 12].includes(nextCycle) || liveShareholders.length === 0) return;
+    setIsUpdatingGlobalCycle(true);
     const nextDateForPartner = (s: any) =>
       s.payoutPreference === 'cash' && s.nextPayoutDate
         ? s.nextPayoutDate
@@ -883,6 +890,8 @@ export default function Shareholders() {
     } catch (err: any) {
       showToast(err?.message || 'تعذر تحديث مدة الرسملة التلقائية', 'error');
       await loadData();
+    } finally {
+      setIsUpdatingGlobalCycle(false);
     }
   };
 
@@ -1518,8 +1527,9 @@ export default function Shareholders() {
                     <div className="grid grid-cols-2 gap-1 bg-white p-0.5 rounded-lg border border-slate-200/80">
                       <button
                         type="button"
+                        disabled={busyPayoutPartnerId === shareholder.id}
                         onClick={() => handleQuickPayoutPreference(shareholder, 'capitalize')}
-                        className={`py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                        className={`py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                           pref === 'capitalize'
                             ? 'bg-indigo-600 text-white shadow-2xs'
                             : 'text-slate-600 hover:bg-slate-100'
@@ -1529,8 +1539,9 @@ export default function Shareholders() {
                       </button>
                       <button
                         type="button"
+                        disabled={busyPayoutPartnerId === shareholder.id}
                         onClick={() => handleQuickPayoutPreference(shareholder, 'cash')}
-                        className={`py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                        className={`py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                           pref === 'cash'
                             ? 'bg-amber-500 text-white shadow-2xs'
                             : 'text-slate-600 hover:bg-slate-100'
@@ -1946,7 +1957,7 @@ export default function Shareholders() {
                     <span>تتم كل:</span>
                     <select
                       value={payoutPlanSummary.currentCycleMonths}
-                      disabled={!canManageShareholders || liveShareholders.length === 0}
+                      disabled={isUpdatingGlobalCycle || !canManageShareholders || liveShareholders.length === 0}
                       onChange={(e) => handleGlobalCycleChange(Number(e.target.value))}
                       className="bg-white border border-slate-200 rounded-lg h-7 px-2 text-xs font-black text-[#1e40af] cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1e40af] disabled:opacity-60"
                     >

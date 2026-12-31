@@ -143,6 +143,7 @@ const openingBalancesSchema = z.object({
   startingReceivables: z.number().nonnegative(),
   startingPayables: z.number().nonnegative(),
   startingInventoryValue: z.number().nonnegative(),
+  baselineCapital: z.number().nonnegative().optional(),
 });
 
 // GET /settings
@@ -184,7 +185,7 @@ router.get('/', async (req: AuthedRequest, res) => {
       taxRate: Number(settings.tax_rate),
       currency: settings.currency,
       invoicePrefix: settings.invoice_prefix,
-      baselineCapital: Number(settings.baseline_capital || 8500000),
+      baselineCapital: Number(settings.baseline_capital ?? 0),
       invoiceFooter: settings.invoice_footer,
       whatsappRemindersEnabled: Boolean(waConfig.whatsappRemindersEnabled),
       whatsappMode: waConfig.whatsappMode === 'meta_api' ? 'meta_api' : 'web_session',
@@ -357,12 +358,13 @@ router.post('/telegram/test', requirePermission('settings:manage'), async (req: 
 router.get('/opening-balances', requireAnyPermission('settings:manage', 'reports:read'), async (_req, res) => {
   try {
     const db = await dbPromise;
-    const settings = await db.get<any>('SELECT TOP 1 starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value FROM settings');
+    const settings = await db.get<any>('SELECT TOP 1 baseline_capital, starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value FROM settings');
     return res.json({
       startingCashBalance: Number(settings?.starting_cash_balance || 0),
       startingReceivables: Number(settings?.starting_receivables || 0),
       startingPayables: Number(settings?.starting_payables || 0),
       startingInventoryValue: Number(settings?.starting_inventory_value || 0),
+      baselineCapital: Number(settings?.baseline_capital ?? 0),
       updatedAt: new Date().toISOString(),
     });
   } catch (error: any) {
@@ -377,15 +379,17 @@ router.put('/opening-balances', requirePermission('settings:manage'), async (req
     return res.status(400).json({ message: 'Invalid opening balances payload', errors: parsed.error.format() });
   }
 
-  const { startingCashBalance, startingReceivables, startingPayables, startingInventoryValue } = parsed.data;
+  const { startingCashBalance, startingReceivables, startingPayables, startingInventoryValue, baselineCapital } = parsed.data;
 
   try {
     const db = await dbPromise;
-    const existing = await db.get('SELECT TOP 1 company_name FROM settings');
+    const existing = await db.get<any>('SELECT TOP 1 company_name, baseline_capital FROM settings');
+    const nextBaselineCapital = baselineCapital !== undefined ? baselineCapital : Number(existing?.baseline_capital ?? 0);
     if (!existing) {
       await db.run(
-        `INSERT INTO settings (company_name, company_address, company_phone, company_email, tax_rate, currency, invoice_prefix, starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value)
-         VALUES ('شركة المتحدة', '', '01001207474', 'info@almuttahida.com', 0, 'جنيه', 'INV', ?, ?, ?, ?)`,
+        `INSERT INTO settings (company_name, company_address, company_phone, company_email, tax_rate, currency, invoice_prefix, baseline_capital, starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value)
+         VALUES (N'شركة المتحدة', N'', '01001207474', 'info@almuttahida.com', 0, N'جنيه', 'INV', ?, ?, ?, ?, ?)`,
+        nextBaselineCapital,
         startingCashBalance,
         startingReceivables,
         startingPayables,
@@ -394,7 +398,8 @@ router.put('/opening-balances', requirePermission('settings:manage'), async (req
     } else {
       await db.run(
         `UPDATE settings
-         SET starting_cash_balance = ?, starting_receivables = ?, starting_payables = ?, starting_inventory_value = ?`,
+         SET baseline_capital = ?, starting_cash_balance = ?, starting_receivables = ?, starting_payables = ?, starting_inventory_value = ?`,
+        nextBaselineCapital,
         startingCashBalance,
         startingReceivables,
         startingPayables,

@@ -174,8 +174,11 @@ export default function ProductsInventory() {
   const cashMarginPercent =
     numPurchasePrice > 0 ? ((cashMargin / numPurchasePrice) * 100).toFixed(1) : '0';
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     if (!formData.name.trim()) {
       showToast('يرجى كتابة اسم الصنف', 'warning');
@@ -211,6 +214,7 @@ export default function ProductsInventory() {
       vehicleNotes: formData.isVehicle ? formData.vehicleNotes.trim() || undefined : undefined,
     };
 
+    setIsSubmitting(true);
     try {
       if (editingProduct) {
         await updateProduct(editingProduct.id, productData);
@@ -224,6 +228,8 @@ export default function ProductsInventory() {
     } catch (err: any) {
       console.error('Error saving product:', err);
       showToast(err?.message || 'حدث خطأ أثناء حفظ الصنف في المخزن.', 'error');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -937,10 +943,11 @@ export default function ProductsInventory() {
               <div className="shrink-0 flex items-center gap-3 px-6 py-4 border-t border-slate-200 bg-white">
                 <button
                   type="submit"
-                  className="flex-1 h-12 bg-[#1e40af] hover:bg-[#1d4ed8] text-white font-black text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  disabled={isSubmitting}
+                  className="flex-1 h-12 bg-[#1e40af] hover:bg-[#1d4ed8] text-white font-black text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 size={18} />
-                  <span>{editingProduct ? 'حفظ تعديلات الصنف' : 'حفظ الصنف في المخزن'}</span>
+                  <span>{isSubmitting ? 'جاري الحفظ...' : editingProduct ? 'حفظ تعديلات الصنف' : 'حفظ الصنف في المخزن'}</span>
                 </button>
                 <button
                   type="button"

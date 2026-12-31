@@ -519,8 +519,12 @@ export default function Payments() {
     ? closingServerSummary.closingBalance
     : calculateAccumulatedCashUpToDate(closingDateYYYYMMDD);
 
+  const [isClosingPeriod, setIsClosingPeriod] = useState(false);
+
   const handleClosePeriod = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isClosingPeriod) return;
+    setIsClosingPeriod(true);
     try {
       let finalTotalIn = closingTotalIn;
       let finalTotalOut = closingTotalOut;
@@ -552,6 +556,8 @@ export default function Payments() {
       setMessage({ type: 'success', text: 'تم إغلاق اليومية بنجاح.' });
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message || 'حدث خطأ أثناء إغلاق اليومية.' });
+    } finally {
+      setIsClosingPeriod(false);
     }
   };
 
@@ -1705,9 +1711,45 @@ export default function Payments() {
     }
   };
 
+  const getReverseIneligibilityReason = (payment: Payment): string | null => {
+    if (payment.status === 'voided' || payment.voidRef || String(payment.description || '').startsWith('Reverse of ')) {
+      return 'هذه الحركة معكوسة أو ملغاة بالفعل.';
+    }
+    if (payment.referenceType === 'sale_return') {
+      return 'لا يمكن عكس إيصال استرداد مرتجع مباشرة من الخزينة.';
+    }
+    if (payment.referenceType === 'purchase_downpayment') {
+      return 'لا يمكن عكس دفعة شراء مقدمة من الخزينة؛ يرجى تعديل أو حذف فاتورة الشراء.';
+    }
+    if (String(payment.receiptNumber || '').toUpperCase().startsWith('RCPT-SH-')) {
+      return 'لا يمكن عكس حركة شريك من الخزينة؛ يرجى إدارتها من شاشة الشركاء.';
+    }
+    if (payment.saleId) {
+      const linkedSale = sales.find((s) => s.id === payment.saleId);
+      if (linkedSale?.status === 'cancelled') {
+        return 'لا يمكن عكس إيصال مرتبط بفاتورة ملغاة أو مرتجعة.';
+      }
+      if (linkedSale && String(linkedSale.notes || '').includes('تم التنازل عن المتبقي')) {
+        return 'لا يمكن عكس دفعة على عقد تم التنازل عنه لعميل آخر.';
+      }
+      if (payment.type === 'in' && payment.affectsCustomerBalance === false) {
+        return String(payment.description || '').includes('غرامة')
+          ? 'لا يمكن عكس غرامة الترحيل من الخزينة؛ استخدم التراجع عن الترحيل في تفاصيل التعاقد.'
+          : 'لا يمكن عكس الدفعة المقدمة أو البيع النقدي من الخزينة؛ استخدم مرتجع الفاتورة من سجل التعاقدات.';
+      }
+    }
+    return null;
+  };
+
   const handleReversePayment = async (paymentId: string) => {
     const payment = payments.find((p) => p.id === paymentId);
     if (!payment) return;
+
+    const ineligibilityReason = getReverseIneligibilityReason(payment);
+    if (ineligibilityReason) {
+      showToast(ineligibilityReason, 'warning');
+      return;
+    }
 
     if (user?.role !== 'admin' && isDateClosed(payment.date)) {
       showToast('لا يمكن عكس حركة مالية في تاريخ مغلق مالياً.', 'warning');
@@ -1908,6 +1950,7 @@ export default function Payments() {
 
   const paymentSubmitLockRef = React.useRef(false);
   const [isSubmittingIncoming, setIsSubmittingIncoming] = useState(false);
+  const [isSubmittingOutgoing, setIsSubmittingOutgoing] = useState(false);
 
   const handleIncomingSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -2243,10 +2286,12 @@ export default function Payments() {
     event.preventDefault();
     if (paymentSubmitLockRef.current) return;
     paymentSubmitLockRef.current = true;
+    setIsSubmittingOutgoing(true);
     try {
       await handleOutgoingSubmitInner();
     } finally {
       paymentSubmitLockRef.current = false;
+      setIsSubmittingOutgoing(false);
     }
   };
 
@@ -2737,17 +2782,20 @@ export default function Payments() {
                           >
                             <Printer size={14} />
                           </button>
-                          {hasPermission(user, 'payments:reverse') && (
-                            <button
-                              type="button"
-                              onClick={() => handleReversePayment(payment.id)}
-                              disabled={reversingPaymentId === payment.id}
-                              className="p-1.5 rounded-lg text-rose-600 bg-rose-50"
-                              title="عكس / إلغاء الإيصال"
-                            >
-                              <RotateCcw size={14} className={reversingPaymentId === payment.id ? 'animate-spin' : ''} />
-                            </button>
-                          )}
+                          {hasPermission(user, 'payments:reverse') && (() => {
+                            const reverseBlockedReason = getReverseIneligibilityReason(payment);
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => !reverseBlockedReason && handleReversePayment(payment.id)}
+                                disabled={Boolean(reverseBlockedReason) || reversingPaymentId === payment.id}
+                                className={`p-1.5 rounded-lg ${reverseBlockedReason ? 'text-slate-300 bg-slate-50 cursor-not-allowed' : 'text-rose-600 bg-rose-50'}`}
+                                title={reverseBlockedReason || 'عكس / إلغاء الإيصال'}
+                              >
+                                <RotateCcw size={14} className={reversingPaymentId === payment.id ? 'animate-spin' : ''} />
+                              </button>
+                            );
+                          })()}
                         </>
                       ) : (
                         <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-400 line-through">
@@ -2867,17 +2915,24 @@ export default function Payments() {
                             >
                               <Printer size={15} />
                             </button>
-                            {hasPermission(user, 'payments:reverse') && (
-                              <button
-                                type="button"
-                                onClick={() => handleReversePayment(payment.id)}
-                                disabled={reversingPaymentId === payment.id}
-                                className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                title="عكس / إلغاء الإيصال وإعادة فتح القسط"
-                              >
-                                <RotateCcw size={15} className={reversingPaymentId === payment.id ? 'animate-spin' : ''} />
-                              </button>
-                            )}
+                            {hasPermission(user, 'payments:reverse') && (() => {
+                              const reverseBlockedReason = getReverseIneligibilityReason(payment);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => !reverseBlockedReason && handleReversePayment(payment.id)}
+                                  disabled={Boolean(reverseBlockedReason) || reversingPaymentId === payment.id}
+                                  className={`p-1 rounded-md transition-colors ${
+                                    reverseBlockedReason
+                                      ? 'text-slate-300 cursor-not-allowed'
+                                      : 'text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer'
+                                  }`}
+                                  title={reverseBlockedReason || 'عكس / إلغاء الإيصال وإعادة فتح القسط'}
+                                >
+                                  <RotateCcw size={15} className={reversingPaymentId === payment.id ? 'animate-spin' : ''} />
+                                </button>
+                              );
+                            })()}
                           </>
                         ) : (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-400 line-through">
@@ -3689,18 +3744,20 @@ export default function Payments() {
                       </button>
                       <button
                         type="submit"
+                        disabled={isSubmittingOutgoing}
                         onClick={() => setOutgoingSubmitMode('save')}
-                        className="rounded-2xl bg-rose-600 px-4 py-3 font-bold text-white hover:bg-rose-700 sm:w-56 transition-all shadow-xs active:scale-95"
+                        className="rounded-2xl bg-rose-600 px-4 py-3 font-bold text-white hover:bg-rose-700 sm:w-56 transition-all shadow-xs active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        حفظ الدفعة
+                        {isSubmittingOutgoing ? 'جاري الحفظ...' : 'حفظ الدفعة'}
                       </button>
                       <button
                         type="submit"
+                        disabled={isSubmittingOutgoing}
                         onClick={() => setOutgoingSubmitMode('save_print')}
-                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1e40af] hover:bg-[#1d4ed8] px-4 py-3 font-bold text-white transition-all shadow-xs active:scale-95 sm:w-56"
+                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1e40af] hover:bg-[#1d4ed8] px-4 py-3 font-bold text-white transition-all shadow-xs active:scale-95 sm:w-56 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Printer size={17} />
-                        <span>حفظ وطباعة</span>
+                        <span>{isSubmittingOutgoing ? 'جاري الحفظ...' : 'حفظ وطباعة'}</span>
                       </button>
                     </div>
                   </form>
@@ -3825,9 +3882,10 @@ export default function Payments() {
                     </button>
                     <button
                       type="submit"
-                      className="rounded-2xl bg-slate-800 px-4 py-3 font-bold text-white hover:bg-slate-900 sm:w-56"
+                      disabled={isClosingPeriod}
+                      className="rounded-2xl bg-slate-800 px-4 py-3 font-bold text-white hover:bg-slate-900 sm:w-56 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      تأكيد إغلاق اليومية
+                      {isClosingPeriod ? 'جاري الإغلاق...' : 'تأكيد إغلاق اليومية'}
                     </button>
                   </div>
                 </form>
@@ -4017,20 +4075,15 @@ export default function Payments() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">المبلغ المدفوع الجديد</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">المبلغ المدفوع (مقفل حفاظاً على الخزينة)</label>
                   <input
                     type="number"
-                    min="0.01"
-                    step="any"
-                    required
+                    readOnly
+                    disabled
                     value={editingInstallmentModal.amount || ''}
-                    onChange={(e) =>
-                      setEditingInstallmentModal((prev) =>
-                        prev && { ...prev, amount: Number(e.target.value), error: '' }
-                      )
-                    }
-                    className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-slate-100 px-3 text-sm font-bold text-slate-500 cursor-not-allowed"
                   />
+                  <p className="mt-1 text-[10px] text-slate-500">لتغيير المبلغ، قم بإلغاء السداد وتسجيل إيصال جديد.</p>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">تاريخ السداد</label>
@@ -4059,16 +4112,18 @@ export default function Payments() {
               </div>
 
               <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="submit"
-                  disabled={editingInstallmentModal.saving}
-                  className="w-full h-10 rounded-xl bg-[#1e40af] hover:bg-[#1d4ed8] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <Save size={15} />
-                  <span>{editingInstallmentModal.saving ? 'جاري الحفظ...' : 'حفظ التعديل مباشرة'}</span>
-                </button>
+                {isAdmin(user) && (
+                  <button
+                    type="submit"
+                    disabled={editingInstallmentModal.saving}
+                    className="w-full h-10 rounded-xl bg-[#1e40af] hover:bg-[#1d4ed8] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Save size={15} />
+                    <span>{editingInstallmentModal.saving ? 'جاري الحفظ...' : 'حفظ تعديل التاريخ والبيان (للمدير)'}</span>
+                  </button>
+                )}
 
-                {!editingInstallmentModal.confirmCancel ? (
+                {hasPermission(user, 'payments:reverse') && (!editingInstallmentModal.confirmCancel ? (
                   <button
                     type="button"
                     disabled={editingInstallmentModal.saving}
@@ -4106,7 +4161,7 @@ export default function Payments() {
                       </button>
                     </div>
                   </div>
-                )}
+                ))}
               </div>
             </form>
           </div>

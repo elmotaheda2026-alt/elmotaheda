@@ -4,7 +4,25 @@ import { getSettings } from './settings';
 import { updateProductQuantity, syncProducts } from './products';
 import { api, isApiMode } from '../apiClient';
 
-type SaleDraft = Omit<Sale, 'id' | 'invoiceNumber' | 'createdAt'>;
+type AtomicAutoPurchaseInput = {
+  supplierId: string;
+  supplierName: string;
+  items: Array<{
+    productId: string;
+    productName: string;
+    barcode?: string | null;
+    quantity: number;
+    unitPrice: number;
+  }>;
+  notes?: string;
+};
+
+type SaleDraft = Omit<Sale, 'id' | 'invoiceNumber' | 'createdAt'> & {
+  paymentChannel?: string;
+  paymentDate?: string;
+  autoPurchases?: AtomicAutoPurchaseInput[];
+  idempotencyKey?: string;
+};
 
 export async function syncSales(): Promise<void> {
   if (!isApiMode()) return;
@@ -116,11 +134,11 @@ function buildFinancing(sale: SaleDraft) {
       }
     : undefined;
 }
-function buildSaleApiPayload(sale: SaleDraft, invoiceNumber: string, financing: ReturnType<typeof buildFinancing>) {
+function buildSaleApiPayload(sale: SaleDraft, invoiceNumber: string | undefined, financing: ReturnType<typeof buildFinancing>) {
   return {
     customerId: sale.customerId,
     customerName: sale.customerName,
-    invoiceNumber,
+    ...(invoiceNumber ? { invoiceNumber } : {}),
     items: sale.items.map((item) => ({
       productId: item.productId,
       productName: item.productName,
@@ -132,6 +150,13 @@ function buildSaleApiPayload(sale: SaleDraft, invoiceNumber: string, financing: 
       tax: Number(item.tax || 0),
       total: Number(item.total),
       fulfillmentType: item.fulfillmentType || (item as any).sourceType,
+      isVehicle: Boolean(item.isVehicle),
+      chassisNumber: item.isVehicle ? (item.chassisNumber || null) : null,
+      motorNumber: item.isVehicle ? (item.motorNumber || null) : null,
+      modelYear: item.isVehicle ? (item.modelYear || null) : null,
+      plateNumber: item.isVehicle ? (item.plateNumber || null) : null,
+      vehicleNotes: item.isVehicle ? (item.vehicleNotes || null) : null,
+      createOnDemandProduct: Boolean((item as any).createOnDemandProduct || String(item.productId || '').startsWith('temp_ondemand_')),
     })),
     subtotal: Number(sale.subtotal),
     discount: Number(sale.discount || 0),
@@ -139,20 +164,23 @@ function buildSaleApiPayload(sale: SaleDraft, invoiceNumber: string, financing: 
     total: Number(sale.total),
     paid: Number(sale.paid || 0),
     date: sale.date,
+    paymentChannel: sale.paymentChannel || 'cash',
+    paymentDate: sale.paymentDate || sale.date,
     notes: sale.notes || '',
     financing: financing || null,
     guarantors: sale.guarantors,
+    ...(sale.autoPurchases && sale.autoPurchases.length > 0 ? { autoPurchases: sale.autoPurchases } : {}),
   };
 }
-export async function createSale(sale: SaleDraft): Promise<Sale> {
+export async function createSale(sale: SaleDraft): Promise<Sale & { autoPurchaseNumbers?: string[]; receiptNumber?: string | null }> {
   const sales = getStorage<Sale>(DB_KEYS.SALES);
-  const invoiceNumber = nextSaleInvoiceNumber();
   const financing = buildFinancing(sale);
 
   if (isApiMode()) {
-    const res = await api.createSale(buildSaleApiPayload(sale, invoiceNumber, financing));
-    const resolvedInvoiceNumber = res.invoiceNumber || invoiceNumber;
-    const newSale: Sale = {
+    // Omit client-guessed invoiceNumber so the backend generates a conflict-free sequential number atomically
+    const res = await api.createSale(buildSaleApiPayload(sale, undefined, financing), sale.idempotencyKey);
+    const resolvedInvoiceNumber = res.invoiceNumber || nextSaleInvoiceNumber();
+    const newSale: Sale & { autoPurchaseNumbers?: string[]; receiptNumber?: string | null } = {
       ...sale,
       id: res.id,
       invoiceNumber: resolvedInvoiceNumber,
@@ -162,12 +190,16 @@ export async function createSale(sale: SaleDraft): Promise<Sale> {
       lastEditedBy: sale.createdBy,
       lastEditedAt: new Date().toISOString(),
       financing,
+      autoPurchaseNumbers: res.autoPurchaseNumbers || [],
+      receiptNumber: res.receiptNumber ?? null,
     };
     sales.push(syncSalePaymentStatus(newSale));
     setStorage(DB_KEYS.SALES, sales);
     await syncProducts();
     return newSale;
   }
+
+  const invoiceNumber = nextSaleInvoiceNumber();
 
   const newSale: Sale = {
     ...sale,

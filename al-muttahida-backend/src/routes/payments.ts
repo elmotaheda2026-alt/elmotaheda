@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
-import { requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { idempotencyGuard } from '../middleware/idempotency.js';
 import { hasPermission } from '../permissions.js';
 import { audit } from '../audit.js';
 import { uid, formatDate, parseDateInput, comparePassword, isPeriodClosed } from '../utils.js';
@@ -404,7 +405,7 @@ router.get('/', requireAnyPermission('payments:read', 'reports:read'), async (re
 });
 
 // POST /payments
-router.post('/', requirePermission('payments:write'), async (req: AuthedRequest, res) => {
+router.post('/', requirePermission('payments:write'), idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = paymentSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid payment payload', errors: parsed.error.format() });
@@ -467,6 +468,11 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
     let resolvedInvoiceNumber = data.invoiceNumber || null;
     let saleRemainingBeforeSettlement = 0;
     const isDownPayment = data.type === 'in' && Boolean(data.saleId) && data.affectsCustomerBalance === false;
+    if (isDownPayment) {
+      return res.status(400).json({
+        message: 'يتم تسجيل الدفعة المقدمة وإيصال البيع النقدي تلقائياً داخل فاتورة البيع ولا يجوز تسجيلها كإيصال منفصل.',
+      });
+    }
 
     if (data.type === 'in' && data.saleId) {
       const sale = await db.get<{ id: string; customer_id: string; paid: number; remaining: number; total: number; invoice_number: string; status: string; notes?: string | null }>(
@@ -722,7 +728,7 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
         }
       }
 
-      // 3. Update Supplier Balance (allow negative balance = advance credit with supplier; handle both outflow payments & inflow refunds)
+      // 3. Update Supplier Balance & FIFO-allocate payment onto open purchase invoices so SUM(suppliers.balance) === SUM(purchases.remaining)
       if (finalSupplierId) {
         if (data.type === 'out') {
           await tx.run(
@@ -731,6 +737,33 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
              WHERE id = ?`,
             data.amount, now, finalSupplierId,
           );
+
+          const openPurchases = (await tx.all(
+            `SELECT id, paid, remaining
+             FROM purchases WITH (UPDLOCK, ROWLOCK)
+             WHERE supplier_id = ? AND status <> 'cancelled' AND remaining > 0
+             ORDER BY date ASC, created_at ASC`,
+            finalSupplierId,
+          )) as Array<{ id: string; paid: number; remaining: number }>;
+
+          let toAllocate = roundMoney(data.amount);
+          for (const po of openPurchases) {
+            if (toAllocate <= 0.005) break;
+            const poRem = roundMoney(Number(po.remaining || 0));
+            const applied = roundMoney(Math.min(poRem, toAllocate));
+            if (applied <= 0) continue;
+            const nextPaid = roundMoney(Number(po.paid || 0) + applied);
+            const nextRem = roundMoney(Math.max(0, poRem - applied));
+            const nextStatus = nextRem <= 0.01 ? 'completed' : 'pending';
+            await tx.run(
+              'UPDATE purchases SET paid = ?, remaining = ?, status = ? WHERE id = ?',
+              nextPaid,
+              nextRem <= 0.01 ? 0 : nextRem,
+              nextStatus,
+              po.id,
+            );
+            toAllocate = roundMoney(toAllocate - applied);
+          }
         } else if (data.type === 'in') {
           await tx.run(
             `UPDATE suppliers
@@ -738,6 +771,32 @@ router.post('/', requirePermission('payments:write'), async (req: AuthedRequest,
              WHERE id = ?`,
             data.amount, now, finalSupplierId,
           );
+
+          const paidPurchases = (await tx.all(
+            `SELECT id, total, paid, remaining
+             FROM purchases WITH (UPDLOCK, ROWLOCK)
+             WHERE supplier_id = ? AND status <> 'cancelled' AND paid > 0
+             ORDER BY date DESC, created_at DESC`,
+            finalSupplierId,
+          )) as Array<{ id: string; total: number; paid: number; remaining: number }>;
+
+          let toRestore = roundMoney(data.amount);
+          for (const po of paidPurchases) {
+            if (toRestore <= 0.005) break;
+            const poPaid = roundMoney(Number(po.paid || 0));
+            const applied = roundMoney(Math.min(poPaid, toRestore));
+            if (applied <= 0) continue;
+            const nextPaid = roundMoney(Math.max(0, poPaid - applied));
+            const nextRem = roundMoney(Math.min(Number(po.total || 0), Number(po.remaining || 0) + applied));
+            await tx.run(
+              "UPDATE purchases SET paid = ?, remaining = ?, status = CASE WHEN ? <= 0.01 THEN 'completed' ELSE 'pending' END WHERE id = ?",
+              nextPaid,
+              nextRem,
+              nextRem,
+              po.id,
+            );
+            toRestore = roundMoney(toRestore - applied);
+          }
         }
       }
 
@@ -886,6 +945,21 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
       message: 'لا يمكن عكس دفعة مقدمة لفاتورة شراء مباشرة من الخزينة حتى لا يختل رصيد المورد؛ يرجى تعديل أو حذف فاتورة الشراء نفسها.',
     });
   }
+  if (original.reference_type === 'sale_return') {
+    return res.status(409).json({
+      message: 'لا يمكن عكس إيصال استرداد مرتجع مباشرة من الخزينة؛ الفاتورة المرتبطة ملغاة ومرتجعة بالفعل.',
+    });
+  }
+  const isShareholderReceipt =
+    String(original.receipt_number || '').toUpperCase().startsWith('RCPT-SH-') ||
+    (original.reference_id
+      ? Boolean(await db.get('SELECT 1 AS ok FROM shareholder_transactions WHERE id = ?', original.reference_id))
+      : false);
+  if (isShareholderReceipt) {
+    return res.status(409).json({
+      message: 'لا يمكن عكس حركة شريك مباشرة من الخزينة حتى لا تختل حسابات الشركاء؛ يرجى إلغاء أو حذف الحركة من شاشة الشركاء.',
+    });
+  }
 
   const now = new Date().toISOString();
   const todayCairo = cairoToday();
@@ -953,75 +1027,96 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
       }
 
       receiptNumber = await nextReceiptNumber(tx);
-      // 1. If reversing a sale payment (excluding upfront down-payment treasury record), deduct from paid and add back to remaining
+      // 1. If reversing any payment linked to a sale, lock the sale row and enforce invariants
       let isEarlySettlementReversal = false;
       let restoredEarlyRemaining = 0;
       const isDownPaymentReversal = !(original.affects_customer_balance === 1 || original.affects_customer_balance === true);
 
-      if (original.sale_id && original.type === 'in' && !isDownPaymentReversal) {
+      if (original.sale_id) {
         const linkedSale = (await tx.get(
           'SELECT id, status, discount, total, paid, remaining, notes FROM sales WITH (UPDLOCK, ROWLOCK) WHERE id = ?',
           original.sale_id,
         )) as { id: string; status: string; discount: number; total: number; paid: number; remaining: number; notes?: string | null } | undefined;
 
-        if (linkedSale && String(linkedSale.notes || '').includes('تم التنازل عن المتبقي')) {
-          throw Object.assign(new Error('لا يمكن عكس دفعة على عقد تم التنازل عنه لعميل آخر حفاظاً على سلامة الأرصدة.'), { statusCode: 409 });
-        }
-
-        const descStr = String(original.description || '');
-        const isActualEarlySettlementPayment =
-          !original.installment_id &&
-          (descStr.includes('سداد مبكر') || descStr.includes('تكييش') || descStr.includes('تصفية'));
-
-        if (linkedSale && linkedSale.status === 'settled_early' && !isActualEarlySettlementPayment) {
+        if (linkedSale && linkedSale.status === 'cancelled') {
           throw Object.assign(
-            new Error('لا يمكن عكس قسط عادي لفاتورة تم تكييشها وتصفيتها بالفعل؛ يرجى عكس إيصال التكييش والتصفية أولاً.'),
+            new Error('لا يمكن عكس أي إيصال مرتبط بفاتورة ملغاة أو مرتجعة حفاظاً على رصيد الخزينة.'),
             { statusCode: 409 },
           );
         }
 
-        if (linkedSale && linkedSale.status === 'settled_early' && isActualEarlySettlementPayment) {
-          isEarlySettlementReversal = true;
-          // 1. Reopen all early settled schedules
-          await tx.run(
-            `UPDATE installment_schedules
-             SET status = CASE WHEN paid_amount > 0 THEN 'partial' ELSE 'unpaid' END,
-                 paid_at = CASE WHEN paid_amount > 0 THEN paid_at ELSE NULL END
-             WHERE sale_id = ? AND status = 'settled_early'`,
-            original.sale_id,
+        if (linkedSale && String(linkedSale.notes || '').includes('تم التنازل عن المتبقي')) {
+          throw Object.assign(new Error('لا يمكن عكس دفعة على عقد تم التنازل عنه لعميل آخر حفاظاً على سلامة الأرصدة.'), { statusCode: 409 });
+        }
+
+        if (original.type === 'in' && isDownPaymentReversal) {
+          const isPenaltyReceipt =
+            original.reference_type === 'sale' && String(original.description || '').includes('غرامة');
+          throw Object.assign(
+            new Error(
+              isPenaltyReceipt
+                ? 'لا يمكن عكس غرامة الترحيل مباشرة من الخزينة؛ يرجى استخدام زر التراجع عن الترحيل في تفاصيل التعاقد.'
+                : 'لا يمكن عكس الدفعة المقدمة أو إيصال البيع النقدي مباشرة من الخزينة؛ يرجى تنفيذ مرتجع أو إلغاء الفاتورة من سجل التعاقدات.',
+            ),
+            { statusCode: 409 },
           );
+        }
 
-          // 2. Calculate restored unpaid remaining installments
-          const schedDebt = (await tx.get(
-            `SELECT COALESCE(SUM(amount - paid_amount), 0) as total_debt
-             FROM installment_schedules
-             WHERE sale_id = ?`,
-            original.sale_id,
-          )) as { total_debt: number } | undefined;
+        if (original.type === 'in' && !isDownPaymentReversal) {
+          const descStr = String(original.description || '');
+          const isActualEarlySettlementPayment =
+            !original.installment_id &&
+            (descStr.includes('سداد مبكر') || descStr.includes('تكييش') || descStr.includes('تصفية'));
 
-          restoredEarlyRemaining = Number((schedDebt?.total_debt || 0).toFixed(2));
-          const restoredPaid = Math.max(0, Number((linkedSale.paid - original.amount).toFixed(2)));
-          const restoredDiscount = Math.max(0, Number((linkedSale.total - (restoredPaid + restoredEarlyRemaining)).toFixed(2)));
+          if (linkedSale && linkedSale.status === 'settled_early' && !isActualEarlySettlementPayment) {
+            throw Object.assign(
+              new Error('لا يمكن عكس قسط عادي لفاتورة تم تكييشها وتصفيتها بالفعل؛ يرجى عكس إيصال التكييش والتصفية أولاً.'),
+              { statusCode: 409 },
+            );
+          }
 
-          await tx.run(
-            `UPDATE sales
-             SET paid = ?,
-                 remaining = ?,
-                 discount = ?,
-                 locked = 0,
-                 status = CASE WHEN ? <= 0 THEN 'completed' ELSE 'pending' END,
-                 last_edited_by = ?,
-                 last_edited_at = ?
-             WHERE id = ?`,
-            restoredPaid,
-            restoredEarlyRemaining,
-            restoredDiscount,
-            restoredEarlyRemaining,
-            req.user?.name || 'system',
-            now,
-            original.sale_id,
-          );
-        } else {
+          if (linkedSale && linkedSale.status === 'settled_early' && isActualEarlySettlementPayment) {
+            isEarlySettlementReversal = true;
+            // 1. Reopen all early settled schedules (works safely even if sale has 0 schedule rows)
+            await tx.run(
+              `UPDATE installment_schedules
+               SET status = CASE WHEN paid_amount > 0 THEN 'partial' ELSE 'unpaid' END,
+                   paid_at = CASE WHEN paid_amount > 0 THEN paid_at ELSE NULL END
+               WHERE sale_id = ? AND status = 'settled_early'`,
+              original.sale_id,
+            );
+
+            // 2. Restore exact paid, remaining, and original pre-settlement discount
+            const restoredPaid = Math.max(0, roundMoney(Number(linkedSale.paid || 0) - Number(original.amount || 0)));
+            restoredEarlyRemaining = Math.max(0, roundMoney(Number(linkedSale.total || 0) - restoredPaid));
+            const settlementDiscountToRevert = Math.max(
+              0,
+              roundMoney(restoredEarlyRemaining - Number(original.amount || 0)),
+            );
+            const restoredDiscount = Math.max(
+              0,
+              roundMoney(Number(linkedSale.discount || 0) - settlementDiscountToRevert),
+            );
+
+            await tx.run(
+              `UPDATE sales
+               SET paid = ?,
+                   remaining = ?,
+                   discount = ?,
+                   locked = 0,
+                   status = CASE WHEN ? <= 0.01 THEN 'completed' ELSE 'pending' END,
+                   last_edited_by = ?,
+                   last_edited_at = ?
+               WHERE id = ?`,
+              restoredPaid,
+              restoredEarlyRemaining,
+              restoredDiscount,
+              restoredEarlyRemaining,
+              req.user?.name || 'system',
+              now,
+              original.sale_id,
+            );
+          } else {
           await tx.run(
             `UPDATE sales
              SET paid = CASE WHEN paid - ? < 0 THEN 0 ELSE paid - ? END,
@@ -1130,6 +1225,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
             }
           }
         }
+        }
       }
 
       // 2. Revert Customer Balance (outgoing reverse payment increases debtor balance)
@@ -1149,7 +1245,7 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
         );
       }
 
-      // 3. Revert Supplier Balance (both outflow payments and inflow supplier refunds)
+      // 3. Revert Supplier Balance & reverse-allocate LIFO onto purchases so purchases.remaining stays synchronized
       const revSupplierId = original.supplier_id || (original.reference_type === 'supplier' ? original.reference_id : null);
       if (revSupplierId) {
         if (original.type === 'out') {
@@ -1162,6 +1258,32 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
             now,
             revSupplierId,
           );
+
+          const paidPurchases = (await tx.all(
+            `SELECT id, total, paid, remaining
+             FROM purchases WITH (UPDLOCK, ROWLOCK)
+             WHERE supplier_id = ? AND status <> 'cancelled' AND paid > 0
+             ORDER BY date DESC, created_at DESC`,
+            revSupplierId,
+          )) as Array<{ id: string; total: number; paid: number; remaining: number }>;
+
+          let toRevert = roundMoney(original.amount);
+          for (const po of paidPurchases) {
+            if (toRevert <= 0.005) break;
+            const poPaid = roundMoney(Number(po.paid || 0));
+            const applied = roundMoney(Math.min(poPaid, toRevert));
+            if (applied <= 0) continue;
+            const nextPaid = roundMoney(Math.max(0, poPaid - applied));
+            const nextRem = roundMoney(Math.min(Number(po.total || 0), Number(po.remaining || 0) + applied));
+            await tx.run(
+              "UPDATE purchases SET paid = ?, remaining = ?, status = CASE WHEN ? <= 0.01 THEN 'completed' ELSE 'pending' END WHERE id = ?",
+              nextPaid,
+              nextRem,
+              nextRem,
+              po.id,
+            );
+            toRevert = roundMoney(toRevert - applied);
+          }
         } else if (original.type === 'in') {
           await tx.run(
             `UPDATE suppliers
@@ -1239,8 +1361,8 @@ const editInstallmentPaymentSchema = z.object({
   description: z.string().min(1).optional(),
 });
 
-// PATCH /payments/:id — Direct edit of an installment payment (amount/date/description) without duplicate reversal entries
-router.patch('/:id', requirePermission('payments:write'), async (req: AuthedRequest, res) => {
+// PATCH /payments/:id — Admin-only metadata edit (date/description); amount edits are blocked in favor of immutable reversal
+router.patch('/:id', requireAdmin, async (req: AuthedRequest, res) => {
   const parsed = editInstallmentPaymentSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid payment edit payload', issues: parsed.error.issues });
@@ -1269,6 +1391,12 @@ router.patch('/:id', requirePermission('payments:write'), async (req: AuthedRequ
   const oldAmount = roundMoney(Number(original.amount || 0));
   const delta = roundMoney(newAmount - oldAmount);
   const now = new Date().toISOString();
+
+  if (Math.abs(delta) > 0.001) {
+    return res.status(403).json({
+      message: 'لا يمكن تعديل مبلغ إيصال مرحّل مباشرة حفاظاً على سلامة الخزينة؛ يرجى عكس الإيصال وتسجيل إيصال جديد بالمبلغ الصحيح.',
+    });
+  }
 
   if (!original.installment_id && delta !== 0) {
     return res.status(400).json({
@@ -1404,6 +1532,8 @@ router.patch('/:id', requirePermission('payments:write'), async (req: AuthedRequ
       newAmount,
       newDate,
     });
+    broadcastDataChange('payments', 'update', original.id);
+    if (original.sale_id) broadcastDataChange('sales', 'update', original.sale_id);
     return res.json({ message: 'Updated' });
   } catch (error: any) {
     return res.status(400).json({ message: error.message || 'Failed to update payment' });

@@ -293,7 +293,7 @@ export interface Payment {
   type: 'in' | 'out';
   amount: number;
   referenceId: string;
-  referenceType: 'customer' | 'supplier' | 'sale' | 'purchase' | 'expense' | 'internal_transfer' | 'other';
+  referenceType: 'customer' | 'supplier' | 'sale' | 'purchase' | 'expense' | 'internal_transfer' | 'sale_return' | 'purchase_downpayment' | 'other';
   description: string;
   date: string;
   createdBy: string;
@@ -371,6 +371,7 @@ export interface ClosingPeriod {
 export interface Expense {
   id: string;
   category: string;
+  costCenter?: 'financing' | 'warehouse';
   description: string;
   amount: number;
   date: string;
@@ -430,6 +431,7 @@ export interface OpeningBalances {
   startingReceivables: number;
   startingPayables: number;
   startingInventoryValue: number;
+  baselineCapital?: number;
   updatedAt: string;
 }
 export interface Notification {

@@ -3,9 +3,15 @@ import { formatDate, isPeriodClosed, parseDateInput } from '../utils.js';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
 import { uid } from '../utils.js';
 import { createSystemNotification, financialMovementLabel, formatMoney } from '../financialNotifications.js';
+import {
+  computeUnifiedProfitLedger,
+  fetchUnifiedFinancialData,
+  type UnifiedFinancialRawData,
+} from '../financialEngine.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -189,11 +195,6 @@ function getPartnerCapitalOnDate(partner: StakeholderModel, dateStr: string): nu
  * Runs chronological Time-Weighted Capital Tranche profit allocation over [evalStart, evalEnd].
  * Guarantees 0.00 variance between company net profit and sum of partner entitlements + pre-capital pool.
  */
-function isWarehouseExpenseCategory(category?: string | null): boolean {
-  const norm = String(category || '').trim().toLowerCase();
-  return norm === 'مصاريف مخزن' || norm === 'مصاريف المخزن' || norm === 'مخزن' || norm === 'warehouse';
-}
-
 function runTrancheAllocation(params: {
   partners: StakeholderModel[];
   profitEvents: ProfitEvent[];
@@ -244,9 +245,12 @@ function runTrancheAllocation(params: {
     financingGross: number;
     warehouseGross: number;
     grossProfit: number;
+    financingExpenses: number;
+    warehouseExpenses: number;
     expenses: number;
     netProfit: number;
     financingNetProfit: number;
+    warehouseNetProfit: number;
     roiPerEgp: number;
     isPreCapital: boolean;
     investorsShare: number;
@@ -315,16 +319,20 @@ function runTrancheAllocation(params: {
       const trancheExpenseEvents = relevantExpenses.filter(
         (ex) => ex.date >= range.fromDate && ex.date <= range.toDate
       );
-      const expenses = roundMoney(
-        trancheExpenseEvents.reduce((sum, ex) => sum + ex.amount, 0)
-      );
-      const generalExpenses = roundMoney(
+      const financingExpenses = roundMoney(
         trancheExpenseEvents
           .filter((ex) => !ex.isWarehouseExpense)
           .reduce((sum, ex) => sum + ex.amount, 0)
       );
-      const netProfit = roundMoney(grossProfit - expenses);
-      const financingNetProfit = roundMoney(financingGross - generalExpenses);
+      const warehouseExpenses = roundMoney(
+        trancheExpenseEvents
+          .filter((ex) => ex.isWarehouseExpense)
+          .reduce((sum, ex) => sum + ex.amount, 0)
+      );
+      const expenses = roundMoney(financingExpenses + warehouseExpenses);
+      const financingNetProfit = roundMoney(financingGross - financingExpenses);
+      const warehouseNetProfit = roundMoney(warehouseGross - warehouseExpenses);
+      const netProfit = roundMoney(financingNetProfit + warehouseNetProfit);
 
       if (displayDays === 0 && financingGross === 0 && warehouseGross === 0 && expenses === 0) {
         continue;
@@ -342,9 +350,12 @@ function runTrancheAllocation(params: {
         financingGross,
         warehouseGross,
         grossProfit,
+        financingExpenses,
+        warehouseExpenses,
         expenses,
         netProfit,
         financingNetProfit,
+        warehouseNetProfit,
         roiPerEgp: totalActiveCapital > 0 ? Number((netProfit / totalActiveCapital).toFixed(6)) : 0,
         isPreCapital,
         investorsShare: 0,
@@ -375,8 +386,9 @@ function runTrancheAllocation(params: {
       }
 
       if (!p.isFounder && !tranche.isPreCapital && tranche.totalActiveCapital > 0 && cap > 0) {
-        const eligibleProfit = p.includeWarehouseProfit ? tranche.netProfit : tranche.financingNetProfit;
-        acc.gross += eligibleProfit * (cap / tranche.totalActiveCapital);
+        // Strict isolation: warehouse profits & warehouse expenses belong 100% exclusively to Founders
+        // and NEVER affect Financing Investors.
+        acc.gross += tranche.financingNetProfit * (cap / tranche.totalActiveCapital);
       }
     }
   }
@@ -432,7 +444,8 @@ function runTrancheAllocation(params: {
         const acc = investorAccum.get(p.id)!;
         const cap = tranche.partnerCaps[p.id] || 0;
         if (acc.net > 0 && cap > 0) {
-          const eligibleProfit = p.includeWarehouseProfit ? tranche.netProfit : tranche.financingNetProfit;
+          // Strict isolation: Financing Investors participate strictly in financingNetProfit
+          const eligibleProfit = tranche.financingNetProfit;
           const shareRatio = Math.min(100, Math.max(0, p.sharePercentage)) / 100;
           const rawGross = eligibleProfit * (cap / tranche.totalActiveCapital);
           const take = roundMoney(rawGross * shareRatio);
@@ -619,38 +632,25 @@ async function recalculateFoundersPercentages(txDb: any): Promise<void> {
 }
 
 async function fetchShareholdersEngineData(db: any) {
-  return Promise.all([
-    db.all(`SELECT id, invoice_number, date, subtotal, discount, tax, total, paid, remaining, status, payment_method, upfront_amount FROM sales WHERE status <> 'cancelled'`),
-    db.all(
-      `SELECT si.sale_id, si.quantity, si.unit_price, si.discount, si.fulfillment_type,
-              COALESCE(NULLIF(si.unit_cost, 0), pr.purchase_price, 0) AS unit_cost, s.date AS sale_date
-       FROM sale_items si
-       INNER JOIN sales s ON s.id = si.sale_id
-       LEFT JOIN products pr ON pr.id = si.product_id
-       WHERE s.status <> 'cancelled'`
-    ),
-    db.all(
-      `SELECT id, sale_id, invoice_number, type, amount, date, status, void_ref, description
-       FROM payments
-       WHERE status IN ('posted', 'voided')
-         AND (sale_id IS NOT NULL OR reference_type = 'sale' OR invoice_number IS NOT NULL)`
-    ),
-    db.all(
-      `SELECT sale_id, paid_before_reschedule, extra_interest_amount, requested_at
-       FROM reschedule_requests
-       WHERE status = 'approved' AND COALESCE(extra_interest_amount, 0) > 0
-       ORDER BY requested_at ASC, id ASC`
-    ).catch(() => []),
-    db.all(`SELECT id, date, amount, category, description FROM expenses`),
+  const [unifiedRaw, shareholdersRows, transactionsRows, suppliersDebtRow, settlementsRows] = await Promise.all([
+    fetchUnifiedFinancialData(db),
     db.all(`SELECT * FROM shareholders ORDER BY created_at ASC, id ASC`),
     db.all(`SELECT * FROM shareholder_transactions ORDER BY date ASC, created_at ASC`),
     db.get(`SELECT COALESCE(SUM(balance), 0) AS total_debt FROM suppliers`),
     db.all(`SELECT * FROM closing_periods WHERE period_type = 'shareholders_settlement' ORDER BY period_date DESC`),
   ]);
+  return [unifiedRaw, shareholdersRows, transactionsRows, suppliersDebtRow, settlementsRows] as [
+    UnifiedFinancialRawData,
+    any[],
+    any[],
+    any,
+    any[],
+  ];
 }
 
 /**
  * Computes full CPA-grade time-weighted shareholder metrics, realized vs accrual reconciliation, & ledger.
+ * Powered by the single shared Unified Profit Engine (financialEngine.ts).
  */
 export async function computeShareholdersEngine(
   db: any,
@@ -660,399 +660,45 @@ export async function computeShareholdersEngine(
   evalCeilingDate: string | null = null,
   preloadedData?: Awaited<ReturnType<typeof fetchShareholdersEngineData>>
 ) {
-  const [salesRows, saleItemsRows, salePaymentsRows, rescheduleRows, expensesRows, shareholdersRows, transactionsRows, suppliersDebtRow, settlementsRows] =
+  const [unifiedRaw, shareholdersRows, transactionsRows, suppliersDebtRow, settlementsRows] =
     preloadedData || (await fetchShareholdersEngineData(db));
-
-  const reschedulesBySaleId = new Map<string, Array<{ paidBefore: number; extraInterest: number }>>();
-  for (const r of rescheduleRows as any[]) {
-    const sid = String(r.sale_id || '').trim();
-    const extraInterest = roundMoney(r.extra_interest_amount);
-    if (!sid || extraInterest <= 0) continue;
-    const list = reschedulesBySaleId.get(sid) || [];
-    list.push({
-      paidBefore: roundMoney(r.paid_before_reschedule),
-      extraInterest,
-    });
-    reschedulesBySaleId.set(sid, list);
-  }
 
   const totalSupplierDebt = roundMoney(Number(suppliersDebtRow?.total_debt || 0));
 
-  const saleIdByInvoiceNumber = new Map<string, string>();
-  for (const s of salesRows) {
-    if (s.invoice_number) {
-      saleIdByInvoiceNumber.set(String(s.invoice_number).trim(), s.id);
-    }
-  }
+  const unified = await computeUnifiedProfitLedger(db, periodFrom, periodTo, unifiedRaw);
+  const {
+    isFilteredPeriod,
+    totalContractGrossRevenue,
+    totalEarlySettlementDiscounts,
+    totalEffectiveRevenue,
+    totalCogs,
+    totalCogsFromItems,
+    totalCogsFromSubtotalFallback,
+    costedByItemsCount,
+    costedBySubtotalFallbackCount,
+    totalCollectedOnSales,
+    periodCashCollections,
+    totalDeferredReceivables,
+    accrualGrossProfit: allTimeAccrualGrossProfit,
+    realizedGrossProfit: allTimeRealizedGrossProfit,
+    realizedFinancingProfit,
+    realizedWarehouseProfit,
+    realizedFromPeriodSales,
+    realizedFromPriorSales,
+    deferredOnPeriodSales,
+    deferredProfits,
+    financingExpenses,
+    warehouseExpenses,
+    totalExpenses,
+    financingNetProfit,
+    warehouseNetProfit,
+    accrualNetProfit,
+    realizedNetProfit,
+    allProfitEvents,
+    allExpenseEvents,
+  } = unified;
 
-  // Pre-group COGS and Cash Selling Base by sale_id
-  const cogsBySaleId = new Map<string, number>();
-  const cashBaseBySaleId = new Map<string, number>();
-  const itemCountBySaleId = new Map<string, number>();
-  for (const item of saleItemsRows) {
-    const qty = Number(item.quantity || 0);
-    const cost = qty * Number(item.unit_cost || 0);
-    const discPct = Math.max(0, Math.min(100, Number(item.discount || 0)));
-    const itemCashBase = qty * Number(item.unit_price || 0) * (1 - discPct / 100);
-    cogsBySaleId.set(item.sale_id, (cogsBySaleId.get(item.sale_id) || 0) + cost);
-    cashBaseBySaleId.set(item.sale_id, (cashBaseBySaleId.get(item.sale_id) || 0) + itemCashBase);
-    itemCountBySaleId.set(item.sale_id, (itemCountBySaleId.get(item.sale_id) || 0) + 1);
-  }
-
-  // Group sale payments by sale_id while ignoring voided rows and their matching reversal counter-entries
-  const voidedPaymentIds = new Set<string>();
-  for (const p of salePaymentsRows) {
-    if (p.status === 'voided' && p.id) {
-      voidedPaymentIds.add(String(p.id));
-    }
-  }
-
-  const paymentsBySaleId = new Map<string, Array<{ date: string; signedAmount: number }>>();
-  for (const p of salePaymentsRows) {
-    if (p.status !== 'posted') continue;
-    const isVoidReversalOut =
-      p.type === 'out' &&
-      ((p.void_ref && voidedPaymentIds.has(String(p.void_ref))) ||
-        String(p.description || '').startsWith('Reverse of '));
-    if (isVoidReversalOut) continue;
-
-    const targetSaleId =
-      p.sale_id ||
-      (p.invoice_number ? saleIdByInvoiceNumber.get(String(p.invoice_number).trim()) : null);
-    if (!targetSaleId) continue;
-
-    const list = paymentsBySaleId.get(targetSaleId) || [];
-    const amt = Number(p.amount || 0);
-    list.push({
-      date: toDatePart(p.date),
-      signedAmount: p.type === 'in' ? amt : -amt,
-    });
-    paymentsBySaleId.set(targetSaleId, list);
-  }
-
-  // Build exact Profit Events (splitting Financing Interest vs Warehouse Margin; Downpayment realizes 0 Financing Interest)
-  const allProfitEvents: ProfitEvent[] = [];
-  let totalContractGrossRevenue = 0;
-  let totalEarlySettlementDiscounts = 0;
-  let totalEffectiveRevenue = 0;
-  let totalCogsFromItems = 0;
-  let totalCogsFromSubtotalFallback = 0;
-  let costedByItemsCount = 0;
-  let costedBySubtotalFallbackCount = 0;
-  let totalCollectedOnSales = 0;
-  let totalDeferredReceivables = 0;
-  let allTimeAccrualGrossProfit = 0;
-  let allTimeRealizedGrossProfit = 0;
-
-  for (const s of salesRows) {
-    const saleDate = toDatePart(s.date);
-    const inSalePeriod = isWithinRange(saleDate, periodFrom, periodTo);
-    const rawTotal = roundMoney(s.total);
-    const paidAmt = Math.max(0, roundMoney(s.paid));
-    const isSettledEarly = s.status === 'settled_early';
-    const effectiveTotal = isSettledEarly ? paidAmt : rawTotal;
-    const earlyDiscount = isSettledEarly ? Math.max(0, roundMoney(rawTotal - effectiveTotal)) : 0;
-
-    const itemCogs = roundMoney(cogsBySaleId.get(s.id) || 0);
-    const itemsCountForSale = itemCountBySaleId.get(s.id) || 0;
-    let effectiveCost = 0;
-    if (itemCogs > 0) {
-      effectiveCost = itemCogs;
-      if (inSalePeriod) {
-        totalCogsFromItems = roundMoney(totalCogsFromItems + effectiveCost);
-        costedByItemsCount++;
-      }
-    } else {
-      // Fallback for legacy/imported contracts without sale_items rows: use principal subtotal
-      const sub = Number(s.subtotal || 0);
-      const disc = Number(s.discount || 0);
-      const tax = Number(s.tax || 0);
-      const lineDiscMatchesTotal = disc > 0 && Math.abs(sub - disc + tax - rawTotal) <= 1;
-      const principal = Math.max(0, lineDiscMatchesTotal ? sub - disc : sub);
-      effectiveCost = principal > 0 ? roundMoney(principal) : effectiveTotal;
-      if (inSalePeriod) {
-        totalCogsFromSubtotalFallback = roundMoney(totalCogsFromSubtotalFallback + effectiveCost);
-        costedBySubtotalFallbackCount++;
-      }
-    }
-
-    const contractProfit = roundMoney(effectiveTotal - effectiveCost);
-    const collectedCash = Math.min(effectiveTotal, paidAmt);
-
-    // Split contractProfit into Warehouse Profit (cash selling price - COGS) + Financing Profit (installment interest)
-    const rawCashBase = itemsCountForSale > 0
-      ? Math.min(rawTotal, roundMoney(cashBaseBySaleId.get(s.id) || 0))
-      : effectiveCost;
-    const warehouseProfit = Math.max(
-      0,
-      Math.min(Math.max(0, contractProfit), roundMoney(rawCashBase - effectiveCost))
-    );
-    const financingProfit = roundMoney(contractProfit - warehouseProfit);
-    const effectiveCashBase = Math.min(effectiveTotal, roundMoney(effectiveCost + warehouseProfit));
-
-    const rawUpfront = s.upfront_amount !== null && s.upfront_amount !== undefined ? roundMoney(s.upfront_amount) : 0;
-    const contractUpfront = rawUpfront > 0 ? Math.min(effectiveTotal, effectiveCashBase, rawUpfront) : 0;
-    const installmentTotal = Math.max(0, roundMoney(effectiveTotal - contractUpfront));
-
-    const warehouseRatioOnCashBase = effectiveCashBase > 0 ? warehouseProfit / effectiveCashBase : 0;
-    const warehouseOnFullUpfront = roundMoney(contractUpfront * warehouseRatioOnCashBase);
-    const warehouseInInstallments = roundMoney(warehouseProfit - warehouseOnFullUpfront);
-    const finRatioPerInst = installmentTotal > 0 ? financingProfit / installmentTotal : 0;
-    const whRatioPerInst = installmentTotal > 0 ? warehouseInInstallments / installmentTotal : 0;
-
-    if (inSalePeriod) {
-      totalContractGrossRevenue = roundMoney(totalContractGrossRevenue + rawTotal);
-      totalEarlySettlementDiscounts = roundMoney(totalEarlySettlementDiscounts + earlyDiscount);
-      totalEffectiveRevenue = roundMoney(totalEffectiveRevenue + effectiveTotal);
-      totalCollectedOnSales = roundMoney(totalCollectedOnSales + collectedCash);
-      totalDeferredReceivables = roundMoney(totalDeferredReceivables + Math.max(0, effectiveTotal - collectedCash));
-      allTimeAccrualGrossProfit = roundMoney(allTimeAccrualGrossProfit + contractProfit);
-    }
-
-    // Accrual event on sale date
-    allProfitEvents.push({
-      date: saleDate,
-      saleDate,
-      accrualProfit: contractProfit,
-      accrualFinancingProfit: financingProfit,
-      accrualWarehouseProfit: warehouseProfit,
-      realizedProfit: 0,
-      realizedFinancingProfit: 0,
-      realizedWarehouseProfit: 0,
-      cashAmount: 0,
-      fromPeriodSale: inSalePeriod,
-    });
-
-    const saleReschedules = reschedulesBySaleId.get(s.id) || [];
-    const instSegments: Array<{ start: number; end: number; finRate: number; whRate: number }> = [];
-
-    if (saleReschedules.length === 0) {
-      instSegments.push({
-        start: contractUpfront,
-        end: Math.max(contractUpfront, effectiveTotal),
-        finRate: finRatioPerInst,
-        whRate: whRatioPerInst,
-      });
-    } else {
-      // Piecewise segments: extra interest added by a reschedule applies strictly to collections AFTER that reschedule
-      const totalExtraInterest = roundMoney(saleReschedules.reduce((sum, r) => sum + r.extraInterest, 0));
-      const origRawTotal = roundMoney(Math.max(effectiveCashBase, rawTotal - totalExtraInterest));
-      const rawFinancingBeforeReschedules = roundMoney(Math.max(0, origRawTotal - effectiveCost - warehouseProfit));
-
-      let segStart = contractUpfront;
-      let currTotal = origRawTotal;
-      let remFin = rawFinancingBeforeReschedules;
-      let remWh = warehouseInInstallments;
-      let finRealizedPrior = 0;
-      let whRealizedPrior = 0;
-
-      for (const r of saleReschedules) {
-        let cut = Math.max(segStart, Math.min(currTotal, r.paidBefore));
-        if (isSettledEarly) {
-          cut = Math.min(cut, effectiveTotal);
-        }
-        const remCash = Math.max(0, roundMoney(currTotal - segStart));
-        const finRate = remCash > 0 ? remFin / remCash : 0;
-        const whRate = remCash > 0 ? remWh / remCash : 0;
-
-        if (cut > segStart) {
-          instSegments.push({ start: segStart, end: cut, finRate, whRate });
-        }
-
-        const segLen = Math.max(0, cut - segStart);
-        const segFin = segLen * finRate;
-        const segWh = segLen * whRate;
-        finRealizedPrior += segFin;
-        whRealizedPrior += segWh;
-
-        remFin = remFin - segFin + r.extraInterest;
-        remWh = remWh - segWh;
-        currTotal = roundMoney(currTotal + r.extraInterest);
-        segStart = cut;
-      }
-
-      const finalEnd = Math.max(segStart, effectiveTotal);
-      const finalRemCash = Math.max(0, roundMoney(finalEnd - segStart));
-      const finalRemFin = isSettledEarly ? roundMoney(financingProfit - finRealizedPrior) : remFin;
-      const finalRemWh = isSettledEarly ? roundMoney(warehouseInInstallments - whRealizedPrior) : remWh;
-      instSegments.push({
-        start: segStart,
-        end: finalEnd,
-        finRate: finalRemCash > 0 ? finalRemFin / finalRemCash : 0,
-        whRate: finalRemCash > 0 ? finalRemWh / finalRemCash : 0,
-      });
-    }
-
-    const calcSegmentTotals = (fromCum: number, toCum: number) => {
-      let fin = 0;
-      let wh = 0;
-      for (const seg of instSegments) {
-        const overlap = Math.max(0, Math.min(seg.end, toCum) - Math.max(seg.start, fromCum));
-        if (overlap > 0) {
-          fin += overlap * seg.finRate;
-          wh += overlap * seg.whRate;
-        }
-      }
-      return { fin, wh };
-    };
-
-    // Realize cash slices chronologically: downpayment portion yields ZERO financing profit;
-    // installment & settlement collections above contractUpfront realize financing interest proportionally by segment.
-    const realizeSlice = (cashDelta: number, cumulativeBefore: number) => {
-      if (cashDelta >= 0) {
-        const nextCum = cumulativeBefore + cashDelta;
-        const downPart = Math.max(0, Math.min(contractUpfront, nextCum) - Math.min(contractUpfront, cumulativeBefore));
-        const { fin, wh } = calcSegmentTotals(Math.max(contractUpfront, cumulativeBefore), nextCum);
-        const rFin = roundMoney(fin);
-        const rWh = roundMoney(downPart * warehouseRatioOnCashBase + wh);
-        return {
-          realizedFinancingProfit: rFin,
-          realizedWarehouseProfit: rWh,
-          realizedProfit: roundMoney(rFin + rWh),
-          nextCum,
-        };
-      } else {
-        const prevCum = Math.max(0, cumulativeBefore + cashDelta);
-        const downRev = Math.max(0, Math.min(contractUpfront, cumulativeBefore) - Math.min(contractUpfront, prevCum));
-        const { fin, wh } = calcSegmentTotals(Math.max(contractUpfront, prevCum), cumulativeBefore);
-        const rFin = -roundMoney(fin);
-        const rWh = -roundMoney(downRev * warehouseRatioOnCashBase + wh);
-        return {
-          realizedFinancingProfit: rFin,
-          realizedWarehouseProfit: rWh,
-          realizedProfit: roundMoney(rFin + rWh),
-          nextCum: prevCum,
-        };
-      }
-    };
-
-    const linked = (paymentsBySaleId.get(s.id) || []).slice().sort((a, b) => a.date.localeCompare(b.date));
-    const sumLinkedNet = roundMoney(linked.reduce((acc, p) => acc + p.signedAmount, 0));
-    const linkedClamped = Math.min(collectedCash, Math.max(0, sumLinkedNet));
-    const upfrontCash = roundMoney(Math.max(0, collectedCash - linkedClamped));
-
-    const saleRealizedEvents: ProfitEvent[] = [];
-    let cumPaid = 0;
-
-    if (upfrontCash > 0.001) {
-      const sliced = realizeSlice(upfrontCash, cumPaid);
-      cumPaid = sliced.nextCum;
-      saleRealizedEvents.push({
-        date: saleDate,
-        saleDate,
-        accrualProfit: 0,
-        accrualFinancingProfit: 0,
-        accrualWarehouseProfit: 0,
-        realizedProfit: sliced.realizedProfit,
-        realizedFinancingProfit: sliced.realizedFinancingProfit,
-        realizedWarehouseProfit: sliced.realizedWarehouseProfit,
-        cashAmount: upfrontCash,
-        fromPeriodSale: inSalePeriod,
-      });
-    }
-
-    if (linked.length > 0 && Math.abs(sumLinkedNet) > 0.001) {
-      const scale = sumLinkedNet > 0 ? linkedClamped / sumLinkedNet : 1;
-      for (const p of linked) {
-        const cashPart = roundMoney(p.signedAmount * scale);
-        const sliced = realizeSlice(cashPart, cumPaid);
-        cumPaid = sliced.nextCum;
-        saleRealizedEvents.push({
-          date: p.date,
-          saleDate,
-          accrualProfit: 0,
-          accrualFinancingProfit: 0,
-          accrualWarehouseProfit: 0,
-          realizedProfit: sliced.realizedProfit,
-          realizedFinancingProfit: sliced.realizedFinancingProfit,
-          realizedWarehouseProfit: sliced.realizedWarehouseProfit,
-          cashAmount: cashPart,
-          fromPeriodSale: inSalePeriod,
-        });
-      }
-    } else if ((contractProfit !== 0 || collectedCash > 0) && upfrontCash === 0 && collectedCash > 0) {
-      const sliced = realizeSlice(collectedCash, cumPaid);
-      cumPaid = sliced.nextCum;
-      saleRealizedEvents.push({
-        date: saleDate,
-        saleDate,
-        accrualProfit: 0,
-        accrualFinancingProfit: 0,
-        accrualWarehouseProfit: 0,
-        realizedProfit: sliced.realizedProfit,
-        realizedFinancingProfit: sliced.realizedFinancingProfit,
-        realizedWarehouseProfit: sliced.realizedWarehouseProfit,
-        cashAmount: collectedCash,
-        fromPeriodSale: inSalePeriod,
-      });
-    }
-
-    // Reconcile any +/-0.01 multi-installment rounding difference when a contract is 100% paid
-    if (effectiveTotal > 0 && Math.abs(collectedCash - effectiveTotal) < 0.01 && saleRealizedEvents.length > 0) {
-      const sumFin = roundMoney(saleRealizedEvents.reduce((acc, ev) => acc + ev.realizedFinancingProfit, 0));
-      const sumWh = roundMoney(saleRealizedEvents.reduce((acc, ev) => acc + ev.realizedWarehouseProfit, 0));
-      const diffFin = roundMoney(financingProfit - sumFin);
-      const diffWh = roundMoney(warehouseProfit - sumWh);
-      if (Math.abs(diffFin) > 0 || Math.abs(diffWh) > 0) {
-        const lastEv = saleRealizedEvents[saleRealizedEvents.length - 1];
-        lastEv.realizedFinancingProfit = roundMoney(lastEv.realizedFinancingProfit + diffFin);
-        lastEv.realizedWarehouseProfit = roundMoney(lastEv.realizedWarehouseProfit + diffWh);
-        lastEv.realizedProfit = roundMoney(lastEv.realizedFinancingProfit + lastEv.realizedWarehouseProfit);
-      }
-    }
-
-    for (const ev of saleRealizedEvents) {
-      allProfitEvents.push(ev);
-    }
-  }
-
-  const periodCashProfitEvents = allProfitEvents.filter((ev) => isWithinRange(ev.date, periodFrom, periodTo));
-  allTimeRealizedGrossProfit = roundMoney(
-    periodCashProfitEvents.reduce((sum, ev) => sum + ev.realizedProfit, 0)
-  );
-  const realizedFinancingProfit = roundMoney(
-    periodCashProfitEvents.reduce((sum, ev) => sum + ev.realizedFinancingProfit, 0)
-  );
-  const realizedWarehouseProfit = roundMoney(
-    periodCashProfitEvents.reduce((sum, ev) => sum + ev.realizedWarehouseProfit, 0)
-  );
-  const periodCashCollections = roundMoney(
-    periodCashProfitEvents.reduce((sum, ev) => sum + Number(ev.cashAmount || 0), 0)
-  );
-  const realizedFromPeriodSales = roundMoney(
-    periodCashProfitEvents
-      .filter((ev) => ev.fromPeriodSale)
-      .reduce((sum, ev) => sum + ev.realizedProfit, 0)
-  );
-  const realizedFromPriorSales = roundMoney(
-    periodCashProfitEvents
-      .filter((ev) => !ev.fromPeriodSale)
-      .reduce((sum, ev) => sum + ev.realizedProfit, 0)
-  );
-
-  const allExpenseEvents = expensesRows.map((e: any) => ({
-    date: toDatePart(e.date),
-    amount: roundMoney(e.amount),
-    isWarehouseExpense: isWarehouseExpenseCategory(e.category),
-  }));
-
-  const filteredExpensesTotal = roundMoney(
-    allExpenseEvents
-      .filter((e: any) => isWithinRange(e.date, periodFrom, periodTo))
-      .reduce((sum: number, e: any) => sum + e.amount, 0)
-  );
-
-  const totalCogs = roundMoney(totalCogsFromItems + totalCogsFromSubtotalFallback);
   const totalSalesRevenue = totalEffectiveRevenue;
-  const totalExpenses = filteredExpensesTotal;
-
-  const isFilteredPeriod = Boolean(periodFrom || periodTo);
-  const accrualNetProfit = roundMoney(allTimeAccrualGrossProfit - totalExpenses);
-  const realizedNetProfit = roundMoney(allTimeRealizedGrossProfit - totalExpenses);
-  const deferredOnPeriodSales = roundMoney(allTimeAccrualGrossProfit - realizedFromPeriodSales);
-  const deferredProfits = isFilteredPeriod
-    ? deferredOnPeriodSales
-    : roundMoney(allTimeAccrualGrossProfit - allTimeRealizedGrossProfit);
   const liveNetProfit = profitBasis === 'realized' ? realizedNetProfit : accrualNetProfit;
 
   const totalCapital = roundMoney(
@@ -1518,7 +1164,11 @@ export async function computeShareholdersEngine(
       realizedFromPriorSales,
       deferredOnPeriodSales,
       deferredProfits,
+      financingExpenses,
+      warehouseExpenses,
       totalExpenses,
+      financingNetProfit,
+      warehouseNetProfit,
       accrualNetProfit,
       realizedNetProfit,
       selectedNetProfit: liveNetProfit,
@@ -1546,28 +1196,42 @@ export async function computeShareholdersEngine(
   };
 }
 
-let autoCapitalizePromise: Promise<void> | null = null;
 
 /**
- * Automatically rolls realized available profits into capital for due rollover cycles
+ * Rolls realized available profits into capital for due rollover cycles
  * unless the partner opted out by requesting a cash payout prior to the cycle deadline.
+ * Executed ONLY via explicit POST /shareholders/auto-capitalize (never on GET),
+ * guarded by SQL application lock and period-closing checks.
  */
-async function autoCapitalizeDueShareholders(db: any): Promise<void> {
-  if (autoCapitalizePromise) {
-    return autoCapitalizePromise;
-  }
+async function executeAutoCapitalizeDueShareholders(
+  db: any,
+  actorName: string,
+  bypassClosedCheck: boolean,
+): Promise<{ capitalizedCount: number; totalCapitalized: number; details: Array<{ shareholderId: string; name: string; dueDate: string; amount: number; nextDueDate: string | null }> }> {
+  const todayStr = localTodayIso();
+  const details: Array<{ shareholderId: string; name: string; dueDate: string; amount: number; nextDueDate: string | null }> = [];
+  let capitalizedCount = 0;
+  let totalCapitalized = 0;
 
-  autoCapitalizePromise = (async () => {
-    const todayStr = localTodayIso();
-    const dueRows = await db.all(
+  await db.withTransaction(async (txDb: any) => {
+    const lockRes = await txDb.get(
+      `DECLARE @res INT;
+       EXEC @res = sp_getapplock @Resource = 'shareholders_auto_capitalize', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+       SELECT @res AS lock_result;`,
+    );
+    if (Number(lockRes?.lock_result ?? -1) < 0) {
+      throw Object.assign(new Error('عملية الرسملة التلقائية قيد التنفيذ بالفعل، يرجى المحاولة بعد لحظة.'), { statusCode: 409 });
+    }
+
+    const dueRows = await txDb.all(
       `SELECT id, name, payout_cycle_months, next_payout_date, payout_preference
-       FROM shareholders
+       FROM shareholders WITH (UPDLOCK, HOLDLOCK)
        WHERE (payout_preference IS NULL OR payout_preference IN ('capitalize', 'ask'))
          AND next_payout_date IS NOT NULL
          AND LTRIM(RTRIM(next_payout_date)) <> ''
          AND LEFT(LTRIM(RTRIM(next_payout_date)), 10) <= ?
        ORDER BY LEFT(LTRIM(RTRIM(next_payout_date)), 10) ASC, created_at ASC`,
-      todayStr
+      todayStr,
     );
 
     if (!dueRows || dueRows.length === 0) return;
@@ -1575,8 +1239,14 @@ async function autoCapitalizeDueShareholders(db: any): Promise<void> {
     for (const row of dueRows) {
       const dueDate = toDatePart(row.next_payout_date);
       if (!dueDate || dueDate > todayStr) continue;
-      const cycleMonths = Number(row.payout_cycle_months ?? 1) || 1;
+      if (!bypassClosedCheck && (await isPeriodClosed(txDb, dueDate))) {
+        throw Object.assign(
+          new Error(`لا يمكن تنفيذ الرسملة التلقائية لتاريخ ${dueDate} لأنه يقع داخل فترة مالية مغلقة.`),
+          { statusCode: 403 },
+        );
+      }
 
+      const cycleMonths = Number(row.payout_cycle_months ?? 1) || 1;
       let nextDueDate: string | null = null;
       if (cycleMonths > 0) {
         nextDueDate = endOfMonthAfterMonths(dueDate, cycleMonths);
@@ -1587,117 +1257,127 @@ async function autoCapitalizeDueShareholders(db: any): Promise<void> {
         }
       }
 
-      const evalState = await computeShareholdersEngine(db, null, dueDate, 'realized', dueDate);
+      const evalState = await computeShareholdersEngine(txDb, null, dueDate, 'realized', dueDate);
       const partnerState = evalState.shareholders.find((s: any) => s.id === row.id);
       const available = partnerState ? roundMoney(Math.max(0, partnerState.availableProfit)) : 0;
       const now = new Date().toISOString();
 
       if (available >= 0.01) {
-        let didCapitalize = false;
-        await db.withTransaction(async (txDb: any) => {
-          const locked = await txDb.get(
-            `SELECT id, name, payout_preference, next_payout_date
-             FROM shareholders WITH (UPDLOCK, ROWLOCK)
-             WHERE id = ?`,
-            row.id
+        const depositEffectiveDate = (() => {
+          const d = new Date(`${dueDate}T12:00:00Z`);
+          if (Number.isNaN(d.getTime())) return dueDate;
+          d.setUTCDate(d.getUTCDate() + 1);
+          return d.toISOString().slice(0, 10);
+        })();
+        if (!bypassClosedCheck && (await isPeriodClosed(txDb, depositEffectiveDate))) {
+          throw Object.assign(
+            new Error(`لا يمكن تنفيذ إيداع الرسملة بتاريخ ${depositEffectiveDate} لأنه داخل فترة مالية مغلقة.`),
+            { statusCode: 403 },
           );
-          if (!locked) return;
-          const lockedDue = locked.next_payout_date ? toDatePart(locked.next_payout_date) : '';
-          if (!lockedDue || lockedDue > todayStr || locked.payout_preference === 'cash') return;
-
-          const liveWithdrawnRow = await txDb.get(
-            "SELECT COALESCE(SUM(amount), 0) AS total FROM shareholder_transactions WHERE shareholder_id = ? AND type = 'profit_withdrawal'",
-            row.id,
-          );
-          const liveWithdrawn = roundMoney(Number(liveWithdrawnRow?.total || 0));
-          const snapshotWithdrawn = roundMoney(Number(partnerState?.totalWithdrawnProfits ?? 0));
-          const concurrentDelta = Math.max(0, roundMoney(liveWithdrawn - snapshotWithdrawn));
-          const finalAvailable = roundMoney(Math.max(0, available - concurrentDelta));
-          if (finalAvailable < 0.01) return;
-
-          await txDb.run(
-            `UPDATE shareholders
-             SET capital = capital + ?, payout_preference = 'capitalize', next_payout_date = ?, updated_at = ?
-             WHERE id = ?`,
-            finalAvailable,
-            nextDueDate,
-            now,
-            row.id
-          );
-
-          const depositEffectiveDate = (() => {
-            const d = new Date(`${dueDate}T12:00:00Z`);
-            if (Number.isNaN(d.getTime())) return dueDate;
-            d.setUTCDate(d.getUTCDate() + 1);
-            return d.toISOString().slice(0, 10);
-          })();
-
-          await txDb.run(
-            `INSERT INTO shareholder_transactions (
-              id, shareholder_id, shareholder_name, type, amount, date, description, created_by, created_at
-            ) VALUES (?, ?, ?, 'capital_deposit', ?, ?, ?, ?, ?)`,
-            uid(),
-            row.id,
-            locked.name,
-            finalAvailable,
-            depositEffectiveDate,
-            `رسملة تلقائية لدورة الأرباح المستحقة بتاريخ ${dueDate}`,
-            'النظام التلقائي',
-            now
-          );
-
-          await txDb.run(
-            `INSERT INTO shareholder_transactions (
-              id, shareholder_id, shareholder_name, type, amount, date, description, created_by, created_at
-            ) VALUES (?, ?, ?, 'profit_withdrawal', ?, ?, ?, ?, ?)`,
-            uid(),
-            row.id,
-            locked.name,
-            finalAvailable,
-            dueDate,
-            `تحويل ورسملة تلقائية للأرباح إلى رأس المال`,
-            'النظام التلقائي',
-            now
-          );
-
-          await recalculateFoundersPercentages(txDb);
-          didCapitalize = true;
-        });
-
-        if (didCapitalize) {
-          await audit('shareholder.auto_capitalize', 'shareholder', row.id, 'system', {
-            name: row.name,
-            dueDate,
-            amount: available,
-            nextDueDate,
-          });
-          await createSystemNotification(
-            'success',
-            'رسملة تلقائية لدورة الأرباح',
-            `تمت رسملة أرباح ${row.name} تلقائياً بقيمة ${formatMoney(available)} وإضافتها لرأس المال اعتباراً من ${dueDate}`
-          ).catch(() => {});
         }
+
+        await txDb.run(
+          `UPDATE shareholders
+           SET capital = capital + ?, payout_preference = 'capitalize', next_payout_date = ?, updated_at = ?
+           WHERE id = ?`,
+          available,
+          nextDueDate,
+          now,
+          row.id,
+        );
+
+        await txDb.run(
+          `INSERT INTO shareholder_transactions (
+            id, shareholder_id, shareholder_name, type, amount, date, description, created_by, created_at
+          ) VALUES (?, ?, ?, 'capital_deposit', ?, ?, ?, ?, ?)`,
+          uid(),
+          row.id,
+          row.name,
+          available,
+          depositEffectiveDate,
+          `رسملة تلقائية لدورة الأرباح المستحقة بتاريخ ${dueDate}`,
+          actorName,
+          now,
+        );
+
+        await txDb.run(
+          `INSERT INTO shareholder_transactions (
+            id, shareholder_id, shareholder_name, type, amount, date, description, created_by, created_at
+          ) VALUES (?, ?, ?, 'profit_withdrawal', ?, ?, ?, ?, ?)`,
+          uid(),
+          row.id,
+          row.name,
+          available,
+          dueDate,
+          `تحويل ورسملة تلقائية للأرباح إلى رأس المال`,
+          actorName,
+          now,
+        );
+
+        await recalculateFoundersPercentages(txDb);
+        capitalizedCount++;
+        totalCapitalized = roundMoney(totalCapitalized + available);
+        details.push({
+          shareholderId: row.id,
+          name: row.name,
+          dueDate,
+          amount: available,
+          nextDueDate,
+        });
       } else {
-        await db.run(
+        await txDb.run(
           `UPDATE shareholders SET next_payout_date = ?, updated_at = ? WHERE id = ?`,
           nextDueDate,
           now,
-          row.id
+          row.id,
         );
       }
     }
-  })().finally(() => {
-    autoCapitalizePromise = null;
   });
 
-  return autoCapitalizePromise;
+  for (const item of details) {
+    await audit('shareholder.auto_capitalize', 'shareholder', item.shareholderId, actorName, {
+      name: item.name,
+      dueDate: item.dueDate,
+      amount: item.amount,
+      nextDueDate: item.nextDueDate,
+    });
+    await createSystemNotification(
+      'success',
+      'رسملة تلقائية لدورة الأرباح',
+      `تمت رسملة أرباح ${item.name} تلقائياً بقيمة ${formatMoney(item.amount)} وإضافتها لرأس المال اعتباراً من ${item.dueDate}`,
+    ).catch(() => {});
+  }
+
+  return { capitalizedCount, totalCapitalized, details };
 }
 
-// GET /shareholders/live-trading
+// POST /shareholders/auto-capitalize — Explicit, locked, period-checked rollover capitalization
+router.post('/auto-capitalize', idempotencyGuard(), async (req: AuthedRequest, res) => {
+  try {
+    const db = await dbPromise;
+    const result = await executeAutoCapitalizeDueShareholders(
+      db,
+      req.user?.name || 'النظام',
+      req.user?.role === 'admin',
+    );
+    return res.json({
+      success: true,
+      ...result,
+      message:
+        result.capitalizedCount > 0
+          ? `تمت رسملة أرباح (${result.capitalizedCount}) شريك بإجمالي ${formatMoney(result.totalCapitalized)}.`
+          : 'لا توجد دورات أرباح مستحقة للرسملة التلقائية حالياً.',
+    });
+  } catch (error: any) {
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
+  }
+});
+
+// GET /shareholders/live-trading — STRICTLY READ-ONLY (zero DB mutations)
 router.get('/live-trading', async (req, res) => {
   try {
     const db = await dbPromise;
-    await autoCapitalizeDueShareholders(db);
 
     const startDate = req.query.periodFrom
       ? String(req.query.periodFrom).slice(0, 10)
@@ -1749,7 +1429,7 @@ router.get('/live-trading', async (req, res) => {
 });
 
 // POST /shareholders/settle-period — Officially locks unallocated period profits up to periodTo into shareholder_transactions
-router.post('/settle-period', async (req: AuthedRequest, res) => {
+router.post('/settle-period', idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = settlePeriodSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'بيانات إقفال التسوية غير صالحة', errors: parsed.error.format() });
@@ -1762,14 +1442,31 @@ router.post('/settle-period', async (req: AuthedRequest, res) => {
 
   try {
     const db = await dbPromise;
-    // Evaluate entitlements strictly up to settleDate so post-cutoff days never leak into this settlement
-    const state = await computeShareholdersEngine(db, null, settleDate, profitBasis, settleDate);
+    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, settleDate))) {
+      return res.status(403).json({ message: 'لا يمكن إقفال تسوية أرباح في فترة مالية مغلقة.' });
+    }
 
     let settledCount = 0;
     let totalSettledAmount = 0;
     const settlementId = uid();
 
     await db.withTransaction(async (txDb: any) => {
+      settledCount = 0;
+      totalSettledAmount = 0;
+
+      // Acquire exclusive SQL application lock for the entire transaction to prevent concurrent double-distribution
+      const lockRes = await txDb.get(
+        `DECLARE @res INT;
+         EXEC @res = sp_getapplock @Resource = 'shareholders_settle_period', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+         SELECT @res AS lock_result;`,
+      );
+      if (Number(lockRes?.lock_result ?? -1) < 0) {
+        throw Object.assign(new Error('عملية اعتماد وتسوية الأرباح قيد التنفيذ بالفعل، يرجى الانتظار.'), { statusCode: 409 });
+      }
+
+      // Compute entitlements strictly INSIDE the locked transaction so concurrent requests see updated distributions
+      const state = await computeShareholdersEngine(txDb, null, settleDate, profitBasis, settleDate);
+
       for (const s of state.shareholders) {
         const unallocated = roundMoney(Math.max(0, s.lifetimeNetEntitlement) - s.totalDistributed);
         if (unallocated < 0.01) continue;
@@ -1833,7 +1530,7 @@ router.post('/settle-period', async (req: AuthedRequest, res) => {
       message: `تم اعتماد وتثبيت أرباح (${settledCount}) شريك/مساهم بإجمالي ${formatMoney(totalSettledAmount)}.`,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 
@@ -2383,7 +2080,7 @@ router.get('/transactions', async (_req, res) => {
 });
 
 // POST /shareholders/transactions
-router.post('/transactions', async (req: AuthedRequest, res) => {
+router.post('/transactions', idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = txSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid transaction payload', errors: parsed.error.format() });

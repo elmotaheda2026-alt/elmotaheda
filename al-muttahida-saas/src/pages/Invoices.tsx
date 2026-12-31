@@ -23,6 +23,8 @@ import { Customer, Guarantor, Product, PurchaseItem, SaleItem, Supplier, SalesRe
 import PersonRiskAlert from '../components/PersonRiskAlert';
 import ContractManagementSection from '../components/ContractManagementSection';
 import {
+  addMonths,
+  buildInstallmentSchedule,
   createNotification,
   createPayment,
   createProduct,
@@ -47,7 +49,7 @@ import { hasPermission, isAdmin } from '../lib/permissions';
 import LegalDocumentsPrintModal from '../components/LegalDocumentsPrintModal';
 import { DatePicker } from '../components/DatePicker';
 import { formatDateDisplay } from '../lib/dateUtils';
-import { formatWholeCurrency } from '../lib/utils';
+import { formatWholeCurrency, formatExactCurrency } from '../lib/utils';
 import LoadingState from '../components/LoadingState';
 import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
@@ -95,39 +97,6 @@ const sortSalesNewestFirst = (entries: Sale[]) =>
     const aTime = new Date(a.createdAt || a.date).getTime();
     return bTime - aTime;
   });
-
-function addMonths(dateStr: string, months: number): string {
-  if (!dateStr) return dateStr;
-
-  let y: number, m: number, d: number;
-  const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(dateStr.trim());
-  if (ymd) {
-    y = parseInt(ymd[1], 10);
-    m = parseInt(ymd[2], 10) - 1;
-    d = parseInt(ymd[3], 10);
-  } else {
-    const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(dateStr.trim());
-    if (dmy) {
-      y = parseInt(dmy[3], 10);
-      m = parseInt(dmy[2], 10) - 1;
-      d = parseInt(dmy[1], 10);
-    } else {
-      const parsed = new Date(dateStr);
-      if (isNaN(parsed.getTime())) return dateStr;
-      y = parsed.getFullYear();
-      m = parsed.getMonth();
-      d = parsed.getDate();
-    }
-  }
-
-  const totalMonths = (y * 12 + m) + months;
-  const targetYear = Math.floor(totalMonths / 12);
-  const targetMonth = (totalMonths % 12) + 1;
-  const daysInMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
-  const finalDay = Math.min(d, daysInMonth);
-
-  return `${targetYear}-${pad(targetMonth)}-${pad(finalDay)}`;
-}
 
 const normalizeArabic = (str: string): string => {
   if (!str) return '';
@@ -610,7 +579,11 @@ export default function Invoices() {
     });
   };
 
+  const contractActionLockRef = useRef(false);
+  const saleSubmitKeyRef = useRef<string | null>(null);
+
   const handleReturnContract = async (sale: Sale) => {
+    if (contractActionLockRef.current) return;
     const isConfirmed = await confirmDialog({
       title: 'تأكيد مرتجع وإلغاء التعاقد',
       message: `هل أنت متأكد من عمل مرتجع وإلغاء للتعاقد رقم ${sale.invoiceNumber}؟`,
@@ -623,6 +596,7 @@ export default function Invoices() {
     });
     if (!isConfirmed) return;
 
+    contractActionLockRef.current = true;
     try {
       const res = await returnSale(sale.id, {
         reason: 'مرتجع فاتورة من سجل التعاقدات',
@@ -643,10 +617,13 @@ export default function Invoices() {
       }
     } catch (err: any) {
       setMessage({ type: 'error', text: err?.message || 'حدث خطأ أثناء تنفيذ المرتجع.' });
+    } finally {
+      contractActionLockRef.current = false;
     }
   };
 
   const handleDeleteContract = async (sale: Sale) => {
+    if (contractActionLockRef.current) return;
     const isConfirmed = await confirmDialog({
       title: 'تأكيد حذف التعاقد',
       message: `هل أنت متأكد من حذف التعاقد رقم ${sale.invoiceNumber}؟`,
@@ -657,6 +634,7 @@ export default function Invoices() {
     });
     if (!isConfirmed) return;
 
+    contractActionLockRef.current = true;
     try {
       await deleteSale(sale.id, user?.name || 'system');
       setSales((current) => current.filter((entry) => entry.id !== sale.id));
@@ -674,6 +652,8 @@ export default function Invoices() {
         type: 'error',
         text: err.message || 'حدث خطأ أثناء حذف التعاقد.',
       });
+    } finally {
+      contractActionLockRef.current = false;
     }
   };
 
@@ -1016,16 +996,15 @@ export default function Invoices() {
   const remaining = Math.max(total - paid, 0);
   const firstInstallmentDate = addMonths(invoiceDate, 1);
   const effectiveMonths = paymentMethod === 'installment' ? Math.max(1, installmentMonths) : 0;
-  const roundedRemaining = Math.round(remaining);
-  const monthlyInstallment = effectiveMonths > 0 ? Math.round(roundedRemaining / effectiveMonths) : 0;
-  const installmentPreview = Array.from({ length: effectiveMonths }, (_, index) => ({
-    monthIndex: index + 1,
-    dueDate: addMonths(firstInstallmentDate, index),
-    amount:
-      index === effectiveMonths - 1
-        ? roundedRemaining - (monthlyInstallment * index)
-        : monthlyInstallment,
-  }));
+  const installmentPreview =
+    effectiveMonths > 0 && remaining > 0
+      ? buildInstallmentSchedule(firstInstallmentDate, remaining, effectiveMonths).map((entry) => ({
+          monthIndex: entry.monthIndex,
+          dueDate: entry.dueDate,
+          amount: entry.amount,
+        }))
+      : [];
+  const monthlyInstallment = installmentPreview[0]?.amount || 0;
 
   const procurementSubtotal = procurementRows.reduce(
     (sum, item) => sum + item.shortageQuantity * (item.product?.purchasePrice || item.cost || 0),
@@ -1039,6 +1018,7 @@ export default function Invoices() {
   }, [paymentMethod, total, editingSaleId, cashPaidManuallyEdited]);
 
   const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
+  const formatScheduleCurrency = (amount: number) => formatExactCurrency(amount, settings.currency);
 
   const editingSale = useMemo(() => {
     if (!editingSaleId) return null;
@@ -1547,8 +1527,8 @@ export default function Invoices() {
           },
         } as any);
 
-        // If a down payment / cash payment was added during edit, record it in Treasury so cash & contract stay in sync!
-        if (paid > 0) {
+        // In local mode only, record payment in local storage; in API mode backend handles payments atomically
+        if (paid > 0 && !isApiMode()) {
           await createPayment({
             type: 'in',
             amount: paid,
@@ -1612,6 +1592,114 @@ export default function Invoices() {
     let createdSaleId: string | null = null;
     let createdOnDemandIds: string[] = [];
     try {
+      if (!saleSubmitKeyRef.current) {
+        saleSubmitKeyRef.current =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `sale_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      }
+      const idempotencyKey = saleSubmitKeyRef.current;
+
+      if (isApiMode()) {
+        // Fully atomic single-transaction POST /sales: creates on-demand products, sale + vehicle metadata,
+        // down-payment/cash treasury receipt, and supplier auto-purchases in ONE SQL transaction.
+        const atomicItems = buildFinalSaleItems(new Map()).map((item) => ({
+          ...item,
+          createOnDemandProduct: String(item.productId || '').startsWith('temp_ondemand_'),
+        }));
+
+        const atomicAutoPurchases: Array<{
+          supplierId: string;
+          supplierName: string;
+          items: Array<{ productId: string; productName: string; barcode?: string | null; quantity: number; unitPrice: number }>;
+        }> = [];
+        if (autoProcureEnabled && procurementRows.length > 0) {
+          const supplierGroups = new Map<string, typeof procurementRows>();
+          for (const row of procurementRows) {
+            const sId = row.supplierId || procurementSupplierId || selectedProcurementSupplier?.id;
+            if (!sId) continue;
+            const group = supplierGroups.get(sId) || [];
+            group.push(row);
+            supplierGroups.set(sId, group);
+          }
+          if (supplierGroups.size === 0 && selectedProcurementSupplier) {
+            supplierGroups.set(selectedProcurementSupplier.id, procurementRows);
+          }
+          for (const [sId, groupRows] of supplierGroups.entries()) {
+            const targetSupplier = suppliers.find((s) => s.id === sId) || selectedProcurementSupplier;
+            if (!targetSupplier) continue;
+            atomicAutoPurchases.push({
+              supplierId: targetSupplier.id,
+              supplierName: targetSupplier.name,
+              items: groupRows.map((row) => ({
+                productId: row.productId,
+                productName: row.productName,
+                barcode: row.barcode || null,
+                quantity: row.shortageQuantity,
+                unitPrice: row.product?.purchasePrice || row.cost || row.unitPrice || 0,
+              })),
+            });
+          }
+        }
+
+        const createdSale = await createSale({
+          customerId: selectedCustomer.id,
+          customerName: selectedCustomer.name,
+          items: atomicItems,
+          subtotal,
+          discount: discountAmount,
+          tax: taxAmount,
+          total,
+          paid,
+          remaining,
+          status: remaining > 0 ? 'pending' : 'completed',
+          date: invoiceDate,
+          paymentChannel,
+          paymentDate: paymentDate || invoiceDate,
+          notes: invoiceNotes,
+          guarantors: invoiceGuarantors,
+          createdBy: user?.name || 'مدير النظام',
+          autoPurchases: atomicAutoPurchases,
+          idempotencyKey,
+          financing: {
+            paymentMethod,
+            salesRepId: selectedSalesRepId || undefined,
+            salesRepName: salesReps.find(r => r.id === selectedSalesRepId)?.name,
+            installmentMonths: paymentMethod === 'installment' ? effectiveMonths : 0,
+            installmentStartDate: paymentMethod === 'installment' ? firstInstallmentDate : undefined,
+            upfrontAmount: paid,
+            monthlyInstallmentAmount: paymentMethod === 'installment' ? monthlyInstallment : undefined,
+          },
+        });
+        saleSubmitKeyRef.current = null;
+
+        const autoPurchaseNumber = createdSale.autoPurchaseNumbers?.[0] || '';
+        createNotification({
+          type: 'success',
+          title: 'فاتورة جديدة',
+          message:
+            procurementRows.length > 0 && autoPurchaseNumber
+              ? `تم حفظ الفاتورة ${createdSale.invoiceNumber} وإنشاء شراء تلقائي ${autoPurchaseNumber}`
+              : `تم حفظ الفاتورة ${createdSale.invoiceNumber} للعميل ${selectedCustomer.name}`,
+        });
+
+        await syncProducts();
+        setProducts(getProducts());
+        setSales(sortSalesNewestFirst(getSales()));
+
+        setMessage({
+          type: 'success',
+          text:
+            procurementRows.length > 0 && autoPurchaseNumber
+              ? `تم حفظ الفاتورة ${createdSale.invoiceNumber} وإنشاء شراء تلقائي ${autoPurchaseNumber} من نفس الشاشة.`
+              : `تم حفظ الفاتورة ${createdSale.invoiceNumber} بنجاح.`,
+        });
+
+        setSavedSaleForPrinting(createdSale);
+        resetForm();
+        return;
+      }
+
       const { idMap, createdProductIds } = await ensureOnDemandProductsMap();
       createdOnDemandIds = createdProductIds;
       const finalSaleItems = buildFinalSaleItems(idMap);
@@ -1642,6 +1730,7 @@ export default function Invoices() {
         },
       });
       createdSaleId = createdSale.id;
+      saleSubmitKeyRef.current = null;
 
       const autoPurchaseNumber = await createAutoPurchasesForSale(
         createdSale.invoiceNumber,
@@ -1650,34 +1739,20 @@ export default function Invoices() {
       );
 
       if (paid > 0) {
-        if (isApiMode()) {
-          await api.createPayment({
-            type: 'in',
-            amount: paid,
-            saleId: createdSale.id,
-            customerId: selectedCustomer.id,
-            invoiceNumber: createdSale.invoiceNumber,
-            description: `دفعة مقدمة للفاتورة ${createdSale.invoiceNumber}`,
-            date: paymentDate,
-            channel: paymentChannel,
-            affectsCustomerBalance: false,
-          });
-        } else {
-          await createPayment({
-            type: 'in',
-            amount: paid,
-            referenceId: createdSale.id,
-            referenceType: 'sale',
-            description: `دفعة مقدمة للفاتورة ${createdSale.invoiceNumber}`,
-            date: paymentDate,
-            channel: paymentChannel,
-            createdBy: user?.name || 'مدير النظام',
-            customerId: selectedCustomer.id,
-            saleId: createdSale.id,
-            invoiceNumber: createdSale.invoiceNumber,
-            affectsCustomerBalance: false,
-          });
-        }
+        await createPayment({
+          type: 'in',
+          amount: paid,
+          referenceId: createdSale.id,
+          referenceType: 'sale',
+          description: `دفعة مقدمة للفاتورة ${createdSale.invoiceNumber}`,
+          date: paymentDate,
+          channel: paymentChannel,
+          createdBy: user?.name || 'مدير النظام',
+          customerId: selectedCustomer.id,
+          saleId: createdSale.id,
+          invoiceNumber: createdSale.invoiceNumber,
+          affectsCustomerBalance: false,
+        });
       }
 
       createNotification({
@@ -2603,9 +2678,9 @@ export default function Invoices() {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 text-slate-600 font-medium">{formatDateDisplay(sch.dueDate)}</td>
-                              <td className="py-2.5 px-3 font-bold text-slate-800">{formatCurrency(sch.amount)}</td>
-                              <td className="py-2.5 px-3 font-semibold text-emerald-600">{formatCurrency(sch.paidAmount)}</td>
-                              <td className="py-2.5 px-3 font-bold text-rose-600">{formatCurrency(rem)}</td>
+                              <td className="py-2.5 px-3 font-bold text-slate-800">{formatScheduleCurrency(sch.amount)}</td>
+                              <td className="py-2.5 px-3 font-semibold text-emerald-600">{formatScheduleCurrency(sch.paidAmount)}</td>
+                              <td className="py-2.5 px-3 font-bold text-rose-600">{formatScheduleCurrency(rem)}</td>
                               <td className="py-2.5 px-3 text-center">
                                 <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${sch.status === 'paid' ? 'bg-emerald-100 text-emerald-700'
                                   : sch.status === 'settled_early' ? 'bg-sky-100 text-sky-700'
@@ -2944,7 +3019,7 @@ export default function Invoices() {
                           )}
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-bold text-violet-700">{formatCurrency(displayAmount)}</span>
+                          <span className="font-bold text-violet-700">{formatScheduleCurrency(displayAmount)}</span>
                           {canReschedule && Boolean(editingSale) && (!correspondingSchedule || !isPaid) && (
                             <button
                               type="button"
@@ -3281,9 +3356,9 @@ export default function Invoices() {
                               )}
                             </td>
                             <td className="px-4 py-3 text-slate-600">{formatDateDisplay(sch.dueDate)}</td>
-                            <td className="px-4 py-3 text-slate-700">{formatCurrency(sch.amount)}</td>
-                            <td className="px-4 py-3 text-emerald-700">{formatCurrency(sch.paidAmount)}</td>
-                            <td className="px-4 py-3 text-rose-600 font-bold">{formatCurrency(remaining)}</td>
+                            <td className="px-4 py-3 text-slate-700">{formatScheduleCurrency(sch.amount)}</td>
+                            <td className="px-4 py-3 text-emerald-700">{formatScheduleCurrency(sch.paidAmount)}</td>
+                            <td className="px-4 py-3 text-rose-600 font-bold">{formatScheduleCurrency(remaining)}</td>
                             <td className="px-4 py-3">
                               <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${sch.status === 'paid' ? 'bg-emerald-100 text-emerald-700'
                                 : sch.status === 'settled_early' ? 'bg-sky-100 text-sky-700'
@@ -3970,9 +4045,9 @@ export default function Invoices() {
                             <tr key={sch.id} className="hover:bg-slate-50/70">
                               <td className="px-4 py-3 font-bold text-slate-900">القسط {sch.monthIndex}</td>
                               <td className="px-4 py-3 font-semibold text-slate-700">{formatDateDisplay(sch.dueDate)}</td>
-                              <td className="px-4 py-3 font-bold text-slate-800">{formatCurrency(sch.amount)}</td>
-                              <td className="px-4 py-3 font-bold text-emerald-700">{formatCurrency(sch.paidAmount || 0)}</td>
-                              <td className="px-4 py-3 font-bold text-rose-700">{formatCurrency(rem)}</td>
+                              <td className="px-4 py-3 font-bold text-slate-800">{formatScheduleCurrency(sch.amount)}</td>
+                              <td className="px-4 py-3 font-bold text-emerald-700">{formatScheduleCurrency(sch.paidAmount || 0)}</td>
+                              <td className="px-4 py-3 font-bold text-rose-700">{formatScheduleCurrency(rem)}</td>
                               <td className="px-4 py-3 text-center">
                                 <span
                                   className={`px-2.5 py-1 rounded-full text-xs font-bold ${isPaid

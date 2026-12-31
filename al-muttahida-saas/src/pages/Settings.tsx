@@ -156,6 +156,7 @@ export default function Settings() {
       startingReceivables: ob.startingReceivables,
       startingPayables: ob.startingPayables,
       startingInventoryValue: ob.startingInventoryValue,
+      baselineCapital: ob.baselineCapital ?? 0,
     };
   });
   const [obSaved, setObSaved] = useState(false);
@@ -173,6 +174,7 @@ export default function Settings() {
             startingReceivables: Number(backendOb.startingReceivables || 0),
             startingPayables: Number(backendOb.startingPayables || 0),
             startingInventoryValue: Number(backendOb.startingInventoryValue || 0),
+            baselineCapital: Number(backendOb.baselineCapital ?? 0),
           });
         }
       }
@@ -627,8 +629,13 @@ export default function Settings() {
     window.location.reload();
   };
 
+  const [isSavingCompany, setIsSavingCompany] = useState(false);
+  const [isClearingData, setIsClearingData] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingCompany) return;
+    setIsSavingCompany(true);
     const updated = { ...formData };
     try {
       await updateSettings(updated);
@@ -639,6 +646,8 @@ export default function Settings() {
       setTimeout(() => setSaved(false), 3000);
     } catch (err: any) {
       showToast(err?.message || 'تعذر حفظ الإعدادات. يرجى التحقق من الصلاحيات واتصال الخادم.', 'error');
+    } finally {
+      setIsSavingCompany(false);
     }
   };
 
@@ -649,7 +658,7 @@ export default function Settings() {
       if (isApiMode()) {
         await api.updateOpeningBalances(obData);
       }
-      saveOpeningBalances(obData);
+      saveOpeningBalances(obData, false);
 
       setObSaved(true);
       showToast('تم حفظ الأرصدة الافتتاحية بنجاح', 'success');
@@ -710,12 +719,16 @@ export default function Settings() {
   };
 
   const handleClearData = async () => {
+    if (isClearingData) return;
+    setIsClearingData(true);
     try {
       await clearAllData();
       setShowDeleteConfirm(false);
       window.location.reload();
     } catch (err: any) {
       showToast(err.message || 'تعذر مسح البيانات.', 'error');
+    } finally {
+      setIsClearingData(false);
     }
   };
 
@@ -901,10 +914,11 @@ export default function Settings() {
                       <>
                         <button
                           type="submit"
-                          className="flex items-center gap-2 bg-[#1e40af] text-white px-6 py-2.5 rounded-lg hover:bg-[#1d4ed8] transition-colors font-bold text-sm shadow-2xs cursor-pointer"
+                          disabled={isSavingCompany}
+                          className="flex items-center gap-2 bg-[#1e40af] text-white px-6 py-2.5 rounded-lg hover:bg-[#1d4ed8] transition-colors font-bold text-sm shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <Save size={16} />
-                          حفظ الاعدادات
+                          {isSavingCompany ? 'جاري الحفظ...' : 'حفظ الاعدادات'}
                         </button>
                         <button
                           type="button"
@@ -1549,6 +1563,23 @@ export default function Settings() {
                   />
                   <p className="text-[11px] text-slate-400 mt-1">القيمة الإجمالية لسعر تكلفة البضائع المتوفرة بالمخازن</p>
                 </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    رأس المال الافتتاحي / المرجعي (يُستخدم فقط عند عدم وجود شركاء مسجلين)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={!obData.baselineCapital ? '' : obData.baselineCapital}
+                    onChange={(e) => setObData({ ...obData, baselineCapital: Math.max(0, Number(e.target.value) || 0) })}
+                    className="input-ui w-full font-bold"
+                    placeholder="0.00"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    الافتراضي 0 جنيه. إذا تم تسجيل شركاء برؤوس أموال في صفحة المساهمين يُعتمد إجمالي رؤوس أموال الشركاء تلقائياً في الميزانية.
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -1878,9 +1909,10 @@ export default function Settings() {
                   <div className="flex gap-3">
                     <button
                       onClick={() => void handleClearData()}
-                      className="flex-1 bg-rose-600 text-white px-4 py-2 rounded-lg hover:bg-rose-700 transition-colors font-bold text-sm"
+                      disabled={isClearingData}
+                      className="flex-1 bg-rose-600 text-white px-4 py-2 rounded-lg hover:bg-rose-700 transition-colors font-bold text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      نعم، امسح كل شيء
+                      {isClearingData ? 'جاري المسح...' : 'نعم، امسح كل شيء'}
                     </button>
                     <button
                       onClick={() => setShowDeleteConfirm(false)}

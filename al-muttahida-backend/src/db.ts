@@ -881,23 +881,97 @@ export async function initDb(): Promise<void> {
     amount DECIMAL(18,2) NOT NULL,
     date NVARCHAR(50) NOT NULL,
     receipt NVARCHAR(MAX),
+    cost_center NVARCHAR(20) NOT NULL DEFAULT 'financing',
     created_by NVARCHAR(200) NOT NULL,
     created_at NVARCHAR(40) NOT NULL
   );
 
-  -- 12. Settings
+  IF COL_LENGTH('expenses', 'cost_center') IS NULL
+    ALTER TABLE expenses ADD cost_center NVARCHAR(20) NOT NULL CONSTRAINT DF_expenses_cost_center DEFAULT 'financing';
+
+  -- 12. Settings (singleton table enforced by PK + CHECK id = 1)
   IF OBJECT_ID('settings', 'U') IS NULL
   CREATE TABLE settings (
+    id INT NOT NULL DEFAULT 1 PRIMARY KEY CHECK (id = 1),
     company_name NVARCHAR(200) NOT NULL,
     company_address NVARCHAR(500) NOT NULL,
     company_phone NVARCHAR(50) NOT NULL,
     company_email NVARCHAR(255) NOT NULL,
     tax_rate DECIMAL(18,2) NOT NULL DEFAULT 0,
-    currency NVARCHAR(50) NOT NULL DEFAULT N'ط·آ¬ط¸â€ ط¸ظ¹ط¸â€،',
-    baseline_capital DECIMAL(18,2) NOT NULL DEFAULT 8500000,
+    currency NVARCHAR(50) NOT NULL DEFAULT N'جنيه',
+    baseline_capital DECIMAL(18,2) NOT NULL DEFAULT 0,
     invoice_prefix NVARCHAR(50) NOT NULL DEFAULT 'INV',
-    invoice_footer NVARCHAR(1000)
+    invoice_footer NVARCHAR(1000),
+    starting_cash_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+    starting_receivables DECIMAL(18,2) NOT NULL DEFAULT 0,
+    starting_payables DECIMAL(18,2) NOT NULL DEFAULT 0,
+    starting_inventory_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+    whatsapp_config_json NVARCHAR(MAX) NULL,
+    role_permissions_json NVARCHAR(MAX) NULL,
+    payment_channels_json NVARCHAR(MAX) NULL,
+    telegram_config_json NVARCHAR(MAX) NULL,
+    ai_config_json NVARCHAR(MAX) NULL
   );
+
+  IF COL_LENGTH('settings', 'id') IS NULL
+  BEGIN
+    ;WITH settings_dedup AS (
+      SELECT *, ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS rn FROM settings
+    )
+    DELETE FROM settings_dedup WHERE rn > 1;
+    ALTER TABLE settings ADD id INT NOT NULL CONSTRAINT DF_settings_id DEFAULT 1;
+  END;
+  IF NOT EXISTS (
+    SELECT 1 FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID('settings') AND type = 'PK'
+  )
+    EXEC(N'ALTER TABLE settings ADD CONSTRAINT PK_settings_singleton PRIMARY KEY (id)');
+  IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID('settings')
+      AND (name = 'CK_settings_singleton' OR definition LIKE '%[[]id]=(1)%')
+  )
+    EXEC(N'ALTER TABLE settings ADD CONSTRAINT CK_settings_singleton CHECK (id = 1)');
+
+  -- Repair legacy mojibake default constraint on settings.currency if present
+  DECLARE @currencyDefName SYSNAME;
+  SELECT @currencyDefName = dc.name
+  FROM sys.default_constraints dc
+  INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+  WHERE dc.parent_object_id = OBJECT_ID('settings')
+    AND c.name = 'currency'
+    AND dc.definition NOT LIKE N'%جنيه%';
+  IF @currencyDefName IS NOT NULL
+  BEGIN
+    DECLARE @dropCurrencyDefSql NVARCHAR(MAX) = N'ALTER TABLE settings DROP CONSTRAINT ' + QUOTENAME(@currencyDefName);
+    EXEC sp_executesql @dropCurrencyDefSql;
+    IF NOT EXISTS (
+      SELECT 1 FROM sys.default_constraints dc
+      INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+      WHERE dc.parent_object_id = OBJECT_ID('settings') AND c.name = 'currency'
+    )
+      EXEC(N'ALTER TABLE settings ADD CONSTRAINT DF_settings_currency DEFAULT N''جنيه'' FOR currency');
+  END;
+  UPDATE settings SET currency = N'جنيه' WHERE currency LIKE N'%ط·%' OR currency LIKE N'%ط§%';
+
+  -- Replace legacy 8,500,000 default constraint on settings.baseline_capital with 0
+  DECLARE @baselineDefName SYSNAME;
+  SELECT @baselineDefName = dc.name
+  FROM sys.default_constraints dc
+  INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+  WHERE dc.parent_object_id = OBJECT_ID('settings')
+    AND c.name = 'baseline_capital'
+    AND dc.definition LIKE '%8500000%';
+  IF @baselineDefName IS NOT NULL
+  BEGIN
+    DECLARE @dropBaselineDefSql NVARCHAR(MAX) = N'ALTER TABLE settings DROP CONSTRAINT ' + QUOTENAME(@baselineDefName);
+    EXEC sp_executesql @dropBaselineDefSql;
+    IF NOT EXISTS (
+      SELECT 1 FROM sys.default_constraints dc
+      INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+      WHERE dc.parent_object_id = OBJECT_ID('settings') AND c.name = 'baseline_capital'
+    )
+      EXEC(N'ALTER TABLE settings ADD CONSTRAINT DF_settings_baseline_capital DEFAULT 0 FOR baseline_capital');
+  END;
 
   IF COL_LENGTH('settings', 'starting_cash_balance') IS NULL
     ALTER TABLE settings ADD starting_cash_balance DECIMAL(18,2) NOT NULL DEFAULT 0;
@@ -913,6 +987,10 @@ export async function initDb(): Promise<void> {
     ALTER TABLE settings ADD role_permissions_json NVARCHAR(MAX) NULL;
   IF COL_LENGTH('settings', 'payment_channels_json') IS NULL
     ALTER TABLE settings ADD payment_channels_json NVARCHAR(MAX) NULL;
+  IF COL_LENGTH('settings', 'telegram_config_json') IS NULL
+    ALTER TABLE settings ADD telegram_config_json NVARCHAR(MAX) NULL;
+  IF COL_LENGTH('settings', 'ai_config_json') IS NULL
+    ALTER TABLE settings ADD ai_config_json NVARCHAR(MAX) NULL;
 
   -- 13. Notifications
   IF OBJECT_ID('notifications', 'U') IS NULL
@@ -961,6 +1039,7 @@ export async function initDb(): Promise<void> {
     payout_cycle_months INT NOT NULL DEFAULT 1,
     payout_notice_days INT NOT NULL DEFAULT 15,
     next_payout_date NVARCHAR(40) NULL,
+    requested_payout_amount DECIMAL(18,2) NULL,
     notes NVARCHAR(1000),
     created_at NVARCHAR(40) NOT NULL,
     updated_at NVARCHAR(40) NOT NULL
@@ -973,6 +1052,20 @@ export async function initDb(): Promise<void> {
   IF COL_LENGTH('shareholders', 'payout_cycle_months') IS NULL ALTER TABLE shareholders ADD payout_cycle_months INT NOT NULL DEFAULT 1;
   IF COL_LENGTH('shareholders', 'payout_notice_days') IS NULL ALTER TABLE shareholders ADD payout_notice_days INT NOT NULL DEFAULT 15;
   IF COL_LENGTH('shareholders', 'next_payout_date') IS NULL ALTER TABLE shareholders ADD next_payout_date NVARCHAR(40) NULL;
+  IF COL_LENGTH('shareholders', 'requested_payout_amount') IS NULL ALTER TABLE shareholders ADD requested_payout_amount DECIMAL(18,2) NULL;
+
+  -- Idempotency keys table to prevent duplicate financial POST executions on retries/double-clicks
+  IF OBJECT_ID('idempotency_keys', 'U') IS NULL
+  CREATE TABLE idempotency_keys (
+    idempotency_key NVARCHAR(128) NOT NULL,
+    method NVARCHAR(10) NOT NULL,
+    path NVARCHAR(255) NOT NULL,
+    user_id NVARCHAR(64) NOT NULL,
+    status_code INT NULL,
+    response_body NVARCHAR(MAX) NULL,
+    created_at DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+    CONSTRAINT PK_idempotency_keys PRIMARY KEY (idempotency_key, method, path, user_id)
+  );
 
   -- 16. Shareholder Transactions
   IF OBJECT_ID('shareholder_transactions', 'U') IS NULL
@@ -1388,6 +1481,7 @@ export async function initDb(): Promise<void> {
         all_time_cogs        DECIMAL(18,2) NOT NULL DEFAULT 0,
         all_time_expenses    DECIMAL(18,2) NOT NULL DEFAULT 0,
         realized_cash_total  DECIMAL(18,2) NOT NULL DEFAULT 0,
+        warehouse_profit     DECIMAL(18,2) NOT NULL DEFAULT 0,
         total_customers      INT NOT NULL DEFAULT 0,
         total_products       INT NOT NULL DEFAULT 0,
         total_suppliers      INT NOT NULL DEFAULT 0,
@@ -1395,6 +1489,8 @@ export async function initDb(): Promise<void> {
         overdue_installments INT NOT NULL DEFAULT 0,
         last_refreshed_at    DATETIME2 NOT NULL DEFAULT GETUTCDATE()
       );
+      IF COL_LENGTH('dashboard_metrics_cache', 'warehouse_profit') IS NULL
+        ALTER TABLE dashboard_metrics_cache ADD warehouse_profit DECIMAL(18,2) NOT NULL DEFAULT 0;
     `);
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -1569,7 +1665,8 @@ export async function initDb(): Promise<void> {
     console.error('Error applying foreign key constraints:', err);
   }
 
-  // Normalize negative rounding artifacts and void historical double-counted reversal contra-entries
+  // Normalize negative rounding artifacts, void double-counted reversal contra-entries,
+  // backfill warehouse cost_center on legacy categories, and reconcile historical supplier payouts onto purchases (P0-06)
   try {
     await db.run(`
       UPDATE customers SET balance = 0 WHERE balance < 0 AND balance > -1;
@@ -1580,7 +1677,46 @@ export async function initDb(): Promise<void> {
         AND type = 'out'
         AND description LIKE 'Reverse of %'
         AND void_ref IN (SELECT id FROM payments WHERE status = 'voided');
+      UPDATE expenses
+      SET cost_center = 'warehouse'
+      WHERE (cost_center IS NULL OR cost_center = 'financing')
+        AND LOWER(LTRIM(RTRIM(COALESCE(category, '')))) IN (N'مصاريف مخزن', N'مصاريف المخزن', N'مخزن', N'warehouse');
     `);
+
+    // Idempotent FIFO reconciliation: ensure SUM(purchases.remaining) aligns with suppliers.balance for pre-Phase-B supplier payments
+    const mismatchedSuppliers = await db.all<{ id: string; balance: number; purchases_remaining: number }>(`
+      SELECT s.id,
+             CAST(COALESCE(s.balance, 0) AS DECIMAL(18,2)) AS balance,
+             CAST(COALESCE((SELECT SUM(p.remaining) FROM purchases p WHERE p.supplier_id = s.id AND p.status <> 'cancelled'), 0) AS DECIMAL(18,2)) AS purchases_remaining
+      FROM suppliers s
+      WHERE COALESCE((SELECT SUM(p.remaining) FROM purchases p WHERE p.supplier_id = s.id AND p.status <> 'cancelled'), 0) > COALESCE(s.balance, 0) + 0.01
+    `);
+    for (const sup of mismatchedSuppliers) {
+      const targetRemaining = Math.max(0, Number(sup.balance || 0));
+      let deltaToAllocate = Number((Number(sup.purchases_remaining || 0) - targetRemaining).toFixed(2));
+      if (deltaToAllocate <= 0.01) continue;
+      const openPurchases = await db.all<{ id: string; paid: number; remaining: number }>(
+        `SELECT id, paid, remaining FROM purchases WHERE supplier_id = ? AND status <> 'cancelled' AND remaining > 0 ORDER BY date ASC, created_at ASC`,
+        sup.id,
+      );
+      for (const po of openPurchases) {
+        if (deltaToAllocate <= 0.005) break;
+        const poRem = Number(po.remaining || 0);
+        const applied = Number(Math.min(poRem, deltaToAllocate).toFixed(2));
+        if (applied <= 0) continue;
+        const nextPaid = Number((Number(po.paid || 0) + applied).toFixed(2));
+        const nextRem = Number(Math.max(0, poRem - applied).toFixed(2));
+        const nextStatus = nextRem <= 0.01 ? 'completed' : 'pending';
+        await db.run(
+          'UPDATE purchases SET paid = ?, remaining = ?, status = ? WHERE id = ?',
+          nextPaid,
+          nextRem <= 0.01 ? 0 : nextRem,
+          nextStatus,
+          po.id,
+        );
+        deltaToAllocate = Number((deltaToAllocate - applied).toFixed(2));
+      }
+    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('Error normalizing negative rounding balances:', err);

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { idempotencyGuard } from '../middleware/idempotency.js';
 import { audit } from '../audit.js';
 import { uid, formatDate, parseDateInput, isPeriodClosed } from '../utils.js';
 import { createSystemNotification, formatMoney } from '../financialNotifications.js';
@@ -96,6 +97,7 @@ const saleItemSchema = z.preprocess((value) => {
   modelYear: z.string().max(20).optional().nullable(),
   plateNumber: z.string().max(50).optional().nullable(),
   vehicleNotes: z.string().max(500).optional().nullable(),
+  createOnDemandProduct: z.boolean().optional().default(false),
 }));
 
 const saleFinancingSchema = z.preprocess((value) => {
@@ -127,6 +129,21 @@ const saleFinancingSchema = z.preprocess((value) => {
   monthlyInstallmentAmount: z.number().optional().nullable(),
 })).optional().nullable();
 
+const autoPurchaseItemSchema = z.object({
+  productId: z.string().min(1),
+  productName: z.string().min(1),
+  barcode: z.string().optional().nullable(),
+  quantity: z.number().positive(),
+  unitPrice: z.number().nonnegative(),
+});
+
+const autoPurchaseSchema = z.object({
+  supplierId: z.string().min(1),
+  supplierName: z.string().min(1),
+  items: z.array(autoPurchaseItemSchema).min(1),
+  notes: z.string().optional().nullable(),
+});
+
 const saleSchema = z.preprocess((value) => {
   if (!value || typeof value !== 'object') return value;
   const sale = value as Record<string, unknown>;
@@ -138,12 +155,14 @@ const saleSchema = z.preprocess((value) => {
     subtotal: sale.subtotal ?? sale.subtotal_amount,
     total: sale.total ?? sale.totalAmount ?? sale.total_amount,
     paid: sale.paid ?? sale.paidAmount ?? sale.paid_amount,
+    paymentChannel: sale.paymentChannel ?? sale.payment_channel ?? sale.channel,
+    paymentDate: sale.paymentDate ?? sale.payment_date,
     financing: sale.financing ?? sale.paymentDetails ?? sale.payment_details ?? sale.installmentPlan ?? sale.installment_plan,
   };
 }, z.object({
   customerId: z.string().min(1),
   customerName: z.string().min(1),
-  invoiceNumber: z.string().min(1),
+  invoiceNumber: z.string().trim().optional().nullable(),
   items: z.array(saleItemSchema).min(1),
   subtotal: z.number().nonnegative(),
   discount: z.number().nonnegative().default(0),
@@ -151,6 +170,8 @@ const saleSchema = z.preprocess((value) => {
   total: z.number().positive(),
   paid: z.number().nonnegative().default(0),
   date: z.string().min(8),
+  paymentChannel: z.string().trim().min(1).max(64).optional().default('cash'),
+  paymentDate: z.string().min(8).optional().nullable(),
   notes: z.string().optional().nullable(),
   financing: saleFinancingSchema,
   guarantors: z.array(
@@ -162,6 +183,7 @@ const saleSchema = z.preprocess((value) => {
       relationship: z.string().optional().default(''),
     }).nullable()
   ).max(3).optional(),
+  autoPurchases: z.array(autoPurchaseSchema).optional(),
   replaceAutoPurchases: z.boolean().optional(),
 }));
 
@@ -577,29 +599,94 @@ function mapSale(
 
 async function insertSaleItemsAndAdjustStock(db: Awaited<typeof dbPromise>, saleId: string, items: SaleInput['items'], now: string) {
   const productIds = Array.from(new Set(items.map((item) => item.productId)));
-  const productInfoById = new Map<string, { purchase_price: number; fulfillment_type: string }>();
+  const productInfoById = new Map<string, {
+    name: string;
+    barcode: string | null;
+    purchase_price: number;
+    fulfillment_type: string;
+    quantity: number;
+    is_vehicle: boolean;
+    chassis_number: string | null;
+    motor_number: string | null;
+    model_year: string | null;
+    plate_number: string | null;
+    vehicle_notes: string | null;
+  }>();
 
   if (productIds.length) {
-    const rows = await db.all<{ id: string; purchase_price: number; fulfillment_type: string }>(
-      `SELECT id, purchase_price, fulfillment_type FROM products WHERE id IN (${productIds.map(() => '?').join(',')})`,
+    const rows = await db.all<any>(
+      `SELECT id, name, barcode, purchase_price, fulfillment_type, quantity,
+              is_vehicle, chassis_number, motor_number, model_year, plate_number, vehicle_notes
+       FROM products WITH (UPDLOCK, ROWLOCK)
+       WHERE id IN (${productIds.map(() => '?').join(',')})`,
       ...productIds,
     );
     rows.forEach((row) => productInfoById.set(row.id, {
+      name: String(row.name || ''),
+      barcode: row.barcode || null,
       purchase_price: Number(row.purchase_price || 0),
       fulfillment_type: row.fulfillment_type || 'on_demand',
+      quantity: Number(row.quantity || 0),
+      is_vehicle: row.is_vehicle === 1 || row.is_vehicle === true,
+      chassis_number: row.chassis_number || null,
+      motor_number: row.motor_number || null,
+      model_year: row.model_year || null,
+      plate_number: row.plate_number || null,
+      vehicle_notes: row.vehicle_notes || null,
     }));
   }
 
+  const cleanOpt = (v?: string | null) => {
+    const s = String(v ?? '').trim();
+    return s.length > 0 ? s : null;
+  };
+
   for (const item of items) {
     const prodInfo = productInfoById.get(item.productId);
-    const cost = item.unitCost || prodInfo?.purchase_price || 0;
-    const fulfillmentType = item.fulfillmentType || prodInfo?.fulfillment_type || (item.unitPrice > cost && cost > 0 ? 'stocked' : 'on_demand');
+    if (!prodInfo) {
+      throw Object.assign(
+        new Error(`الصنف «${item.productName || item.productId}» غير موجود في قاعدة البيانات.`),
+        { statusCode: 400 },
+      );
+    }
 
-    const cleanOpt = (v?: string | null) => {
-      const s = String(v ?? '').trim();
-      return s.length > 0 ? s : null;
-    };
-    const isVehicle = Boolean(item.isVehicle);
+    // Strictly trust DB fulfillment_type and DB purchase_price (never allow client spoofing of stock type or COGS)
+    const fulfillmentType = prodInfo.fulfillment_type === 'stocked' ? 'stocked' : 'on_demand';
+    const cost = Number(prodInfo.purchase_price || 0);
+
+    if (fulfillmentType === 'stocked') {
+      if (prodInfo.quantity < Number(item.quantity || 0)) {
+        throw Object.assign(
+          new Error(`الكمية المطلوبة من الصنف «${prodInfo.name || item.productName}» (${item.quantity}) تتجاوز الرصيد المتاح بالمخزن (${prodInfo.quantity}).`),
+          { statusCode: 409 },
+        );
+      }
+      const updateResult: any = await db.run(
+        `UPDATE products
+         SET quantity = quantity - ?,
+             updated_at = ?
+         WHERE id = ? AND fulfillment_type = 'stocked' AND quantity >= ?`,
+        item.quantity,
+        now,
+        item.productId,
+        item.quantity,
+      );
+      const affected = Number(updateResult?.rowsAffected?.[0] ?? 0);
+      if (affected < 1) {
+        throw Object.assign(
+          new Error(`تعذر خصم الكمية المطلوبة من المخزون للصنف «${prodInfo.name || item.productName}» لعدم توفر رصيد كافٍ.`),
+          { statusCode: 409 },
+        );
+      }
+      prodInfo.quantity = Number((prodInfo.quantity - Number(item.quantity || 0)).toFixed(2));
+    }
+
+    const isVehicle = Boolean(item.isVehicle || prodInfo.is_vehicle);
+    const chassisNumber = isVehicle ? (cleanOpt(item.chassisNumber) ?? cleanOpt(prodInfo.chassis_number)) : null;
+    const motorNumber = isVehicle ? (cleanOpt(item.motorNumber) ?? cleanOpt(prodInfo.motor_number)) : null;
+    const modelYear = isVehicle ? (cleanOpt(item.modelYear) ?? cleanOpt(prodInfo.model_year)) : null;
+    const plateNumber = isVehicle ? (cleanOpt(item.plateNumber) ?? cleanOpt(prodInfo.plate_number)) : null;
+    const vehicleNotes = isVehicle ? (cleanOpt(item.vehicleNotes) ?? cleanOpt(prodInfo.vehicle_notes)) : null;
 
     await db.run(
       `INSERT INTO sale_items (
@@ -610,7 +697,7 @@ async function insertSaleItemsAndAdjustStock(db: Awaited<typeof dbPromise>, sale
       saleId,
       item.productId,
       item.productName,
-      item.barcode || null,
+      item.barcode || prodInfo.barcode || null,
       item.quantity,
       item.unitPrice,
       cost,
@@ -619,35 +706,11 @@ async function insertSaleItemsAndAdjustStock(db: Awaited<typeof dbPromise>, sale
       item.total,
       fulfillmentType,
       isVehicle ? 1 : 0,
-      isVehicle ? cleanOpt(item.chassisNumber) : null,
-      isVehicle ? cleanOpt(item.motorNumber) : null,
-      isVehicle ? cleanOpt(item.modelYear) : null,
-      isVehicle ? cleanOpt(item.plateNumber) : null,
-      isVehicle ? cleanOpt(item.vehicleNotes) : null,
-    );
-
-    if (fulfillmentType === 'stocked') {
-      const prodRow = (await db.get(
-        "SELECT id, name, quantity FROM products WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND fulfillment_type = 'stocked'",
-        item.productId,
-      )) as { id: string; name: string; quantity: number } | undefined;
-      if (prodRow && Number(prodRow.quantity || 0) < Number(item.quantity || 0)) {
-        throw Object.assign(
-          new Error(`الكمية المطلوبة من الصنف «${prodRow.name}» (${item.quantity}) تتجاوز الرصيد المتاح بالمخزن (${prodRow.quantity}).`),
-          { statusCode: 409 },
-        );
-      }
-    }
-
-    await db.run(
-      `UPDATE products
-       SET quantity = quantity - ?,
-           updated_at = ?
-       WHERE id = ? AND fulfillment_type = 'stocked' AND quantity >= ?`,
-      item.quantity,
-      now,
-      item.productId,
-      item.quantity,
+      chassisNumber,
+      motorNumber,
+      modelYear,
+      plateNumber,
+      vehicleNotes,
     );
   }
 }
@@ -825,21 +888,18 @@ router.get('/collection-due', requireAnyPermission('sales:read', 'payments:read'
 });
 async function generateNextSaleInvoiceNumber(db: any): Promise<string> {
   const settings = await db.get('SELECT TOP 1 invoice_prefix FROM settings');
-  const prefix = settings?.invoice_prefix || 'PB';
+  const prefix = settings?.invoice_prefix || 'INV';
 
-  const rows = (await db.all(
-    `SELECT TOP 100 invoice_number FROM sales WITH (UPDLOCK) WHERE invoice_number LIKE ? ORDER BY created_at DESC`,
-    `${prefix}-%`
-  )) as { invoice_number: string }[];
-  let maxNum = 1000;
-  for (const row of rows) {
-    const parts = (row.invoice_number || '').split('-');
-    const lastPart = parts[parts.length - 1];
-    const n = parseInt(lastPart, 10);
-    if (!isNaN(n) && n > maxNum) {
-      maxNum = n;
-    }
-  }
+  const maxRow = (await db.get(
+    `SELECT MAX(TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 2, 32))) AS max_num
+     FROM sales WITH (UPDLOCK, HOLDLOCK)
+     WHERE invoice_number LIKE ?
+       AND TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 2, 32)) IS NOT NULL`,
+    prefix,
+    `${prefix}-%`,
+    prefix,
+  )) as { max_num: number | null } | undefined;
+  const maxNum = Math.max(1000, Number(maxRow?.max_num || 0));
   return `${prefix}-${maxNum + 1}`;
 }
 
@@ -970,7 +1030,7 @@ router.get('/check-person-risk', requireAnyPermission('sales:read', 'sales:write
   }
 });
 
-router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: AuthedRequest, res) => {
+router.post('/:id/transfer', requirePermission('sales:transfer'), idempotencyGuard(), async (req: AuthedRequest, res) => {
   const transferSchema = z.object({
     newCustomerId: z.string().min(1, 'يرجى اختيار العميل الجديد'),
     transferDate: z.string().optional(),
@@ -1070,14 +1130,24 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
       const paidRatio = isZeroPaid ? 0 : (oldTotal > 0 ? oldPaid / oldTotal : 0);
       const remRatio = isZeroPaid ? 1 : Math.max(0, 1 - paidRatio);
 
-      // 1. Close/settle old contract without double-counting revenue or COGS
-      // Note: set total = oldPaid when settled_early on transfer so (total - eff_total) = 0 (not falsely counted as early settlement discount)
+      // 1. Close/settle old contract and rescale header subtotal/discount/tax so subtotal - discount + tax === total
+      const newSubtotal = isZeroPaid ? roundMoney(Number(oldSale.subtotal || remaining)) : roundMoney(Number(oldSale.subtotal || remaining) * remRatio);
+      const newDiscount = isZeroPaid ? roundMoney(Number(oldSale.discount || 0)) : roundMoney(Number(oldSale.discount || 0) * remRatio);
+      const newTax = isZeroPaid ? roundMoney(Number(oldSale.tax || 0)) : roundMoney(remaining - (newSubtotal - newDiscount));
+
       const newOldStatus = isZeroPaid ? 'cancelled' : 'settled_early';
       const newOldTotal = isZeroPaid ? oldTotal : oldPaid;
+      const oldNewSubtotal = isZeroPaid ? Number(oldSale.subtotal || 0) : roundMoney(Math.max(0, Number(oldSale.subtotal || oldTotal) - newSubtotal));
+      const oldNewDiscount = isZeroPaid ? Number(oldSale.discount || 0) : roundMoney(Math.max(0, Number(oldSale.discount || 0) - newDiscount));
+      const oldNewTax = isZeroPaid ? Number(oldSale.tax || 0) : roundMoney(oldPaid - (oldNewSubtotal - oldNewDiscount));
+
       await txDb.run(
         `UPDATE sales
          SET status = ?,
              total = ?,
+             subtotal = ?,
+             discount = ?,
+             tax = ?,
              remaining = 0,
              locked = 1,
              notes = ?,
@@ -1087,6 +1157,9 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
          WHERE id = ?`,
         newOldStatus,
         newOldTotal,
+        oldNewSubtotal,
+        oldNewDiscount,
+        oldNewTax,
         mergedOldNotes,
         actor,
         now,
@@ -1104,22 +1177,19 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
         oldSale.id,
       );
 
-      // Close any open collection tasks on old contract
+      // Close any open collection tasks on old contract using valid enum status 'cancelled'
       await txDb.run(
         `UPDATE collection_tasks
-         SET status = 'completed',
+         SET status = 'cancelled',
              visit_notes = COALESCE(visit_notes + N' | ', N'') + ?,
              updated_at = ?
-         WHERE sale_id = ? AND status NOT IN ('completed', 'cancelled')`,
+         WHERE sale_id = ? AND status NOT IN ('collected', 'cancelled')`,
         `تم التنازل للعقد ${createdInvoiceNumber}`,
         now,
         oldSale.id,
       );
 
       // 2. Create new contract for the transferee customer (for the exact remaining balance)
-      const newSubtotal = isZeroPaid ? roundMoney(Number(oldSale.subtotal || remaining)) : roundMoney(Number(oldSale.subtotal || remaining) * remRatio);
-      const newDiscount = isZeroPaid ? roundMoney(Number(oldSale.discount || 0)) : roundMoney(Number(oldSale.discount || 0) * remRatio);
-      const newTax = isZeroPaid ? roundMoney(Number(oldSale.tax || 0)) : roundMoney(Number(oldSale.tax || 0) * remRatio);
 
       await txDb.run(
         `INSERT INTO sales (
@@ -1151,34 +1221,49 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
         monthlyInstallmentAmount,
       );
 
-      // 3. Split sale_items COGS & price proportionally (zero inventory movement, zero COGS duplication!)
+      // 3. Split sale_items quantity, COGS & price proportionally (zero inventory movement, zero unit or COGS duplication!)
       for (const item of oldItems) {
+        const origQty = Math.max(0.01, Number(item.quantity || 1));
         const origUnitCost = Number(item.unit_cost || 0);
         const origUnitPrice = Number(item.unit_price || 0);
         const origTotal = Number(item.total || 0);
         const origDiscount = Number(item.discount || 0);
         const origTax = Number(item.tax || 0);
+        const origCostTotal = roundMoney(origQty * origUnitCost);
+        const origPriceTotal = roundMoney(origQty * origUnitPrice);
 
+        let newQty = origQty;
         let newUnitCost = origUnitCost;
         let newUnitPrice = origUnitPrice;
         let newItemTotal = origTotal;
-        let newItemDiscount = origDiscount;
-        let newItemTax = origTax;
+        const newItemDiscount = origDiscount;
+        const newItemTax = origTax;
 
         if (!isZeroPaid) {
-          const oldUnitCost = roundMoney(origUnitCost * paidRatio);
-          const oldUnitPrice = roundMoney(origUnitPrice * paidRatio);
+          const oldCostTotal = roundMoney(origCostTotal * paidRatio);
+          const newCostTotal = roundMoney(Math.max(0, origCostTotal - oldCostTotal));
+          const oldPriceTotal = roundMoney(origPriceTotal * paidRatio);
+          const newPriceTotal = roundMoney(Math.max(0, origPriceTotal - oldPriceTotal));
           const oldItemTotal = roundMoney(origTotal * paidRatio);
-
-          newUnitCost = roundMoney(Math.max(0, origUnitCost - oldUnitCost));
-          newUnitPrice = roundMoney(Math.max(0, origUnitPrice - oldUnitPrice));
           newItemTotal = roundMoney(Math.max(0, origTotal - oldItemTotal));
+
+          // Split quantity so oldQty + newQty === origQty (prevents double-counting units in /sales report)
+          const oldQty = origQty > 0.01
+            ? Math.min(roundMoney(origQty - 0.01), Math.max(0.01, roundMoney(origQty * paidRatio)))
+            : origQty;
+          newQty = origQty > 0.01 ? roundMoney(Math.max(0.01, origQty - oldQty)) : origQty;
+
+          const oldUnitCost = oldQty > 0 ? roundMoney(oldCostTotal / oldQty) : 0;
+          newUnitCost = newQty > 0 ? roundMoney(newCostTotal / newQty) : 0;
+          const oldUnitPrice = oldQty > 0 ? roundMoney(oldPriceTotal / oldQty) : 0;
+          newUnitPrice = newQty > 0 ? roundMoney(newPriceTotal / newQty) : 0;
 
           // Keep discount and tax as original percentages (0-100) — do NOT scale percentages!
           await txDb.run(
             `UPDATE sale_items
-             SET unit_cost = ?, unit_price = ?, total = ?
+             SET quantity = ?, unit_cost = ?, unit_price = ?, total = ?
              WHERE id = ?`,
+            oldQty,
             oldUnitCost,
             oldUnitPrice,
             oldItemTotal,
@@ -1196,7 +1281,7 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), async (req: Au
           item.product_id,
           item.product_name,
           item.barcode || null,
-          Number(item.quantity || 1),
+          newQty,
           newUnitPrice,
           newUnitCost,
           newItemDiscount,
@@ -1512,7 +1597,7 @@ router.get('/:id', requireAnyPermission('sales:read', 'payments:read', 'reports:
   }
 });
 
-router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, res) => {
+router.post('/', requirePermission('sales:write'), idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = saleSchema.safeParse(req.body);
   if (!parsed.success) {
     // eslint-disable-next-line no-console
@@ -1526,8 +1611,10 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
     return res.status(400).json({ message: totalsError });
   }
   // Parse date fields (DD/MM/YYYY) to ISO
+  let resolvedPaymentDate = '';
   try {
     data.date = parseDateInput(data.date);
+    resolvedPaymentDate = data.paymentDate ? parseDateInput(data.paymentDate) : data.date;
     if (data.financing?.installmentStartDate) {
       data.financing.installmentStartDate = parseDateInput(data.financing.installmentStartDate);
     }
@@ -1538,6 +1625,11 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
   const now = new Date().toISOString();
   const remaining = Number((data.total - data.paid).toFixed(2));
   const status = remaining <= 0 ? 'completed' : 'pending';
+  let resolvedInvoiceNumber = (data.invoiceNumber || '').trim();
+  let paymentId: string | null = null;
+  let paymentReceiptNumber: string | null = null;
+  const autoPurchaseNumbers: string[] = [];
+  const createdProductIds: string[] = [];
 
   try {
     const db = await dbPromise;
@@ -1550,10 +1642,81 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
     }
 
     await db.withTransaction(async (txDb: typeof db) => {
-      // Auto-generate next invoice number atomically inside transaction to prevent multi-device collisions
-      const existingInvoice = await txDb.get('SELECT 1 FROM sales WITH (UPDLOCK, HOLDLOCK) WHERE invoice_number = ?', data.invoiceNumber);
-      if (existingInvoice || !data.invoiceNumber || !data.invoiceNumber.trim()) {
-        data.invoiceNumber = await generateNextSaleInvoiceNumber(txDb);
+      autoPurchaseNumbers.length = 0;
+      createdProductIds.length = 0;
+      paymentId = null;
+      paymentReceiptNumber = null;
+
+      // Reject explicit duplicate invoice numbers with 409 instead of silently creating a duplicate sale.
+      // Auto-generate atomically only when invoiceNumber is omitted/empty.
+      if (resolvedInvoiceNumber) {
+        const existingInvoice = await txDb.get(
+          'SELECT 1 AS ok FROM sales WITH (UPDLOCK, HOLDLOCK) WHERE invoice_number = ?',
+          resolvedInvoiceNumber,
+        );
+        if (existingInvoice) {
+          throw Object.assign(
+            new Error(`رقم الفاتورة (${resolvedInvoiceNumber}) مستخدم بالفعل؛ لا يمكن تكرار رقم الفاتورة.`),
+            { statusCode: 409 },
+          );
+        }
+      } else {
+        resolvedInvoiceNumber = await generateNextSaleInvoiceNumber(txDb);
+      }
+      data.invoiceNumber = resolvedInvoiceNumber;
+
+      // Atomically materialize any on-demand products flagged by the client inside the same transaction
+      const tempProductIdMap = new Map<string, { id: string; barcode: string }>();
+      const cleanOpt = (v?: string | null) => {
+        const s = String(v ?? '').trim();
+        return s.length > 0 ? s : null;
+      };
+      for (const item of data.items) {
+        const shouldCreate = Boolean(item.createOnDemandProduct || String(item.productId || '').startsWith('temp_ondemand_'));
+        if (!shouldCreate) continue;
+        const existingMapped = tempProductIdMap.get(item.productId);
+        if (existingMapped) {
+          item.productId = existingMapped.id;
+          if (!item.barcode) item.barcode = existingMapped.barcode;
+          continue;
+        }
+        const maxCodeRow = (await txDb.get(`
+          SELECT MAX(TRY_CONVERT(BIGINT, barcode)) AS max_code
+          FROM products WITH (UPDLOCK, HOLDLOCK)
+          WHERE TRY_CONVERT(BIGINT, barcode) IS NOT NULL AND barcode LIKE '10000%'
+        `)) as { max_code: string | number | null } | undefined;
+        const nextBarcode = String(Math.max(10000000, Number(maxCodeRow?.max_code || 0)) + 1);
+        const newProdId = uid();
+        const prodCost = Number(item.unitCost || item.unitPrice || 0);
+        const isVeh = Boolean(item.isVehicle);
+        await txDb.run(
+          `INSERT INTO products (
+            id, name, barcode, category, fulfillment_type, unit, purchase_price,
+            sale_price, discount, tax, quantity, min_quantity, image, description,
+            is_vehicle, chassis_number, motor_number, model_year, plate_number, vehicle_notes,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, 'on_demand', ?, ?, ?, 0, 0, 0, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          newProdId,
+          item.productName || 'صنف حسب الطلب',
+          nextBarcode,
+          'حسب الطلب',
+          'قطعة',
+          prodCost,
+          Number(item.unitPrice || 0),
+          'صنف حسب الطلب',
+          isVeh ? 1 : 0,
+          isVeh ? cleanOpt(item.chassisNumber) : null,
+          isVeh ? cleanOpt(item.motorNumber) : null,
+          isVeh ? cleanOpt(item.modelYear) : null,
+          isVeh ? cleanOpt(item.plateNumber) : null,
+          isVeh ? cleanOpt(item.vehicleNotes) : null,
+          now,
+          now,
+        );
+        tempProductIdMap.set(item.productId, { id: newProdId, barcode: nextBarcode });
+        createdProductIds.push(newProdId);
+        item.productId = newProdId;
+        item.barcode = nextBarcode;
       }
 
       await txDb.run(
@@ -1564,7 +1727,7 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
           installment_months, installment_start_date, upfront_amount, monthly_installment_amount
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
-        data.invoiceNumber,
+        resolvedInvoiceNumber,
         data.customerId,
         data.customerName,
         data.total,
@@ -1605,16 +1768,143 @@ router.post('/', requirePermission('sales:write'), async (req: AuthedRequest, re
         now,
         data.customerId,
       );
+
+      // Atomically post cash-sale / down-payment treasury receipt inside the same transaction
+      if (Number(data.paid || 0) > 0) {
+        paymentId = uid();
+        paymentReceiptNumber = await nextReceiptNumber(txDb);
+        const paymentDesc =
+          data.financing?.paymentMethod === 'installment'
+            ? `دفعة مقدمة للفاتورة ${resolvedInvoiceNumber}`
+            : `تحصيل فاتورة نقدية ${resolvedInvoiceNumber}`;
+        await txDb.run(
+          `INSERT INTO payments (
+            id, type, amount, sale_id, installment_id, description, date, receipt_number, status, channel,
+            reference_id, reference_type, customer_id, supplier_id, invoice_number, affects_customer_balance,
+            created_by, created_at
+          ) VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, 'posted', ?, ?, 'sale', ?, NULL, ?, 0, ?, ?)`,
+          paymentId,
+          roundMoney(data.paid),
+          id,
+          paymentDesc,
+          resolvedPaymentDate,
+          paymentReceiptNumber,
+          data.paymentChannel || 'cash',
+          id,
+          data.customerId,
+          resolvedInvoiceNumber,
+          req.user?.name || 'system',
+          now,
+        );
+      }
+
+      // Atomically create on-demand supplier auto-purchases inside the same transaction
+      if (Array.isArray(data.autoPurchases) && data.autoPurchases.length > 0) {
+        const settingsRow = await txDb.get('SELECT TOP 1 invoice_prefix FROM settings');
+        const poPrefix = `${settingsRow?.invoice_prefix || 'INV'}-PO-`;
+        for (const ap of data.autoPurchases) {
+          const supplierRow = await txDb.get('SELECT id, name FROM suppliers WITH (UPDLOCK, ROWLOCK) WHERE id = ?', ap.supplierId);
+          if (!supplierRow) {
+            throw Object.assign(new Error(`المورد المحدد (${ap.supplierName}) غير موجود في النظام.`), { statusCode: 400 });
+          }
+
+          const maxPo = (await txDb.get(
+            `SELECT MAX(TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 1, 32))) AS max_num
+             FROM purchases WITH (UPDLOCK, HOLDLOCK)
+             WHERE invoice_number LIKE ?
+               AND TRY_CONVERT(BIGINT, SUBSTRING(invoice_number, LEN(?) + 1, 32)) IS NOT NULL`,
+            poPrefix,
+            `${poPrefix}%`,
+            poPrefix,
+          )) as { max_num: number | null } | undefined;
+          const poNumber = `${poPrefix}${Math.max(1000, Number(maxPo?.max_num || 0)) + 1}`;
+          const purchaseId = uid();
+
+          const normalizedPoItems = ap.items.map((pi) => {
+            const mapped = tempProductIdMap.get(pi.productId);
+            const realProdId = mapped?.id || pi.productId;
+            const realBarcode = mapped?.barcode || pi.barcode || null;
+            const lineTotal = roundMoney(Number(pi.quantity) * Number(pi.unitPrice));
+            return {
+              productId: realProdId,
+              productName: pi.productName,
+              barcode: realBarcode,
+              quantity: Number(pi.quantity),
+              unitPrice: roundMoney(pi.unitPrice),
+              total: lineTotal,
+            };
+          });
+          const poTotal = roundMoney(normalizedPoItems.reduce((sum, pi) => sum + pi.total, 0));
+          if (poTotal <= 0) continue;
+
+          await txDb.run(
+            `INSERT INTO purchases (
+              id, invoice_number, supplier_id, supplier_name, subtotal, discount, tax,
+              total, paid, remaining, status, date, notes, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, 0, 0, ?, 0, ?, 'pending', ?, ?, ?, ?)`,
+            purchaseId,
+            poNumber,
+            ap.supplierId,
+            supplierRow.name || ap.supplierName,
+            poTotal,
+            poTotal,
+            poTotal,
+            data.date,
+            ap.notes || `شراء تلقائي مرتبط بالفاتورة ${resolvedInvoiceNumber} للعميل ${data.customerName}`,
+            req.user?.name || 'system',
+            now,
+          );
+
+          for (const pi of normalizedPoItems) {
+            await txDb.run(
+              `INSERT INTO purchase_items (
+                id, purchase_id, product_id, product_name, barcode, quantity, unit_price, discount, tax, total
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+              uid(),
+              purchaseId,
+              pi.productId,
+              pi.productName,
+              pi.barcode,
+              pi.quantity,
+              pi.unitPrice,
+              pi.total,
+            );
+          }
+
+          await txDb.run(
+            `UPDATE suppliers
+             SET balance = ROUND(balance + ?, 2),
+                 updated_at = ?
+             WHERE id = ?`,
+            poTotal,
+            now,
+            ap.supplierId,
+          );
+
+          autoPurchaseNumbers.push(poNumber);
+        }
+      }
     });
 
     await audit('sale.create', 'sale', id, req.user?.name || 'system', {
       id,
-      invoiceNumber: data.invoiceNumber,
+      invoiceNumber: resolvedInvoiceNumber,
       total: data.total,
+      paid: data.paid,
       remaining,
+      paymentId,
+      receiptNumber: paymentReceiptNumber,
+      autoPurchaseNumbers,
     });
 
-    return res.status(201).json({ id, invoiceNumber: data.invoiceNumber });
+    return res.status(201).json({
+      id,
+      invoiceNumber: resolvedInvoiceNumber,
+      paymentId,
+      receiptNumber: paymentReceiptNumber,
+      autoPurchaseNumbers,
+      createdProductIds,
+    });
   } catch (error: any) {
     if (error.message?.includes('UNIQUE') || error.message?.includes('violates UNIQUE constraint')) {
       return res.status(409).json({ message: 'Invoice number already exists' });
@@ -1733,7 +2023,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
              commission_rate = ?, commission_amount = ?, installment_months = ?, installment_start_date = ?,
              upfront_amount = ?, monthly_installment_amount = ?
          WHERE id = ?`,
-        data.invoiceNumber,
+        (data.invoiceNumber || existing.invoice_number),
         data.customerId,
         data.customerName,
         data.total,
@@ -1779,7 +2069,7 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
     });
 
     await audit('sale.update', 'sale', req.params.id, req.user?.name || 'system', {
-      invoiceNumber: data.invoiceNumber,
+      invoiceNumber: data.invoiceNumber || existing.invoice_number,
       total: data.total,
       remaining,
     });
@@ -2001,7 +2291,7 @@ const returnSaleSchema = z.object({
 });
 
 // POST /sales/:id/return — Sales return / contract cancellation preserving audit trail & issuing cash refund
-router.post('/:id/return', requirePermission('sales:write'), requireAdmin, async (req: AuthedRequest, res) => {
+router.post('/:id/return', requirePermission('sales:write'), requireAdmin, idempotencyGuard(), async (req: AuthedRequest, res) => {
   const parsed = returnSaleSchema.safeParse(req.body || {});
   if (!parsed.success) {
     return res.status(400).json({ message: 'بيانات المرتجع غير صالحة', errors: parsed.error.format() });
@@ -2068,6 +2358,24 @@ router.post('/:id/return', requirePermission('sales:write'), requireAdmin, async
         const transferErr: any = new Error('لا يمكن عمل مرتجع لعقد تم التنازل عنه لعميل آخر');
         transferErr.statusCode = 409;
         throw transferErr;
+      }
+      if (String(lockedSale.notes || '').includes('عقد منقول بالتنازل')) {
+        const transferInErr: any = new Error('لا يمكن عمل مرتجع لعقد منقول بالتنازل مباشرة حتى لا يتكرر رد المخزون؛ يرجى تسويته أو تكييشه.');
+        transferInErr.statusCode = 409;
+        throw transferInErr;
+      }
+
+      // Undo linked on-demand auto-purchases inside the same return transaction so supplier payables stay reconciled
+      const linkedAutoPurchases = await getLinkedAutoPurchases(txDb, lockedSale.invoice_number);
+      if (linkedAutoPurchases.length > 0) {
+        const hasPaidAutoPurchase = linkedAutoPurchases.some((p) => roundMoney(Number(p.paid || 0)) > 0.01);
+        if (hasPaidAutoPurchase) {
+          throw Object.assign(
+            new Error('لا يمكن تنفيذ مرتجع للفاتورة لوجود دفعات مسددة للمورد على فاتورة الشراء التلقائي المرتبطة؛ يرجى عكس دفعة المورد أولاً.'),
+            { statusCode: 409 },
+          );
+        }
+        await undoLinkedAutoPurchases(txDb, linkedAutoPurchases, now);
       }
       const livePaid = roundMoney(Number(lockedSale.paid || 0));
       const liveRequestedRefund = parsed.data.refundAmount !== undefined ? roundMoney(parsed.data.refundAmount) : livePaid;
@@ -2180,7 +2488,7 @@ router.post('/:id/return', requirePermission('sales:write'), requireAdmin, async
       refundReceipt,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 });
 
@@ -2294,13 +2602,23 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
           ? roundMoney(lockedTarget.amount + penalty)
           : lockedTarget.amount;
 
-        // Calculate actual month delta between old and new due dates (at least 1 month)
+        // Compute exact calendar day difference: sub-month shifts (e.g. 5 days) shift subsequent installments
+        // by exact days rather than jumping +1 full month; >=28 day shifts advance by whole months.
         const oldD = new Date(`${String(lockedTarget.due_date || '').slice(0, 10)}T12:00:00Z`);
         const newD = new Date(`${String(newDueDateIso || '').slice(0, 10)}T12:00:00Z`);
-        const rawMonthDelta = !Number.isNaN(oldD.getTime()) && !Number.isNaN(newD.getTime())
-          ? (newD.getUTCFullYear() - oldD.getUTCFullYear()) * 12 + (newD.getUTCMonth() - oldD.getUTCMonth())
-          : 1;
-        const shiftMonths = Math.max(1, rawMonthDelta);
+        const dayDelta =
+          !Number.isNaN(oldD.getTime()) && !Number.isNaN(newD.getTime())
+            ? Math.round((newD.getTime() - oldD.getTime()) / 86400000)
+            : 30;
+        const useDayShift = dayDelta > 0 && dayDelta < 28;
+        const shiftMonths = useDayShift ? 0 : Math.max(1, Math.round(Math.max(28, dayDelta) / 30.44));
+
+        const addCalendarDays = (iso: string, daysToAdd: number): string => {
+          const base = new Date(`${String(iso || '').slice(0, 10)}T12:00:00Z`);
+          if (Number.isNaN(base.getTime())) return iso;
+          base.setUTCDate(base.getUTCDate() + daysToAdd);
+          return base.toISOString().slice(0, 10);
+        };
 
         await tx.run(
           'UPDATE installment_schedules SET due_date = ?, amount = ?, deferred = 1, deferred_at = ?, notes = ? WHERE id = ?',
@@ -2311,11 +2629,13 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
           lockedTarget.id,
         );
 
-        // Shift subsequent unpaid installments forward by actual month delta
+        // Shift subsequent unpaid installments proportionally (days for sub-month shifts, months for >=1 month shifts)
         for (let i = lockedTargetIndex + 1; i < lockedSchedules.length; i++) {
           const sch = lockedSchedules[i];
           if (sch.status !== 'paid' && sch.status !== 'settled_early') {
-            const shiftedDate = addMonths(sch.due_date, shiftMonths);
+            const shiftedDate = useDayShift
+              ? addCalendarDays(sch.due_date, dayDelta)
+              : addMonths(sch.due_date, shiftMonths);
             await tx.run(
               'UPDATE installment_schedules SET due_date = ? WHERE id = ?',
               shiftedDate,
@@ -2463,7 +2783,7 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
       sale: updatedSaleRow ? mapSale(updatedSaleRow, [], mapSchedules(updatedSchedules)) : null,
     });
   } catch (error: any) {
-    return res.status(500).json({ message: error.message || 'Database error' });
+    return res.status(error?.statusCode || 500).json({ message: error.message || 'Database error' });
   }
 };
 

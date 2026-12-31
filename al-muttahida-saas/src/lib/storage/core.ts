@@ -126,41 +126,58 @@ export function getNextReceiptNumber(): string {
 export const pad = (value: number) => String(value).padStart(2, '0');
 
 export function addMonths(dateStr: string, months: number): string {
-  // Parse date safely; handle ISO strings.
-  const origDate = new Date(dateStr);
-  if (isNaN(origDate.getTime())) {
-    return dateStr;
+  if (!dateStr) return dateStr;
+
+  let y: number;
+  let m: number;
+  let d: number;
+
+  const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(dateStr.trim());
+  if (ymd) {
+    y = parseInt(ymd[1], 10);
+    m = parseInt(ymd[2], 10) - 1;
+    d = parseInt(ymd[3], 10);
+  } else {
+    const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(dateStr.trim());
+    if (dmy) {
+      y = parseInt(dmy[3], 10);
+      m = parseInt(dmy[2], 10) - 1;
+      d = parseInt(dmy[1], 10);
+    } else {
+      const parsed = new Date(dateStr);
+      if (isNaN(parsed.getTime())) return dateStr;
+      y = parsed.getFullYear();
+      m = parsed.getMonth();
+      d = parsed.getDate();
+    }
   }
-  const originalDay = origDate.getDate();
-  // Add months
-  const newDate = new Date(origDate);
-  newDate.setMonth(newDate.getMonth() + months);
-  // Adjust for month overflow: ensure day does not exceed last day of target month
-  const daysInTargetMonth = new Date(newDate.getFullYear(), newDate.getMonth() + 1, 0).getDate();
-  newDate.setDate(Math.min(originalDay, daysInTargetMonth));
-  const year = newDate.getFullYear();
-  const month = newDate.getMonth() + 1; // getMonth is zeroâ€‘based
-  const day = newDate.getDate();
-  return `${year}-${pad(month)}-${pad(day)}`;
+
+  const totalMonths = (y * 12 + m) + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (totalMonths % 12) + 1;
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const finalDay = Math.min(d, daysInTargetMonth);
+
+  return `${targetYear}-${pad(targetMonth)}-${pad(finalDay)}`;
 }
-
-
-
 
 export function buildInstallmentSchedule(startDate: string, amount: number, months: number): InstallmentSchedule[] {
   if (months <= 0 || amount <= 0) return [];
 
-  const baseAmount = Number((amount / months).toFixed(2));
-  let remaining = Number(amount.toFixed(2));
+  // Exact integer-piastre floor division matching backend insertInstallmentSchedules()
+  const totalPiastres = Math.round(Number(amount || 0) * 100);
+  const basePiastres = Math.floor(totalPiastres / months);
+  let remainingPiastres = totalPiastres;
 
   return Array.from({ length: months }, (_, index): InstallmentSchedule => {
-    const installmentAmount = index === months - 1 ? Number(remaining.toFixed(2)) : baseAmount;
-    remaining = Number((remaining - installmentAmount).toFixed(2));
+    const installmentPiastres = index === months - 1 ? remainingPiastres : basePiastres;
+    remainingPiastres -= installmentPiastres;
+    const installmentAmount = Number((installmentPiastres / 100).toFixed(2));
 
     return {
       id: generateId(),
       monthIndex: index + 1,
-      label: `ط§ظ„ظ‚ط³ط· ${index + 1}`,
+      label: `القسط ${index + 1}`,
       dueDate: addMonths(startDate, index),
       amount: installmentAmount,
       paidAmount: 0,
@@ -248,7 +265,7 @@ export function initializeDatabase(): void {
   if (users.length === 0) {
     const adminUser: User = {
       id: generateId(),
-      name: 'ظ…ط¯ظٹط± ط§ظ„ظ†ط¸ط§ظ…',
+      name: 'مدير النظام',
       username: 'admin',
       password: 'admin123',
       role: 'admin',
@@ -263,14 +280,14 @@ export function initializeDatabase(): void {
   const settings = localStorage.getItem(DB_KEYS.SETTINGS);
   if (!settings) {
     const defaultSettings: Setting = {
-      companyName: 'ط´ط±ظƒط© ط§ظ„ظ…طھط­ط¯ط©',
-      companyAddress: 'ط§ظ„ط´ط§ط±ط¹ ط§ظ„ظ…ظ‚ط§ط¨ظ„ ظ„ظ„ط¨ظˆط§ط¨ط© ط§ظ„ط®ظ„ظپظٹط© ظ„ظ„ظ…ط³طھط´ظپظ‰ ط§ظ„ط¹ط§ظ…',
+      companyName: 'شركة المتحدة',
+      companyAddress: 'الشارع المقابل للبوابة الخلفية للمستشفى العام',
       companyPhone: '01001207474',
       companyEmail: 'info@almuttahida.com',
       taxRate: 0,
-      currency: 'ط¬ظ†ظٹظ‡',
+      currency: 'جنيه',
       invoicePrefix: 'INV',
-      invoiceFooter: 'ط´ظƒط±ط§ظ‹ ظ„ظ„طھط¹ط§ظ…ظ„ ظ…ط¹ظ†ط§ - ط´ط±ظƒط© ط§ظ„ظ…طھط­ط¯ط©',
+      invoiceFooter: 'شكراً للتعامل معنا - شركة المتحدة',
       whatsappRemindersEnabled: false,
       whatsappPhoneNumberId: '',
       whatsappAccessToken: '',
@@ -349,6 +366,6 @@ export async function clearAllData(): Promise<void> {
   setStorage(DB_KEYS.SHAREHOLDERS, []);
   setStorage(DB_KEYS.SHAREHOLDER_TRANSACTIONS, []);
   localStorage.setItem(DB_KEYS.INVOICE_COUNTER, '1000');
-  console.log('طھظ… ط­ط°ظپ ط¬ظ…ظٹط¹ ط§ظ„ط¨ظٹط§ظ†ط§طھ ط§ظ„ط§ظپطھط±ط§ط¶ظٹط© ط¨ظ†ط¬ط§ط­');
+  console.log('تم حذف جميع البيانات الافتراضية بنجاح');
 }
 

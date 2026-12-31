@@ -65,9 +65,14 @@ export default function Users() {
     void loadUsers();
   });
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMsg('');
+    setIsSubmitting(true);
     try {
       const payload = {
         ...formData,
@@ -88,6 +93,8 @@ export default function Users() {
     } catch (err: any) {
       console.error(err);
       setErrorMsg(err.message || 'حدث خطأ أثناء حفظ المستخدم. تأكد من إدخال البيانات بشكل صحيح.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -134,6 +141,8 @@ export default function Users() {
   };
 
   const toggleUserStatus = async (user: User) => {
+    if (togglingUserId === user.id) return;
+    setTogglingUserId(user.id);
     try {
       const nextActive = !user.isActive;
       await toggleUserStatusApi(user.id, nextActive);
@@ -141,6 +150,8 @@ export default function Users() {
       showToast(nextActive ? 'تم تفعيل حساب المستخدم بنجاح' : 'تم تعطيل حساب المستخدم بنجاح', 'success');
     } catch (err: any) {
       showToast(err?.message || 'تعذر تحديث حالة المستخدم.', 'error');
+    } finally {
+      setTogglingUserId(null);
     }
   };
 
@@ -499,9 +510,10 @@ export default function Users() {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-[#1e40af] text-white rounded-lg hover:bg-[#1d4ed8] transition-colors font-bold shadow-2xs cursor-pointer"
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2 bg-[#1e40af] text-white rounded-lg hover:bg-[#1d4ed8] transition-colors font-bold shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {editingUser ? 'تحديث' : 'إضافة'}
+                  {isSubmitting ? 'جاري الحفظ...' : editingUser ? 'تحديث' : 'إضافة'}
                 </button>
               </div>
             </form>

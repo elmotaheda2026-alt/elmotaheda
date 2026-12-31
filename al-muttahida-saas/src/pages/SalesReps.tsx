@@ -73,8 +73,12 @@ export default function SalesReps() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showModal]);
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       if (editingRep) {
         await updateSalesRep(editingRep.id, formData);
@@ -89,6 +93,8 @@ export default function SalesReps() {
       resetForm();
     } catch (err: any) {
       showToast(err?.message || 'تعذر حفظ بيانات المندوب.', 'error');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -430,8 +436,12 @@ export default function SalesReps() {
                 <button type="button" onClick={() => { setShowModal(false); setEditingRep(null); }} className="flex-1 px-4 py-2 border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-bold">
                   إلغاء
                 </button>
-                <button type="submit" className="flex-1 px-4 py-2 bg-[#1e40af] text-white rounded-lg hover:bg-[#1d4ed8] text-sm font-bold shadow-2xs cursor-pointer">
-                  {editingRep ? 'تحديث' : 'إضافة'}
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2 bg-[#1e40af] text-white rounded-lg hover:bg-[#1d4ed8] text-sm font-bold shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSubmitting ? 'جاري الحفظ...' : editingRep ? 'تحديث' : 'إضافة'}
                 </button>
               </div>
             </form>

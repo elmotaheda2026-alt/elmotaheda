@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { dbPromise } from '../db.js';
 import { requireAdmin, requireAuth, requirePermission } from '../middleware/auth.js';
+import { computeUnifiedProfitLedger } from '../financialEngine.js';
 
 const router = Router();
 router.use(requireAuth, requirePermission('reports:read'));
@@ -108,8 +109,10 @@ router.get('/collection-rate', async (req, res, next) => {
     const collected = await db.get<{ total: number }>(
       `SELECT COALESCE(SUM(p.amount),0) as total
      FROM payments p
+     LEFT JOIN sales s ON s.id = p.sale_id
      WHERE p.type='in'
        AND p.status='posted'
+       AND COALESCE(s.status, '') <> 'cancelled'
        AND NOT (COALESCE(p.affects_customer_balance, 1) = 0 AND p.description LIKE N'تحصيل غرامة%')
        AND (p.sale_id IS NOT NULL OR p.reference_type='sale' OR p.invoice_number IS NOT NULL)
        ${payFilter.clause}`,
@@ -193,47 +196,14 @@ function calculateMonthSpan(startDate: string | null, endDate: string | null) {
   return Math.max(1, inclusiveDays / 30.44);
 }
 
-router.get('/dashboard/metrics', async (req, res, next) => {
-  try {
-  const startDate = req.query.startDate ? String(req.query.startDate) : null;
-  const endDate = req.query.endDate ? String(req.query.endDate) : null;
-  const salesPeriod = buildDateFilter('s.date', startDate, endDate);
-  const expensePeriod = buildDateFilter('date', startDate, endDate);
-  const paymentPeriod = buildDateFilter('p.date', startDate, endDate);
-  const db = await dbPromise;
-
-  const saleCostCte = `
-    WITH sale_costs AS (
-      SELECT
-        s.id,
-        s.invoice_number,
-        s.status,
-        s.date,
-        s.total,
-        s.paid,
-        s.remaining,
-        CASE WHEN s.status = 'settled_early' THEN s.paid ELSE s.total END AS eff_total,
-        COUNT(si.id) AS item_count,
-        COALESCE(SUM(
-          si.quantity * COALESCE(si.unit_price, 0) *
-          (1.0 - (CASE WHEN COALESCE(si.discount, 0) < 0 THEN 0 WHEN COALESCE(si.discount, 0) > 100 THEN 100 ELSE COALESCE(si.discount, 0) END) / 100.0)
-        ), 0) AS cash_base,
-        CASE
-          WHEN COUNT(si.id) > 0
-            THEN SUM(si.quantity * COALESCE(NULLIF(si.unit_cost, 0), pr.purchase_price, 0))
-          WHEN COALESCE(s.subtotal, 0) > 0
-            THEN COALESCE(s.subtotal, 0)
-          ELSE (CASE WHEN s.status = 'settled_early' THEN s.paid ELSE s.total END)
-        END AS sale_cost
-      FROM sales s
-      LEFT JOIN sale_items si ON si.sale_id = s.id
-      LEFT JOIN products pr ON pr.id = si.product_id
-      WHERE s.status <> 'cancelled'
-      GROUP BY s.id, s.invoice_number, s.status, s.date, s.total, s.paid, s.remaining, s.subtotal
-    )
-  `;
+async function buildUnifiedDashboardMetrics(db: Awaited<typeof dbPromise>, startDate: string | null, endDate: string | null) {
+  const cleanStart = startDate ? startDate.slice(0, 10) : null;
+  const cleanEnd = endDate ? endDate.slice(0, 10) : null;
+  const salesPeriod = buildDateFilter('s.date', cleanStart, cleanEnd);
+  const paymentPeriod = buildDateFilter('p.date', cleanStart, cleanEnd);
 
   const [
+    unified,
     settings,
     cashIn,
     cashOut,
@@ -243,18 +213,15 @@ router.get('/dashboard/metrics', async (req, res, next) => {
     subscribedCapital,
     capitalDeposits,
     capitalWithdrawals,
-    periodSalesSummary,
-    periodExpenses,
-    allTimeSalesSummary,
-    allTimeExpenses,
-    realizedCashSummary,
     profitWithdrawals,
     standaloneExpenses,
     allTimeCashPenalties,
     allTimeCancelledRetainedFees,
     periodCashPenalties,
     periodCancelledRetainedFees,
+    countsRow,
   ] = await Promise.all([
+    computeUnifiedProfitLedger(db, cleanStart, cleanEnd),
     db.get<{
       baseline_capital: number;
       starting_cash_balance: number;
@@ -270,67 +237,6 @@ router.get('/dashboard/metrics', async (req, res, next) => {
     db.get<MetricRow>('SELECT COALESCE(SUM(capital),0) AS total FROM shareholders'),
     db.get<MetricRow>("SELECT COALESCE(SUM(amount),0) AS total FROM shareholder_transactions WHERE type = 'capital_deposit'"),
     db.get<MetricRow>("SELECT COALESCE(SUM(amount),0) AS total FROM shareholder_transactions WHERE type = 'capital_withdrawal'"),
-    db.get<{ gross_sales: number; eff_sales: number; early_discounts: number; cogs: number; warehouse_profit: number }>(
-      `${saleCostCte}
-       SELECT
-         COALESCE(SUM(total), 0) AS gross_sales,
-         COALESCE(SUM(eff_total), 0) AS eff_sales,
-         COALESCE(SUM(total - eff_total), 0) AS early_discounts,
-         COALESCE(SUM(sale_cost), 0) AS cogs,
-         COALESCE(SUM(
-           CASE
-             WHEN eff_total <= sale_cost THEN 0
-             ELSE
-               CASE
-                 WHEN (CASE WHEN item_count > 0 THEN (CASE WHEN cash_base < total THEN cash_base ELSE total END) ELSE sale_cost END) <= sale_cost THEN 0
-                 WHEN ((CASE WHEN item_count > 0 THEN (CASE WHEN cash_base < total THEN cash_base ELSE total END) ELSE sale_cost END) - sale_cost) < (eff_total - sale_cost)
-                   THEN ((CASE WHEN item_count > 0 THEN (CASE WHEN cash_base < total THEN cash_base ELSE total END) ELSE sale_cost END) - sale_cost)
-                 ELSE (eff_total - sale_cost)
-               END
-           END
-         ), 0) AS warehouse_profit
-       FROM sale_costs s
-       WHERE 1 = 1${salesPeriod.clause}`,
-      ...salesPeriod.args,
-    ),
-    db.get<MetricRow>(`SELECT COALESCE(SUM(amount),0) AS total FROM expenses WHERE 1 = 1${expensePeriod.clause}`, ...expensePeriod.args),
-    db.get<{ eff_sales: number; cogs: number; deferred_profits: number }>(
-      `${saleCostCte}
-       SELECT
-         COALESCE(SUM(eff_total), 0) AS eff_sales,
-         COALESCE(SUM(sale_cost), 0) AS cogs,
-         COALESCE(SUM(
-           CASE
-             WHEN remaining > 0 AND eff_total > 0 AND eff_total > sale_cost
-               THEN remaining * ((eff_total - sale_cost) / eff_total)
-             ELSE 0
-           END
-         ), 0) AS deferred_profits
-       FROM sale_costs`,
-    ),
-    db.get<MetricRow>('SELECT COALESCE(SUM(amount),0) AS total FROM expenses'),
-    db.get<{ cash_collected: number; realized_margin: number }>(
-      `${saleCostCte}
-       SELECT
-         COALESCE(SUM(p.amount), 0) AS cash_collected,
-         COALESCE(SUM(
-           CASE
-             WHEN sc.id IS NOT NULL AND sc.eff_total > 0
-               THEN p.amount * ((sc.eff_total - sc.sale_cost) / sc.eff_total)
-             ELSE 0
-           END
-         ), 0) AS realized_margin
-       FROM payments p
-       LEFT JOIN sale_costs sc
-         ON sc.id = p.sale_id
-         OR (p.sale_id IS NULL AND p.invoice_number IS NOT NULL AND sc.invoice_number = p.invoice_number)
-       WHERE p.type = 'in'
-         AND p.status = 'posted'
-         AND NOT (COALESCE(p.affects_customer_balance, 1) = 0 AND p.description LIKE N'تحصيل غرامة%')
-         AND (p.sale_id IS NOT NULL OR p.reference_type = 'sale' OR p.invoice_number IS NOT NULL)
-         ${paymentPeriod.clause}`,
-      ...paymentPeriod.args,
-    ),
     db.get<MetricRow>("SELECT COALESCE(SUM(amount),0) AS total FROM shareholder_transactions WHERE type = 'profit_withdrawal'"),
     db.get<MetricRow>(`
       SELECT COALESCE(SUM(e.amount), 0) AS total
@@ -370,20 +276,34 @@ router.get('/dashboard/metrics', async (req, res, next) => {
        WHERE s.status = 'cancelled' AND s.paid > 0${salesPeriod.clause}`,
       ...salesPeriod.args,
     ),
+    db.get<{
+      total_customers: number;
+      total_products: number;
+      total_suppliers: number;
+      pending_installments: number;
+      overdue_installments: number;
+    }>(`
+      SELECT
+        (SELECT COUNT(*) FROM customers) AS total_customers,
+        (SELECT COUNT(*) FROM products) AS total_products,
+        (SELECT COUNT(*) FROM suppliers) AS total_suppliers,
+        (SELECT COUNT(*) FROM installment_schedules WHERE status NOT IN ('paid', 'settled_early')) AS pending_installments,
+        (SELECT COUNT(*) FROM installment_schedules WHERE status NOT IN ('paid', 'settled_early') AND TRY_CONVERT(DATE, due_date) < CAST(GETDATE() AS DATE)) AS overdue_installments
+    `),
   ]);
 
   const subscribedCapitalValue = money(subscribedCapital?.total);
   const postedCapitalValue = money((capitalDeposits?.total || 0) - (capitalWithdrawals?.total || 0));
-  const baselineCapital = money(settings?.baseline_capital || 8500000);
-  const startingCashBalance = money(settings?.starting_cash_balance || 0);
-  const startingReceivables = money(settings?.starting_receivables || 0);
-  const startingPayables = money(settings?.starting_payables || 0);
-  const startingInventoryValue = money(settings?.starting_inventory_value || 0);
+  const baselineCapital = money(settings?.baseline_capital ?? 0);
+  const startingCashBalance = money(settings?.starting_cash_balance ?? 0);
+  const startingReceivables = money(settings?.starting_receivables ?? 0);
+  const startingPayables = money(settings?.starting_payables ?? 0);
+  const startingInventoryValue = money(settings?.starting_inventory_value ?? 0);
   const paidInCapital = subscribedCapitalValue > 0 ? subscribedCapitalValue : postedCapitalValue > 0 ? postedCapitalValue : baselineCapital;
   const capitalSource = subscribedCapitalValue > 0 ? 'shareholders' : postedCapitalValue > 0 ? 'posted_capital_transactions' : 'system_baseline';
   const allTimeOtherOperatingIncome = money((allTimeCashPenalties?.total || 0) + (allTimeCancelledRetainedFees?.total || 0));
   const periodOtherOperatingIncome = money((periodCashPenalties?.total || 0) + (periodCancelledRetainedFees?.total || 0));
-  const allTimeNetProfit = money((allTimeSalesSummary?.eff_sales || 0) + allTimeOtherOperatingIncome - (allTimeSalesSummary?.cogs || 0) - (allTimeExpenses?.total || 0));
+  const allTimeNetProfit = money(unified.allTimeEffectiveRevenue + allTimeOtherOperatingIncome - unified.allTimeCogs - unified.allTimeExpenses);
   const retainedEarnings = money(allTimeNetProfit - (profitWithdrawals?.total || 0));
   const shareholdersEquity = money(paidInCapital + retainedEarnings);
   const cashInSafe = money(startingCashBalance + (cashIn?.total || 0) - (cashOut?.total || 0) - (standaloneExpenses?.total || 0));
@@ -394,160 +314,180 @@ router.get('/dashboard/metrics', async (req, res, next) => {
   const totalLiabilities = totalSuppliersBalance;
   const totalEquity = shareholdersEquity;
   const accountingVariance = money(totalAssets - (totalLiabilities + totalEquity));
-  const monthSpan = calculateMonthSpan(startDate, endDate);
+  const monthSpan = calculateMonthSpan(cleanStart, cleanEnd);
 
-  const periodGrossSales = money(periodSalesSummary?.gross_sales);
-  const periodEffSales = money(periodSalesSummary?.eff_sales);
-  const periodEarlySettlementDiscounts = money(periodSalesSummary?.early_discounts);
-  const periodCogs = money(periodSalesSummary?.cogs);
-  const periodGrossProfit = money(periodEffSales - periodCogs);
-  const periodWarehouseProfit = money(periodSalesSummary?.warehouse_profit);
-  const periodFinancingProfit = money(Math.max(0, periodGrossProfit - periodWarehouseProfit));
-  const periodExpensesTotal = money(periodExpenses?.total);
-  const periodOperatingNetProfit = money(periodGrossProfit + periodOtherOperatingIncome - periodExpensesTotal);
-  const realizedCashCollections = money(realizedCashSummary?.cash_collected);
-  const realizedSaleMargin = money(realizedCashSummary?.realized_margin);
-  const realizedNetProfit = money(realizedSaleMargin - periodExpensesTotal);
+  const periodOperatingNetProfit = money(unified.accrualGrossProfit + periodOtherOperatingIncome - unified.totalExpenses);
 
-  return res.json({
-    capital: paidInCapital,
-    capitalSource,
-    baselineCapital,
-    cashInSafe,
-    inventoryValue,
-    totalCustomersBalance,
-    totalSuppliersBalance,
-    openingBalances: {
-      startingCashBalance,
-      startingReceivables,
-      startingPayables,
-      startingInventoryValue,
+  return {
+    metrics: {
+      capital: paidInCapital,
+      capitalSource,
+      baselineCapital,
+      cashInSafe,
+      inventoryValue,
+      totalCustomersBalance,
+      totalSuppliersBalance,
+      openingBalances: {
+        startingCashBalance,
+        startingReceivables,
+        startingPayables,
+        startingInventoryValue,
+        baselineCapital,
+      },
+      retainedEarnings,
+      allTimeNetProfit,
+      shareholdersEquity,
+      totalAssets,
+      totalLiabilities,
+      totalEquity,
+      accountingVariance,
+      isBalanced: Math.abs(accountingVariance) <= 0.01,
+      trace: Math.abs(accountingVariance) <= 0.01 ? [] : [
+        { account: 'cash_in_safe', expectedDriver: 'starting cash + posted payments + shareholder cash movements', amount: cashInSafe },
+        { account: 'inventory_at_cost', expectedDriver: 'starting inventory + products.quantity * products.purchase_price', amount: inventoryValue },
+        { account: 'receivables', expectedDriver: 'starting receivables + customers.balance', amount: totalCustomersBalance },
+        { account: 'payables', expectedDriver: 'starting payables + suppliers.balance', amount: totalSuppliersBalance },
+        { account: 'paid_in_capital', expectedDriver: capitalSource, amount: paidInCapital },
+        { account: 'retained_earnings', expectedDriver: 'all-time effective sales - COGS - expenses', amount: retainedEarnings },
+      ],
+      periodGrossSales: unified.totalContractGrossRevenue,
+      periodEarlySettlementDiscounts: unified.totalEarlySettlementDiscounts,
+      periodSales: unified.totalEffectiveRevenue,
+      periodCostOfGoodsSold: unified.totalCogs,
+      periodGrossProfit: unified.accrualGrossProfit,
+      periodWarehouseProfit: unified.accrualWarehouseProfit,
+      periodFinancingProfit: unified.accrualFinancingProfit,
+      periodOperatingNetProfit,
+      periodExpenses: unified.totalExpenses,
+      financingExpenses: unified.financingExpenses,
+      warehouseExpenses: unified.warehouseExpenses,
+      allTimeExpenses: unified.allTimeExpenses,
+      monthlyAverageExpenses: money(unified.totalExpenses / monthSpan),
+      expenseMonthSpan: Number(monthSpan.toFixed(4)),
+      realizedCashCollections: unified.periodCashCollections,
+      realizedSaleMargin: unified.realizedGrossProfit,
+      realizedFinancingProfit: unified.realizedFinancingProfit,
+      realizedWarehouseProfit: unified.realizedWarehouseProfit,
+      financingNetProfit: unified.financingNetProfit,
+      warehouseNetProfit: unified.warehouseNetProfit,
+      realizedProfits: unified.realizedNetProfit,
+      deferredProfits: unified.deferredProfits,
+      warehouseProfit: unified.accrualWarehouseProfit,
+      totalCustomers: Number(countsRow?.total_customers || 0),
+      totalProducts: Number(countsRow?.total_products || 0),
+      totalSuppliers: Number(countsRow?.total_suppliers || 0),
+      pendingInstallments: Number(countsRow?.pending_installments || 0),
+      overdueInstallments: Number(countsRow?.overdue_installments || 0),
     },
-    retainedEarnings,
-    allTimeNetProfit,
-    shareholdersEquity,
-    totalAssets,
-    totalLiabilities,
-    totalEquity,
-    accountingVariance,
-    isBalanced: Math.abs(accountingVariance) <= 0.01,
-    trace: Math.abs(accountingVariance) <= 0.01 ? [] : [
-      { account: 'cash_in_safe', expectedDriver: 'starting cash + posted payments + shareholder cash movements', amount: cashInSafe },
-      { account: 'inventory_at_cost', expectedDriver: 'starting inventory + products.quantity * products.purchase_price', amount: inventoryValue },
-      { account: 'receivables', expectedDriver: 'starting receivables + customers.balance', amount: totalCustomersBalance },
-      { account: 'payables', expectedDriver: 'starting payables + suppliers.balance', amount: totalSuppliersBalance },
-      { account: 'paid_in_capital', expectedDriver: capitalSource, amount: paidInCapital },
-      { account: 'retained_earnings', expectedDriver: 'all-time effective sales - COGS - expenses', amount: retainedEarnings },
-    ],
-    periodGrossSales,
-    periodEarlySettlementDiscounts,
-    periodSales: periodEffSales,
-    periodCostOfGoodsSold: periodCogs,
-    periodGrossProfit,
-    periodWarehouseProfit,
-    periodFinancingProfit,
-    periodOperatingNetProfit,
-    periodExpenses: periodExpensesTotal,
-    monthlyAverageExpenses: money(periodExpensesTotal / monthSpan),
-    expenseMonthSpan: Number(monthSpan.toFixed(4)),
-    realizedCashCollections,
-    realizedSaleMargin,
-    realizedProfits: realizedNetProfit,
-    deferredProfits: money(allTimeSalesSummary?.deferred_profits || 0),
-    warehouseProfit: periodWarehouseProfit,
-  });
+    rawCacheFields: {
+      cashIn: money(cashIn?.total || 0),
+      cashOut: money((cashOut?.total || 0) + (standaloneExpenses?.total || 0)),
+      inventory: money(inventory?.total || 0),
+      receivables: money(customers?.total || 0),
+      payables: money(suppliers?.total || 0),
+      subscribedCapital: subscribedCapitalValue,
+      capitalDeposits: money(capitalDeposits?.total || 0),
+      capitalWithdrawals: money(capitalWithdrawals?.total || 0),
+      allTimeSales: unified.allTimeEffectiveRevenue,
+      allTimeCogs: unified.allTimeCogs,
+      allTimeExpenses: unified.allTimeExpenses,
+      realizedCashTotal: unified.periodCashCollections,
+      warehouseProfit: unified.allTimeAccrualWarehouseProfit,
+      totalCustomers: Number(countsRow?.total_customers || 0),
+      totalProducts: Number(countsRow?.total_products || 0),
+      totalSuppliers: Number(countsRow?.total_suppliers || 0),
+      pendingInstallments: Number(countsRow?.pending_installments || 0),
+      overdueInstallments: Number(countsRow?.overdue_installments || 0),
+    },
+  };
+}
+
+async function syncDashboardMetricsCache(db: Awaited<typeof dbPromise>, raw: Awaited<ReturnType<typeof buildUnifiedDashboardMetrics>>['rawCacheFields']) {
+  try {
+    await db.run(
+      `MERGE dashboard_metrics_cache AS target
+       USING (SELECT 1 AS id) AS source ON target.id = source.id
+       WHEN MATCHED THEN UPDATE SET
+         cash_in_total = ?,
+         cash_out_total = ?,
+         inventory_value = ?,
+         customer_receivables = ?,
+         supplier_payables = ?,
+         subscribed_capital = ?,
+         capital_deposits = ?,
+         capital_withdrawals = ?,
+         all_time_sales = ?,
+         all_time_cogs = ?,
+         all_time_expenses = ?,
+         realized_cash_total = ?,
+         warehouse_profit = ?,
+         total_customers = ?,
+         total_products = ?,
+         total_suppliers = ?,
+         pending_installments = ?,
+         overdue_installments = ?,
+         last_refreshed_at = GETUTCDATE()
+       WHEN NOT MATCHED THEN INSERT (
+         id, cash_in_total, cash_out_total, inventory_value,
+         customer_receivables, supplier_payables, subscribed_capital,
+         capital_deposits, capital_withdrawals, all_time_sales,
+         all_time_cogs, all_time_expenses, realized_cash_total, warehouse_profit,
+         total_customers, total_products, total_suppliers,
+         pending_installments, overdue_installments, last_refreshed_at
+       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETUTCDATE());`,
+      raw.cashIn, raw.cashOut, raw.inventory, raw.receivables, raw.payables,
+      raw.subscribedCapital, raw.capitalDeposits, raw.capitalWithdrawals,
+      raw.allTimeSales, raw.allTimeCogs, raw.allTimeExpenses, raw.realizedCashTotal, raw.warehouseProfit,
+      raw.totalCustomers, raw.totalProducts, raw.totalSuppliers, raw.pendingInstallments, raw.overdueInstallments,
+      raw.cashIn, raw.cashOut, raw.inventory, raw.receivables, raw.payables,
+      raw.subscribedCapital, raw.capitalDeposits, raw.capitalWithdrawals,
+      raw.allTimeSales, raw.allTimeCogs, raw.allTimeExpenses, raw.realizedCashTotal, raw.warehouseProfit,
+      raw.totalCustomers, raw.totalProducts, raw.totalSuppliers, raw.pendingInstallments, raw.overdueInstallments,
+    );
+  } catch {
+    // Non-fatal cache sync error
+  }
+}
+
+router.get('/dashboard/metrics', async (req, res, next) => {
+  try {
+    const startDate = req.query.startDate ? String(req.query.startDate) : null;
+    const endDate = req.query.endDate ? String(req.query.endDate) : null;
+    const db = await dbPromise;
+    const { metrics, rawCacheFields } = await buildUnifiedDashboardMetrics(db, startDate, endDate);
+    if (!startDate && !endDate) {
+      void syncDashboardMetricsCache(db, rawCacheFields);
+    }
+    return res.json(metrics);
   } catch (err) {
     return next(err);
   }
 });
 
-// ── Cached Dashboard Metrics (fast boot endpoint — reads 1 row) ─────────
-
-function mapCacheToResponse(cache: any, opening?: {
-  baseline_capital?: number;
-  starting_cash_balance?: number;
-  starting_receivables?: number;
-  starting_payables?: number;
-  starting_inventory_value?: number;
-}, profitWithdrawalsTotal = 0) {
-  const m = (v: unknown) => Number(Number(v || 0).toFixed(2));
-  const startingCash = m(opening?.starting_cash_balance);
-  const startingRec = m(opening?.starting_receivables);
-  const startingPay = m(opening?.starting_payables);
-  const startingInv = m(opening?.starting_inventory_value);
-  const baselineCapital = m(opening?.baseline_capital) > 0 ? m(opening?.baseline_capital) : 8500000;
-  const profitWithdrawals = m(profitWithdrawalsTotal);
-  const cashInSafe = m(startingCash + Number(cache.cash_in_total) - Number(cache.cash_out_total));
-  const inventoryValue = m(startingInv + Number(cache.inventory_value));
-  const totalCustomersBalance = m(startingRec + Number(cache.customer_receivables));
-  const totalSuppliersBalance = m(startingPay + Number(cache.supplier_payables));
-  const subscribedCapital = m(cache.subscribed_capital);
-  const postedCapital = m(Number(cache.capital_deposits) - Number(cache.capital_withdrawals));
-  const paidInCapital = subscribedCapital > 0 ? subscribedCapital : postedCapital > 0 ? postedCapital : baselineCapital;
-  const capitalSource = subscribedCapital > 0 ? 'shareholders' : postedCapital > 0 ? 'posted_capital_transactions' : 'system_baseline';
-  const allTimeNetProfit = m(Number(cache.all_time_sales) - Number(cache.all_time_cogs) - Number(cache.all_time_expenses));
-  const retainedEarnings = m(allTimeNetProfit - profitWithdrawals);
-  const totalAssets = m(cashInSafe + inventoryValue + totalCustomersBalance);
-  const totalLiabilities = totalSuppliersBalance;
-  const totalEquity = m(paidInCapital + retainedEarnings);
-
-  return {
-    capital: paidInCapital,
-    capitalSource,
-    cashInSafe,
-    inventoryValue,
-    totalCustomersBalance,
-    totalSuppliersBalance,
-    retainedEarnings,
-    allTimeNetProfit,
-    shareholdersEquity: totalEquity,
-    totalAssets,
-    totalLiabilities,
-    totalEquity,
-    accountingVariance: m(totalAssets - (totalLiabilities + totalEquity)),
-    isBalanced: Math.abs(totalAssets - (totalLiabilities + totalEquity)) <= 0.01,
-    warehouseProfit: m(cache.warehouse_profit || 0),
-    totalCustomers: cache.total_customers,
-    totalProducts: cache.total_products,
-    totalSuppliers: cache.total_suppliers,
-    pendingInstallments: cache.pending_installments,
-    overdueInstallments: cache.overdue_installments,
-    lastRefreshedAt: cache.last_refreshed_at,
-    isCached: true,
-  };
-}
-
+// ── Dashboard Metrics (Unified — refreshes cache row so stale zeros can never be served) ──
 router.get('/dashboard/metrics-cached', async (_req, res) => {
   try {
     const db = await dbPromise;
-
-    let cache = await db.get<any>('SELECT * FROM dashboard_metrics_cache WHERE id = 1');
-    if (!cache) {
-      // Cache miss — refresh and return
-      await db.run('EXEC sp_refresh_dashboard_metrics');
-      cache = await db.get<any>('SELECT * FROM dashboard_metrics_cache WHERE id = 1');
-      if (!cache) return res.status(500).json({ message: 'Failed to compute metrics' });
-    }
-
-    const [opening, profitWithdrawalsRow] = await Promise.all([
-      db.get<any>(
-        'SELECT TOP 1 baseline_capital, starting_cash_balance, starting_receivables, starting_payables, starting_inventory_value FROM settings',
-      ),
-      db.get<MetricRow>("SELECT COALESCE(SUM(amount),0) AS total FROM shareholder_transactions WHERE type = 'profit_withdrawal'"),
-    ]);
-    return res.json(mapCacheToResponse(cache, opening, Number(profitWithdrawalsRow?.total || 0)));
+    const { metrics, rawCacheFields } = await buildUnifiedDashboardMetrics(db, null, null);
+    await syncDashboardMetricsCache(db, rawCacheFields);
+    return res.json({
+      ...metrics,
+      lastRefreshedAt: new Date().toISOString(),
+      isCached: false,
+    });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
   }
 });
 
-// POST /reports/dashboard/refresh-cache — Force refresh the dashboard cache
+// POST /reports/dashboard/refresh-cache — Refresh cache from unified engine
 router.post('/dashboard/refresh-cache', requireAdmin, async (_req, res) => {
   try {
     const db = await dbPromise;
-    await db.run('EXEC sp_refresh_dashboard_metrics');
-    const cache = await db.get<any>('SELECT * FROM dashboard_metrics_cache WHERE id = 1');
-    return res.json({ message: 'Cache refreshed', lastRefreshedAt: cache?.last_refreshed_at });
+    const { rawCacheFields } = await buildUnifiedDashboardMetrics(db, null, null);
+    await syncDashboardMetricsCache(db, rawCacheFields);
+    const cache = await db.get<any>('SELECT last_refreshed_at FROM dashboard_metrics_cache WHERE id = 1');
+    return res.json({ message: 'Cache refreshed', lastRefreshedAt: cache?.last_refreshed_at || new Date().toISOString() });
   } catch (error: any) {
     return res.status(500).json({ message: error.message || 'Database error' });
   }

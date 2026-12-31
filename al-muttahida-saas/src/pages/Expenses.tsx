@@ -94,17 +94,27 @@ export default function Expenses() {
 
   const [formData, setFormData] = useState<{
     category: string;
+    costCenter: 'financing' | 'warehouse';
     description: string;
     amount: number;
     date: string;
     channel: TreasuryChannel;
   }>({
     category: '',
+    costCenter: 'financing',
     description: '',
     amount: 0,
     date: formatLocalDate(new Date()),
     channel: 'cash',
   });
+
+  const resolveExpenseScope = (expense: Expense): 'financing' | 'warehouse' => {
+    if (expense.costCenter === 'warehouse' || expense.costCenter === 'financing') {
+      return expense.costCenter;
+    }
+    const cat = String(expense.category || '').trim();
+    return cat.includes('مخزن') || cat.includes('مخازن') ? 'warehouse' : 'financing';
+  };
 
   const loadData = async (silent = false) => {
     if (isApiMode()) {
@@ -184,7 +194,7 @@ export default function Expenses() {
 
   const openAddModal = () => {
     setEditingExpense(null);
-    setFormData({ category: '', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
+    setFormData({ category: '', costCenter: 'financing', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
     setShowModal(true);
   };
 
@@ -192,6 +202,7 @@ export default function Expenses() {
     setEditingExpense(expense);
     setFormData({
       category: expense.category || '',
+      costCenter: resolveExpenseScope(expense),
       description: expense.description || '',
       amount: Number(expense.amount || 0),
       date: toYMD(expense.date) || formatLocalDate(new Date()),
@@ -203,7 +214,7 @@ export default function Expenses() {
   const closeExpenseModal = () => {
     setShowModal(false);
     setEditingExpense(null);
-    setFormData({ category: '', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
+    setFormData({ category: '', costCenter: 'financing', description: '', amount: 0, date: formatLocalDate(new Date()), channel: 'cash' });
   };
 
   const handlePrintVoucher = async (expense: Expense) => {
@@ -238,7 +249,7 @@ export default function Expenses() {
           </div>
           <div class="grid">
             <div class="box"><div class="label">التاريخ</div><div class="val">${escapeHtml(formatDateDisplay(expense.date))}</div></div>
-            <div class="box"><div class="label">التصنيف</div><div class="val">${escapeHtml(expense.category)}</div></div>
+            <div class="box"><div class="label">التصنيف / مركز التكلفة</div><div class="val">${escapeHtml(expense.category)} (${resolveExpenseScope(expense) === 'warehouse' ? 'المخزن — خاص بالمؤسس' : 'التمويل والتشغيل'})</div></div>
             <div class="box"><div class="label">المبلغ المصروف</div><div class="val" style="color:#b91c1c;">${escapeHtml(formatCurrency(expense.amount))}</div></div>
             <div class="box"><div class="label">طريقة الصرف / الخزنة</div><div class="val">${escapeHtml(channelMeta.label)}</div></div>
             <div class="box" style="grid-column: span 2;"><div class="label">سُجل بواسطة</div><div class="val">${escapeHtml(expense.createdBy || user?.name || '-')}</div></div>
@@ -270,6 +281,7 @@ export default function Expenses() {
     try {
       const payload = {
         category: formData.category,
+        costCenter: formData.costCenter,
         description: formData.description,
         amount: formData.amount,
         date: formData.date,
@@ -581,6 +593,7 @@ export default function Expenses() {
           ) : (
             filteredExpenses.map((expense) => {
               const channelMeta = getPaymentChannelMeta(expense.channel);
+              const scope = resolveExpenseScope(expense);
               return (
               <div key={`mob-exp-${expense.id}`} className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs space-y-2">
                 <div className="flex items-start justify-between gap-2">
@@ -588,6 +601,15 @@ export default function Expenses() {
                     <div className="flex items-center gap-1.5 flex-wrap mb-1">
                       <span className="inline-block px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[11px] font-bold">
                         {expense.category}
+                      </span>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          scope === 'warehouse'
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {scope === 'warehouse' ? 'المخزن (مؤسس)' : 'تمويل'}
                       </span>
                       <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold border ${channelMeta.badgeClass}`}>
                         {channelMeta.label}
@@ -660,11 +682,23 @@ export default function Expenses() {
               ) : (
                 filteredExpenses.map(expense => {
                   const channelMeta = getPaymentChannelMeta(expense.channel);
+                  const scope = resolveExpenseScope(expense);
                   return (
                   <tr key={expense.id} className="hover:bg-slate-50 transition-colors print:hover:bg-transparent print:break-inside-avoid">
                     <td className="py-2.5 px-4 text-xs md:text-sm text-slate-600 font-mono">{formatDateDisplay(expense.date)}</td>
                     <td className="py-2.5 px-4">
-                      <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-semibold">{expense.category}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-semibold">{expense.category}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                            scope === 'warehouse'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {scope === 'warehouse' ? 'المخزن (مؤسس)' : 'تمويل'}
+                        </span>
+                      </div>
                     </td>
                     <td className="py-2.5 px-4 text-xs md:text-sm text-slate-800 font-bold">{expense.description}</td>
                     <td className="py-2.5 px-4">
@@ -750,7 +784,15 @@ export default function Expenses() {
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">التصنيف</label>
                 <select
                   value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                  onChange={(e) => {
+                    const nextCategory = e.target.value;
+                    const isWhCat = nextCategory.includes('مخزن') || nextCategory.includes('مخازن');
+                    setFormData({
+                      ...formData,
+                      category: nextCategory,
+                      costCenter: isWhCat ? 'warehouse' : formData.costCenter,
+                    });
+                  }}
                   className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs md:text-sm font-bold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 hover:border-slate-300 transition-all cursor-pointer"
                   required
                 >
@@ -759,11 +801,42 @@ export default function Expenses() {
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
-                {formData.category === 'مصاريف مخزن' && (
-                  <p className="mt-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
-                    مصاريف المخزن تُخصم من خزينة وصافي ربح الشركة ومن أرباح المخزن/المؤسسين فقط، ولا تُخصم من المستثمرين غير المشاركين في أرباح المخزن.
-                  </p>
-                )}
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">مركز التكلفة / نطاق المصروف</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, costCenter: 'financing' })}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer text-center ${
+                      formData.costCenter === 'financing'
+                        ? 'border-blue-600 bg-blue-50 text-blue-800 ring-2 ring-blue-100'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    تمويل / تشغيل عام (مشترك)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, costCenter: 'warehouse' })}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer text-center ${
+                      formData.costCenter === 'warehouse'
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-100'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    المخزن (خاص بالمؤسس فقط)
+                  </button>
+                </div>
+                <p className={`mt-1.5 text-[11px] font-bold rounded-lg px-2.5 py-1.5 leading-relaxed border ${
+                  formData.costCenter === 'warehouse'
+                    ? 'text-indigo-700 bg-indigo-50 border-indigo-200/80'
+                    : 'text-slate-600 bg-slate-50 border-slate-200/80'
+                }`}>
+                  {formData.costCenter === 'warehouse'
+                    ? 'مصروف المخزن يُخصم بالكامل (100%) من أرباح المخزن وحصة المؤسس فقط، ولا يؤثر مطلقاً على أرباح المستثمرين.'
+                    : 'مصروف التمويل والتشغيل العام يُخصم من صافي ربح التمويل المشترك بين الشركاء والمستثمرين.'}
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">الوصف / البيان</label>

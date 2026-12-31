@@ -373,6 +373,10 @@ async function ensureSettingsBackupColumns(db: any) {
       ALTER TABLE shareholders ADD payout_notice_days INT NOT NULL DEFAULT 15;
     IF COL_LENGTH('shareholders', 'next_payout_date') IS NULL
       ALTER TABLE shareholders ADD next_payout_date NVARCHAR(40) NULL;
+    IF COL_LENGTH('shareholders', 'requested_payout_amount') IS NULL
+      ALTER TABLE shareholders ADD requested_payout_amount DECIMAL(18,2) NULL;
+    IF COL_LENGTH('expenses', 'cost_center') IS NULL
+      ALTER TABLE expenses ADD cost_center NVARCHAR(20) NOT NULL DEFAULT 'financing';
     IF COL_LENGTH('reschedule_requests', 'paid_before_reschedule') IS NULL
       ALTER TABLE reschedule_requests ADD paid_before_reschedule DECIMAL(18,2) NOT NULL DEFAULT 0;
     IF COL_LENGTH('reschedule_requests', 'extra_interest_amount') IS NULL

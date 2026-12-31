@@ -15,12 +15,15 @@ import {
   RefreshCw,
   Package,
   Warehouse,
+  CheckCircle2,
+  AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
 import { api, isApiMode } from '../lib/apiClient';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import { DatePicker } from '../components/DatePicker';
 import MonthPickerPopover from '../components/MonthPickerPopover';
-import { formatWholeCurrency } from '../lib/utils';
+import { formatWholeCurrency, formatExactCurrency } from '../lib/utils';
 import { calculateTotalCashBalance } from '../lib/accounting';
 import { getSettings, getPayments, getExpenses, getOpeningBalances } from '../lib/storage';
 import LoadingState from '../components/LoadingState';
@@ -29,10 +32,26 @@ import CurrencyText from '../components/CurrencyText';
 // ─────────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────────
+type BalanceTraceItem = {
+  account: string;
+  expectedDriver: string;
+  amount: number;
+};
+
 type DashboardMetrics = {
+  capital: number;
+  capitalSource: string;
+  baselineCapital: number;
   cashInSafe: number;
+  inventoryValue: number;
   totalCustomersBalance: number;
   totalSuppliersBalance: number;
+  retainedEarnings: number;
+  shareholdersEquity: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  totalEquity: number;
+  trace: BalanceTraceItem[];
   periodGrossSales: number;
   periodEarlySettlementDiscounts: number;
   periodSales: number;
@@ -44,7 +63,14 @@ type DashboardMetrics = {
   warehouseProfit: number;
   realizedCashCollections: number;
   realizedSaleMargin: number;
+  realizedFinancingProfit: number;
+  realizedWarehouseProfit: number;
+  financingExpenses: number;
+  warehouseExpenses: number;
+  financingNetProfit: number;
+  warehouseNetProfit: number;
   realizedProfits: number;
+  deferredProfits: number;
   periodExpenses: number;
   allTimeExpenses: number;
   monthlyAverageExpenses: number;
@@ -110,28 +136,46 @@ function normalizeMetrics(
   computedAllTimeExpenses?: number
 ): DashboardMetrics {
   const cashInSafe = computedCash !== undefined ? computedCash : toNumber(data?.cashInSafe);
+  const accountingVariance = toNumber(data?.accountingVariance);
 
   return {
+    capital: toNumber(data?.capital),
+    capitalSource: String(data?.capitalSource || 'system_baseline'),
+    baselineCapital: toNumber(data?.baselineCapital),
     cashInSafe,
+    inventoryValue: toNumber(data?.inventoryValue),
     totalCustomersBalance: toNumber(data?.totalCustomersBalance),
     totalSuppliersBalance: toNumber(data?.totalSuppliersBalance),
+    retainedEarnings: toNumber(data?.retainedEarnings),
+    shareholdersEquity: toNumber(data?.shareholdersEquity),
+    totalAssets: toNumber(data?.totalAssets),
+    totalLiabilities: toNumber(data?.totalLiabilities),
+    totalEquity: toNumber(data?.totalEquity),
+    trace: Array.isArray(data?.trace) ? data.trace : [],
     periodGrossSales: toNumber(data?.periodGrossSales ?? data?.periodSales),
     periodEarlySettlementDiscounts: toNumber(data?.periodEarlySettlementDiscounts),
     periodSales: toNumber(data?.periodSales),
     periodCostOfGoodsSold: toNumber(data?.periodCostOfGoodsSold),
-    periodGrossProfit: toNumber(data?.periodGrossProfit ?? data?.warehouseProfit),
+    periodGrossProfit: toNumber(data?.periodGrossProfit ?? 0),
     periodWarehouseProfit: toNumber(data?.periodWarehouseProfit),
     periodFinancingProfit: toNumber(data?.periodFinancingProfit),
     periodOperatingNetProfit: toNumber(data?.periodOperatingNetProfit),
     warehouseProfit: toNumber(data?.warehouseProfit),
     realizedCashCollections: toNumber(data?.realizedCashCollections),
     realizedSaleMargin: toNumber(data?.realizedSaleMargin),
+    realizedFinancingProfit: toNumber(data?.realizedFinancingProfit),
+    realizedWarehouseProfit: toNumber(data?.realizedWarehouseProfit),
+    financingExpenses: toNumber(data?.financingExpenses),
+    warehouseExpenses: toNumber(data?.warehouseExpenses),
+    financingNetProfit: toNumber(data?.financingNetProfit),
+    warehouseNetProfit: toNumber(data?.warehouseNetProfit),
     realizedProfits: toNumber(data?.realizedProfits),
+    deferredProfits: toNumber(data?.deferredProfits),
     periodExpenses: toNumber(data?.periodExpenses),
     allTimeExpenses: computedAllTimeExpenses !== undefined ? computedAllTimeExpenses : toNumber(data?.allTimeExpenses),
     monthlyAverageExpenses: toNumber(data?.monthlyAverageExpenses),
-    accountingVariance: toNumber(data?.accountingVariance),
-    isBalanced: Boolean(data?.isBalanced),
+    accountingVariance,
+    isBalanced: data?.isBalanced !== undefined ? Boolean(data.isBalanced) : Math.abs(accountingVariance) <= 0.01,
   };
 }
 
@@ -233,6 +277,11 @@ export default function Accounts() {
     [settings?.currency],
   );
 
+  const formatExact = useCallback(
+    (amount: number) => formatExactCurrency(toNumber(amount), settings?.currency || 'جنيه'),
+    [settings?.currency],
+  );
+
   // ═══════════════════════════════════════════════════════════════
   // UNIFIED LEDGER CALCULATIONS
   // ═══════════════════════════════════════════════════════════════
@@ -242,13 +291,20 @@ export default function Accounts() {
   const grossSales = m ? toNumber(m.periodGrossSales) : 0;
   const earlySettlementDiscounts = m ? toNumber(m.periodEarlySettlementDiscounts) : 0;
   const cogs = m ? toNumber(m.periodCostOfGoodsSold) : 0;
-  const warehouseProfit = m ? toNumber(m.periodGrossProfit || m.warehouseProfit) : 0;
+  const warehouseProfit = m ? toNumber(m.periodGrossProfit ?? 0) : 0;
   const trueWarehouseProfit = m ? toNumber(m.periodWarehouseProfit) : 0;
   const financingProfit = m ? toNumber(m.periodFinancingProfit ?? Math.max(0, warehouseProfit - trueWarehouseProfit)) : 0;
   const expenses = m ? toNumber(m.periodExpenses) : 0;
+  const financingExpenses = m ? toNumber(m.financingExpenses) : 0;
+  const warehouseExpenses = m ? toNumber(m.warehouseExpenses) : 0;
   const rawRealizedProfits = m ? toNumber(m.realizedProfits) : 0;
   const realizedCashCollections = m ? toNumber(m.realizedCashCollections) : 0;
   const realizedSaleMargin = m ? toNumber(m.realizedSaleMargin) : 0;
+  const realizedFinancingProfit = m ? toNumber(m.realizedFinancingProfit) : 0;
+  const realizedWarehouseProfit = m ? toNumber(m.realizedWarehouseProfit) : 0;
+  const financingNetProfit = m ? toNumber(m.financingNetProfit) : 0;
+  const warehouseNetProfit = m ? toNumber(m.warehouseNetProfit) : 0;
+  const deferredProfits = m ? toNumber(m.deferredProfits) : 0;
   const receivables = m ? toNumber(m.totalCustomersBalance) : 0;
 
   // True operating profit of period = Period Gross Profit (Sales - COGS) - Operating Expenses
@@ -435,6 +491,118 @@ export default function Accounts() {
           </section>
 
           {/* ═══════════════════════════════════════════════════════════
+              BALANCE SHEET INTEGRITY & ACCOUNTING EQUATION MONITOR
+          ═══════════════════════════════════════════════════════════ */}
+          <section
+            className={`rounded-xl border p-4 shadow-none ${
+              m.isBalanced
+                ? 'border-emerald-200 bg-emerald-50/40'
+                : 'border-amber-300 bg-amber-50/60'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2">
+                {m.isBalanced ? (
+                  <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle size={18} className="text-amber-600 shrink-0" />
+                )}
+                <h3 className="text-sm font-black text-slate-800">حالة اتزان الميزانية العمومية</h3>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black border ${
+                    m.isBalanced
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                      : 'bg-amber-100 text-amber-800 border-amber-300'
+                  }`}
+                >
+                  {m.isBalanced
+                    ? 'الميزانية متزنة (فارق 0)'
+                    : `غير متزنة — الفارق: ${formatExact(m.accountingVariance)}`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/settings?tab=balances')}
+                className="text-xs font-bold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer"
+              >
+                إعدادات الأرصدة الافتتاحية ورأس المال ←
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-bold text-slate-500">إجمالي الأصول</p>
+                <p className="mt-1 text-base font-black tabular-nums text-slate-900">
+                  <CurrencyText value={formatExact(m.totalAssets)} />
+                </p>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                  نقدية + عملاء + مخزون ({formatExact(m.inventoryValue)})
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-bold text-slate-500">إجمالي الالتزامات</p>
+                <p className="mt-1 text-base font-black tabular-nums text-rose-700">
+                  <CurrencyText value={formatExact(m.totalLiabilities)} />
+                </p>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                  أرصدة الموردين المستحقة
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-bold text-slate-500">حقوق الملكية</p>
+                <p className="mt-1 text-base font-black tabular-nums text-blue-700">
+                  <CurrencyText value={formatExact(m.totalEquity)} />
+                </p>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                  رأس المال ({formatExact(m.capital)}) + أرباح محتجزة ({formatExact(m.retainedEarnings)})
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-bold text-slate-500">فارق المعادلة المحاسبية</p>
+                <p
+                  className={`mt-1 text-base font-black tabular-nums ${
+                    m.isBalanced ? 'text-emerald-600' : 'text-amber-700'
+                  }`}
+                >
+                  <CurrencyText value={formatExact(m.accountingVariance)} />
+                </p>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                  الأصول − (الالتزامات + حقوق الملكية)
+                </p>
+              </div>
+            </div>
+
+            {!m.isBalanced && m.trace.length > 0 && (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-white/90 px-3.5 py-2.5 text-[11px]">
+                <p className="font-bold text-amber-800 mb-1.5">
+                  تفصيل بنود المعادلة المحاسبية للمراجعة (تحقق من الأرصدة الافتتاحية أو رأس المال أو حركات التسوية):
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {m.trace.map((item) => {
+                    const labels: Record<string, string> = {
+                      cash_in_safe: 'النقدية بالخزينة',
+                      inventory_at_cost: 'المخزون بالتكلفة',
+                      receivables: 'أرصدة العملاء',
+                      payables: 'أرصدة الموردين',
+                      paid_in_capital: 'رأس المال',
+                      retained_earnings: 'الأرباح المحتجزة',
+                    };
+                    return (
+                      <span
+                        key={item.account}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-slate-700"
+                      >
+                        <span>{labels[item.account] || item.account}:</span>
+                        <span className="font-black tabular-nums">{formatExact(item.amount)}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* ═══════════════════════════════════════════════════════════
               GROUP B: الأداء المالي للفترة (Period P&L)
               ALL values in this section are strictly period-filtered.
           ═══════════════════════════════════════════════════════════ */}
@@ -599,9 +767,58 @@ export default function Accounts() {
                   <p className="mt-1 text-[10px] font-semibold text-slate-400">
                     مجمل ربح المبيعات ({formatCurrency(warehouseProfit)}) − المصروفات ({formatCurrency(expenses)})
                     {realizedCashCollections > 0
-                      ? ` · التحصيلات النقدية للعملاء: ${formatCurrency(realizedCashCollections)} (حصة الربح المحققة بعد المصروفات: ${formatCurrency(rawRealizedProfits)} من هامش ${formatCurrency(realizedSaleMargin)})`
+                      ? ` · التحصيلات النقدية للعملاء: ${formatExact(realizedCashCollections)} (الربح المحقق بعد المصروفات: ${formatExact(rawRealizedProfits)} من هامش ${formatExact(realizedSaleMargin)})`
                       : ''}
                   </p>
+                </div>
+              </div>
+
+              {/* Unified Realized Profit Isolation Breakdown */}
+              <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <ShieldCheck size={15} className="text-blue-600" />
+                    <span className="text-xs font-black text-slate-700">تفصيل صافي الربح المحقق الفعلي (المحرك المحاسبي الموحد)</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-slate-400">مطابق لتقرير المساهمين بدقة 0.01</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
+                    <p className="text-[10px] font-bold text-slate-500">صافي ربح التمويل (مشترك)</p>
+                    <p className={`mt-0.5 text-sm font-black tabular-nums ${financingNetProfit >= 0 ? 'text-blue-700' : 'text-rose-600'}`}>
+                      {formatExact(financingNetProfit)}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      هامش {formatExact(realizedFinancingProfit)} − مصاريف {formatExact(financingExpenses)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white border border-indigo-200/80 p-2.5">
+                    <p className="text-[10px] font-bold text-indigo-700">صافي ربح المخزن (للمؤسس فقط)</p>
+                    <p className={`mt-0.5 text-sm font-black tabular-nums ${warehouseNetProfit >= 0 ? 'text-indigo-700' : 'text-rose-600'}`}>
+                      {formatExact(warehouseNetProfit)}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      هامش {formatExact(realizedWarehouseProfit)} − مصاريف {formatExact(warehouseExpenses)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white border border-emerald-200/80 p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700">إجمالي صافي الربح المحقق</p>
+                    <p className={`mt-0.5 text-sm font-black tabular-nums ${rawRealizedProfits >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {formatExact(rawRealizedProfits)}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      تمويل + مخزن (الأساس النقدي)
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
+                    <p className="text-[10px] font-bold text-slate-500">أرباح مؤجلة (تحت التحصيل)</p>
+                    <p className="mt-0.5 text-sm font-black tabular-nums text-amber-700">
+                      {formatExact(deferredProfits)}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      مجمل الربح − الهامش المحقق
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
