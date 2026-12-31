@@ -47,7 +47,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="h-[100dvh] w-screen overflow-hidden flex bg-slate-100 text-slate-900 print:block print:h-auto print:overflow-visible print:bg-white select-none">
+    <div className="h-[100dvh] w-screen overflow-hidden flex bg-slate-100 text-slate-900 print:block print:h-auto print:overflow-visible print:bg-white">
       <div className="print:hidden shrink-0">
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} onToggle={toggleSidebar} />
       </div>

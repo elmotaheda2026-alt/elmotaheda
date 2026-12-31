@@ -74,6 +74,14 @@ export default function Suppliers() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingSupplier) return;
+    if (!formData.name.trim()) {
+      showToast('يرجى إدخال اسم المورد.', 'warning');
+      return;
+    }
+    if (!formData.phone.trim() || formData.phone.replace(/\D/g, '').length < 10) {
+      showToast('يرجى إدخال رقم هاتف صحيح للمورد (10 أرقام على الأقل).', 'warning');
+      return;
+    }
     const numericBalance = formData.balance.trim() === '' ? 0 : parseFloat(formData.balance);
     if (!Number.isFinite(numericBalance)) {
       showToast('يرجى إدخال قيمة رصيد صحيحة.', 'warning');
@@ -354,13 +362,13 @@ export default function Suppliers() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-2xl overflow-hidden animate-fadeIn">
-            <div className="p-4 border-b border-slate-200 bg-slate-50">
+          <div className="bg-white rounded-xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
+            <div className="p-4 border-b border-slate-200 bg-slate-50 shrink-0">
               <h3 className="text-base font-black text-slate-800">
                 {editingSupplier ? 'تعديل مورد' : 'إضافة مورد جديد'}
               </h3>
             </div>
-            <form onSubmit={handleSubmit} className="p-4 space-y-3">
+            <form onSubmit={handleSubmit} noValidate className="p-4 space-y-3 overflow-y-auto">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">الاسم</label>
                 <input

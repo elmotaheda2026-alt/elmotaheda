@@ -24,10 +24,27 @@ type SaleDraft = Omit<Sale, 'id' | 'invoiceNumber' | 'createdAt'> & {
   idempotencyKey?: string;
 };
 
+function computeMaxSaleInvoiceNum(sales: Sale[], prefix: string): number {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${escaped}-(\\d+)$`);
+  let maxNum = 1000;
+  for (const s of sales) {
+    const match = String(s?.invoiceNumber || '').trim().match(pattern);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return maxNum;
+}
+
 export async function syncSales(): Promise<void> {
   if (!isApiMode()) return;
   const data = await api.listSales();
   setStorage(DB_KEYS.SALES, data);
+  const settings = getSettings();
+  const maxNum = computeMaxSaleInvoiceNum(data, settings.invoicePrefix || 'INV');
+  localStorage.setItem(DB_KEYS.INVOICE_COUNTER, String(maxNum));
 }
 
 export function getSales(): Sale[] {
@@ -106,9 +123,16 @@ export function getSales(): Sale[] {
 }
 
 export function getNextSaleInvoiceNumber(): string {
-  const invoiceCounter = parseInt(localStorage.getItem(DB_KEYS.INVOICE_COUNTER) || '1000', 10) + 1;
   const settings = getSettings();
-  return `${settings.invoicePrefix}-${invoiceCounter}`;
+  const prefix = settings.invoicePrefix || 'INV';
+  const sales = getStorage<Sale>(DB_KEYS.SALES);
+  const maxFromSales = computeMaxSaleInvoiceNum(sales, prefix);
+  if (isApiMode()) {
+    return `${prefix}-${maxFromSales + 1}`;
+  }
+  const storedCounter = parseInt(localStorage.getItem(DB_KEYS.INVOICE_COUNTER) || '1000', 10);
+  const base = Math.max(Number.isFinite(storedCounter) ? storedCounter : 1000, maxFromSales);
+  return `${prefix}-${base + 1}`;
 }
 
 function nextSaleInvoiceNumber(): string {
@@ -195,6 +219,9 @@ export async function createSale(sale: SaleDraft): Promise<Sale & { autoPurchase
     };
     sales.push(syncSalePaymentStatus(newSale));
     setStorage(DB_KEYS.SALES, sales);
+    const settings = getSettings();
+    const maxNum = computeMaxSaleInvoiceNum(sales, settings.invoicePrefix || 'INV');
+    localStorage.setItem(DB_KEYS.INVOICE_COUNTER, String(maxNum));
     await syncProducts();
     return newSale;
   }

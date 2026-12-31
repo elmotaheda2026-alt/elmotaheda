@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Printer, Settings, CheckSquare, Eye, Edit3, Users, FileText, Calendar } from 'lucide-react';
 import { Sale, Customer } from '../types';
-import { getCustomers } from '../lib/storage';
+import { getCustomers, getSettings } from '../lib/storage';
+import { escapeHtml } from '../lib/htmlUtils';
 import { tafqeet } from '../lib/tafqeet';
 import { formatDateDisplay } from '../lib/dateUtils';
 import { formatVehicleSpecsHtml, formatVehicleSpecsText } from '../lib/vehicleUtils';
@@ -43,6 +44,10 @@ export default function LegalDocumentsPrintModal({
   onSuccess
 }: LegalDocumentsPrintModalProps) {
   const { showToast } = useDialog();
+  const appSettings = getSettings();
+  const companyNameDisplay = appSettings.companyName || 'شركة المتحدة للتجارة';
+  const companyPhoneDisplay = appSettings.companyPhone || '';
+  const companyAddressDisplay = appSettings.companyAddress || '';
   const [customer, setCustomer] = useState<Customer | null>(null);
   
   // Custom print parameters
@@ -456,13 +461,13 @@ export default function LegalDocumentsPrintModal({
         <!-- Header row -->
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 5px; border-bottom: 2px solid #000; padding-bottom: 5px;">
           <div style="font-weight: 800; font-size: 14px; text-align: right;">
-            شركة المتحدة للتجارة
+            ${escapeHtml(companyNameDisplay)}
           </div>
           <div style="border: 2px solid #000; padding: 4px 20px; text-align: center; font-weight: 800; font-size: 15px; box-shadow: 2px 2px 0px #000;">
             طلب شراء بالآجل
           </div>
           <div style="font-family: monospace; font-size: 11px; text-align: left; font-weight: bold;">
-            الهاتف: 01554830315 - 01554830316
+            ${companyPhoneDisplay ? `الهاتف: ${escapeHtml(companyPhoneDisplay)}` : ''}
           </div>
         </div>
 
@@ -478,20 +483,20 @@ export default function LegalDocumentsPrintModal({
           <div class="section-content" style="padding: 10px 12px; flex-grow: 1;">
             
             <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px;">
-              <div class="app-field-row"><span class="app-field-label">اسم مقدم الطلب:</span><span class="app-field-dots">${sale.customerName}</span></div>
+              <div class="app-field-row"><span class="app-field-label">اسم مقدم الطلب:</span><span class="app-field-dots">${escapeHtml(sale.customerName)}</span></div>
               <div class="app-field-row"><span class="app-field-label">اسم الشهرة:</span><span class="app-field-dots"></span></div>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
-              <div class="app-field-row"><span class="app-field-label">بطاقة الرقم القومى:</span><span class="app-field-dots" style="font-family: monospace; font-size: 13px;">${customer?.nationalId || '---'}</span></div>
-              <div class="app-field-row"><span class="app-field-label">تاريخ الميلاد:</span><span class="app-field-dots">${custBirth}</span></div>
+              <div class="app-field-row"><span class="app-field-label">بطاقة الرقم القومى:</span><span class="app-field-dots" style="font-family: monospace; font-size: 13px;">${escapeHtml(customer?.nationalId || '---')}</span></div>
+              <div class="app-field-row"><span class="app-field-label">تاريخ الميلاد:</span><span class="app-field-dots">${escapeHtml(custBirth)}</span></div>
             </div>
 
-            <div class="app-field-row" style="margin-top: 4px;"><span class="app-field-label">عنوان السكن بالتفصيل:</span><span class="app-field-dots">${customer?.address || '---'}</span></div>
+            <div class="app-field-row" style="margin-top: 4px;"><span class="app-field-label">عنوان السكن بالتفصيل:</span><span class="app-field-dots">${escapeHtml(customer?.address || '---')}</span></div>
 
             <div style="display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; margin-top: 4px;">
               <div class="app-field-row"><span class="app-field-label">تليفون المنزل:</span><span class="app-field-dots"></span></div>
-              <div class="app-field-row"><span class="app-field-label">محمول:</span><span class="app-field-dots">${customer?.phone || '---'}</span></div>
+              <div class="app-field-row"><span class="app-field-label">محمول:</span><span class="app-field-dots">${escapeHtml(customer?.phone || '---')}</span></div>
               <div class="app-field-row"><span class="app-field-label">العمل:</span><span class="app-field-dots"></span></div>
             </div>
 
@@ -525,20 +530,20 @@ export default function LegalDocumentsPrintModal({
           <div class="section-content" style="padding: 10px 12px; flex-grow: 1;">
             
             <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px;">
-              <div class="app-field-row"><span class="app-field-label">اسم الضامن الاول:</span><span class="app-field-dots">${g1Name || '................................................'}</span></div>
+              <div class="app-field-row"><span class="app-field-label">اسم الضامن الاول:</span><span class="app-field-dots">${escapeHtml(g1Name || '................................................')}</span></div>
               <div class="app-field-row"><span class="app-field-label">اسم الشهرة:</span><span class="app-field-dots"></span></div>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
-              <div class="app-field-row"><span class="app-field-label">بطاقة الرقم القومى:</span><span class="app-field-dots" style="font-family: monospace; font-size: 13px;">${g1NationalId || '................................................'}</span></div>
-              <div class="app-field-row"><span class="app-field-label">تاريخ الميلاد:</span><span class="app-field-dots">${g1Birth !== '---' ? g1Birth : ''}</span></div>
+              <div class="app-field-row"><span class="app-field-label">بطاقة الرقم القومى:</span><span class="app-field-dots" style="font-family: monospace; font-size: 13px;">${escapeHtml(g1NationalId || '................................................')}</span></div>
+              <div class="app-field-row"><span class="app-field-label">تاريخ الميلاد:</span><span class="app-field-dots">${g1Birth !== '---' ? escapeHtml(g1Birth) : ''}</span></div>
             </div>
 
-            <div class="app-field-row" style="margin-top: 4px;"><span class="app-field-label">عنوان السكن بالتفصيل:</span><span class="app-field-dots">${g1Address || '................................................'}</span></div>
+            <div class="app-field-row" style="margin-top: 4px;"><span class="app-field-label">عنوان السكن بالتفصيل:</span><span class="app-field-dots">${escapeHtml(g1Address || '................................................')}</span></div>
 
             <div style="display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; margin-top: 4px;">
               <div class="app-field-row"><span class="app-field-label">تليفون المنزل:</span><span class="app-field-dots"></span></div>
-              <div class="app-field-row"><span class="app-field-label">محمول:</span><span class="app-field-dots">${g1Phone || '................................................'}</span></div>
+              <div class="app-field-row"><span class="app-field-label">محمول:</span><span class="app-field-dots">${escapeHtml(g1Phone || '................................................')}</span></div>
               <div class="app-field-row"><span class="app-field-label">العمل:</span><span class="app-field-dots"></span></div>
             </div>
 
@@ -569,20 +574,20 @@ export default function LegalDocumentsPrintModal({
           <div class="section-content" style="padding: 10px 12px; flex-grow: 1;">
             
             <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px;">
-              <div class="app-field-row"><span class="app-field-label">اسم الضامن الثاني:</span><span class="app-field-dots">${g2Name || '................................................'}</span></div>
+              <div class="app-field-row"><span class="app-field-label">اسم الضامن الثاني:</span><span class="app-field-dots">${escapeHtml(g2Name || '................................................')}</span></div>
               <div class="app-field-row"><span class="app-field-label">اسم الشهرة:</span><span class="app-field-dots"></span></div>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
-              <div class="app-field-row"><span class="app-field-label">بطاقة الرقم القومى:</span><span class="app-field-dots" style="font-family: monospace; font-size: 13px;">${g2NationalId || '................................................'}</span></div>
-              <div class="app-field-row"><span class="app-field-label">تاريخ الميلاد:</span><span class="app-field-dots">${g2Birth !== '---' ? g2Birth : ''}</span></div>
+              <div class="app-field-row"><span class="app-field-label">بطاقة الرقم القومى:</span><span class="app-field-dots" style="font-family: monospace; font-size: 13px;">${escapeHtml(g2NationalId || '................................................')}</span></div>
+              <div class="app-field-row"><span class="app-field-label">تاريخ الميلاد:</span><span class="app-field-dots">${g2Birth !== '---' ? escapeHtml(g2Birth) : ''}</span></div>
             </div>
 
-            <div class="app-field-row" style="margin-top: 4px;"><span class="app-field-label">عنوان السكن بالتفصيل:</span><span class="app-field-dots">${g2Address || '................................................'}</span></div>
+            <div class="app-field-row" style="margin-top: 4px;"><span class="app-field-label">عنوان السكن بالتفصيل:</span><span class="app-field-dots">${escapeHtml(g2Address || '................................................')}</span></div>
 
             <div style="display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; margin-top: 4px;">
               <div class="app-field-row"><span class="app-field-label">تليفون المنزل:</span><span class="app-field-dots"></span></div>
-              <div class="app-field-row"><span class="app-field-label">محمول:</span><span class="app-field-dots">${g2Phone || '................................................'}</span></div>
+              <div class="app-field-row"><span class="app-field-label">محمول:</span><span class="app-field-dots">${escapeHtml(g2Phone || '................................................')}</span></div>
               <div class="app-field-row"><span class="app-field-label">العمل:</span><span class="app-field-dots"></span></div>
             </div>
 
@@ -613,8 +618,8 @@ export default function LegalDocumentsPrintModal({
                 </thead>
                 <tbody>
                   <tr style="font-weight: bold;">
-                    <td style="border: 1.5px solid #000; padding: 5px; font-family: monospace;">${itemCode}</td>
-                    <td style="border: 1.5px solid #000; padding: 5px;">${itemType}${(sale.items || []).map((it) => formatVehicleSpecsHtml(it)).filter(Boolean).join('')}</td>
+                    <td style="border: 1.5px solid #000; padding: 5px; font-family: monospace;">${escapeHtml(itemCode)}</td>
+                    <td style="border: 1.5px solid #000; padding: 5px;">${escapeHtml(itemType)}${(sale.items || []).map((it) => formatVehicleSpecsHtml(it)).filter(Boolean).join('')}</td>
                     <td style="border: 1.5px solid #000; padding: 5px;">${sale.total.toLocaleString('ar-EG')}</td>
                     <td style="border: 1.5px solid #000; padding: 5px;">${sale.paid.toLocaleString('ar-EG')}</td>
                     <td style="border: 1.5px solid #000; padding: 5px;">${monthlyPayment.toLocaleString('ar-EG')}</td>
@@ -632,7 +637,7 @@ export default function LegalDocumentsPrintModal({
               </div>
               <div style="display: flex; justify-content: space-between; margin-top: 4px;">
                 <span>تاريخ اخر قسط : ..............................</span>
-                <span>قيمته : .............................. جنية</span>
+                <span>قيمته : .............................. جنيه</span>
               </div>
             </div>
 
@@ -775,21 +780,21 @@ export default function LegalDocumentsPrintModal({
         <!-- Header -->
         <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 15px;">
           <div>
-            <h1 style="font-size: 22px; font-weight: 900; margin: 0 0 3px 0;">شركة المتحدة للتجارة</h1>
-            <p style="color: #475569; margin: 0; font-size: 12px; font-weight: 700;">الهاتف: 01554830315 - 01554830316</p>
+            <h1 style="font-size: 22px; font-weight: 900; margin: 0 0 3px 0;">${escapeHtml(companyNameDisplay)}</h1>
+            ${companyPhoneDisplay ? `<p style="color: #475569; margin: 0; font-size: 12px; font-weight: 700;">الهاتف: ${escapeHtml(companyPhoneDisplay)}</p>` : ''}
           </div>
           <div style="text-align: left;">
             <h2 style="font-size: 18px; font-weight: 800; border-bottom: 2px solid #000; padding-bottom: 2px; margin: 0 0 4px 0; display: inline-block;">كشف حساب أقساط العميل</h2>
-            <p style="color: #475569; margin: 0; font-size: 12px; font-weight: 700;">تاريخ الطباعة: ${todayDate}</p>
+            <p style="color: #475569; margin: 0; font-size: 12px; font-weight: 700;">تاريخ الطباعة: ${escapeHtml(todayDate)}</p>
           </div>
         </div>
 
         <!-- Customer Info Box -->
         <div style="border: 1.5px solid #000; padding: 10px; border-radius: 6px; background-color: #f8fafc; margin-bottom: 12px;">
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-weight: 700; font-size: 12.5px;">
-            <p style="margin: 0;"><span style="color: #64748b;">اسم العميل:</span> ${sale.customerName}</p>
-            <p style="margin: 0;"><span style="color: #64748b;">رقم الهاتف:</span> ${customer?.phone || '---'}</p>
-            <p style="margin: 0; grid-column: span 2;"><span style="color: #64748b;">العنوان:</span> ${customer?.address || '---'}</p>
+            <p style="margin: 0;"><span style="color: #64748b;">اسم العميل:</span> ${escapeHtml(sale.customerName)}</p>
+            <p style="margin: 0;"><span style="color: #64748b;">رقم الهاتف:</span> ${escapeHtml(customer?.phone || '---')}</p>
+            <p style="margin: 0; grid-column: span 2;"><span style="color: #64748b;">العنوان:</span> ${escapeHtml(customer?.address || '---')}</p>
           </div>
         </div>
 
@@ -797,15 +802,15 @@ export default function LegalDocumentsPrintModal({
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 15px;">
           <div style="border: 1.5px solid #000; padding: 8px; text-align: center; border-radius: 6px;">
             <p style="color: #64748b; font-weight: 700; margin: 0 0 2px 0; font-size: 11px;">إجمالي الفاتورة</p>
-            <p style="font-size: 16px; font-weight: 900; margin: 0;">${sale.total.toLocaleString('ar-EG')} جنية</p>
+            <p style="font-size: 16px; font-weight: 900; margin: 0;">${sale.total.toLocaleString('ar-EG')} جنيه</p>
           </div>
           <div style="border: 1.5px solid #059669; padding: 8px; text-align: center; border-radius: 6px; background-color: #ecfdf5;">
             <p style="color: #047857; font-weight: 700; margin: 0 0 2px 0; font-size: 11px;">إجمالي المدفوع</p>
-            <p style="font-size: 16px; font-weight: 900; margin: 0; color: #065f46;">${sale.paid.toLocaleString('ar-EG')} جنية</p>
+            <p style="font-size: 16px; font-weight: 900; margin: 0; color: #065f46;">${sale.paid.toLocaleString('ar-EG')} جنيه</p>
           </div>
           <div style="border: 1.5px solid #dc2626; padding: 8px; text-align: center; border-radius: 6px; background-color: #fef2f2;">
             <p style="color: #b91c1c; font-weight: 700; margin: 0 0 2px 0; font-size: 11px;">إجمالي المتبقي</p>
-            <p style="font-size: 16px; font-weight: 900; margin: 0; color: #991b1b;">${sale.remaining.toLocaleString('ar-EG')} جنية</p>
+            <p style="font-size: 16px; font-weight: 900; margin: 0; color: #991b1b;">${sale.remaining.toLocaleString('ar-EG')} جنيه</p>
           </div>
         </div>
 
@@ -1321,7 +1326,7 @@ export default function LegalDocumentsPrintModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">صيغة التفقيط (القرائة بالعربية)</label>
+                  <label className="block text-xs font-bold text-slate-400 mb-1">صيغة التفقيط (القراءة بالعربية)</label>
                   <textarea
                     value={amountInWords}
                     onChange={(e) => setAmountInWords(e.target.value)}
@@ -1408,9 +1413,9 @@ export default function LegalDocumentsPrintModal({
                   
                   {/* Header Row */}
                   <div className="flex justify-between items-start border-b-2 border-black pb-1 mb-1">
-                    <span className="font-extrabold text-[11px]">شركة المتحدة للتجارة</span>
+                    <span className="font-extrabold text-[11px]">{companyNameDisplay}</span>
                     <span className="border border-black px-4 py-0.5 font-extrabold text-[11px] bg-slate-100 shadow-[1px_1px_0_black]">طلب شراء بالآجل</span>
-                    <span className="font-bold text-[8px] font-mono">الهاتف: 01554830315 - 01554830316</span>
+                    <span className="font-bold text-[8px] font-mono">{companyPhoneDisplay ? `الهاتف: ${companyPhoneDisplay}` : ''}</span>
                   </div>
 
                   <div className="flex justify-between mb-1.5 font-bold text-[8px]">
@@ -1575,9 +1580,9 @@ export default function LegalDocumentsPrintModal({
                   {/* Header Row */}
                   <div className="flex justify-between items-start border-b-2 border-black pb-3 mb-3">
                     <div>
-                      <h1 className="font-black text-lg">شركة المتحدة للتجارة</h1>
-                      <p className="text-[10px] text-slate-500 font-bold">العنوان: كفر الشيخ</p>
-                      <p className="text-[10px] text-slate-500 font-bold">الهاتف: 01554830315 - 01554830316</p>
+                      <h1 className="font-black text-lg">{companyNameDisplay}</h1>
+                      {companyAddressDisplay && <p className="text-[10px] text-slate-500 font-bold">العنوان: {companyAddressDisplay}</p>}
+                      {companyPhoneDisplay && <p className="text-[10px] text-slate-500 font-bold">الهاتف: {companyPhoneDisplay}</p>}
                     </div>
                     <div className="text-left">
                       <h2 className="border-b-2 border-black pb-0.5 font-extrabold text-md inline-block">كشف حساب أقساط العميل</h2>
@@ -1600,15 +1605,15 @@ export default function LegalDocumentsPrintModal({
                   <div className="grid grid-cols-3 gap-3">
                     <div className="border border-black p-2 text-center rounded bg-white">
                       <p className="text-slate-400 font-bold text-[9px] mb-0.5">إجمالي الفاتورة</p>
-                      <p className="text-sm font-black">{sale.total.toLocaleString('ar-EG')} جنية</p>
+                      <p className="text-sm font-black">{sale.total.toLocaleString('ar-EG')} جنيه</p>
                     </div>
                     <div className="border border-emerald-600 p-2 text-center rounded bg-emerald-50/30">
                       <p className="text-emerald-700 font-bold text-[9px] mb-0.5">إجمالي المدفوع</p>
-                      <p className="text-sm font-black text-emerald-800">{sale.paid.toLocaleString('ar-EG')} جنية</p>
+                      <p className="text-sm font-black text-emerald-800">{sale.paid.toLocaleString('ar-EG')} جنيه</p>
                     </div>
                     <div className="border border-red-600 p-2 text-center rounded bg-red-50/30">
                       <p className="text-red-700 font-bold text-[9px] mb-0.5">إجمالي المتبقي</p>
-                      <p className="text-sm font-black text-red-800">{sale.remaining.toLocaleString('ar-EG')} جنية</p>
+                      <p className="text-sm font-black text-red-800">{sale.remaining.toLocaleString('ar-EG')} جنيه</p>
                     </div>
                   </div>
 

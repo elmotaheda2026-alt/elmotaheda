@@ -196,6 +196,17 @@ export default function Payments() {
       TreasuryChannel,
       { balance: number | null; totalIn: number | null; totalOut: number | null; todayIn: number; todayOut: number; todayNet: number }
     >;
+    period?: {
+      startDate: string;
+      endDate: string;
+      totalIn: number;
+      totalOut: number;
+      totalExpenses: number;
+      count: number;
+      net: number;
+      closingBalance: number;
+      channels?: Record<string, { totalIn: number; totalOut: number; net: number }>;
+    } | null;
   } | null>(null);
   const [showVoidedPayments, setShowVoidedPayments] = useState(false);
   const [reopeningPeriodKey, setReopeningPeriodKey] = useState<string | null>(null);
@@ -286,12 +297,15 @@ export default function Payments() {
   );
 
   useEffect(() => {
+    if (historySearch === debouncedHistorySearch) return;
     const timer = window.setTimeout(() => {
       setDebouncedHistorySearch(historySearch);
       setPaymentPage(1);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [historySearch]);
+  }, [historySearch, debouncedHistorySearch]);
+
+  const lastLocalSyncAtRef = React.useRef<number>(0);
 
   const loadPaymentsPage = async (
     targetPage = paymentPage,
@@ -370,6 +384,7 @@ export default function Payments() {
         setPaymentTotalPages(Math.max(1, pagedRes.totalPages || 1));
         setPaymentTotalCount(pagedRes.total || 0);
         setPaymentSummary(summaryRes || null);
+        lastLocalSyncAtRef.current = Date.now();
         setLoading(false);
 
         // Sync supporting reference lists in background (non-blocking) so Treasury opens instantly (~50ms)
@@ -423,6 +438,7 @@ export default function Payments() {
   }, [paymentPage, historyDateFilter, historyDateTo, debouncedHistorySearch, channelFilter]);
 
   useRealtimeSync(['payments', 'sales', 'expenses', 'customers', 'suppliers'], () => {
+    if (Date.now() - lastLocalSyncAtRef.current < 1800) return;
     void loadData(paymentPage, true);
   });
 
@@ -454,6 +470,7 @@ export default function Payments() {
     totalOut: number;
     net: number;
     closingBalance: number;
+    channels?: Record<string, { totalIn: number; totalOut: number; net: number }>;
   } | null>(null);
 
   useEffect(() => {
@@ -469,6 +486,7 @@ export default function Payments() {
             totalOut: res.period.totalOut,
             net: res.period.net,
             closingBalance: res.period.closingBalance,
+            channels: res.period.channels,
           });
         }
       })
@@ -585,135 +603,21 @@ export default function Payments() {
     }
   };
 
-  const hasRunAutoCloseRef = React.useRef(false);
+  const [dismissedPrevDayBanner, setDismissedPrevDayBanner] = useState(false);
 
-  // Automatic daily closing (at 23:59 / midnight, and catch up all unclosed days since the last closed day)
-  useEffect(() => {
-    if (loading || !hasPermission(user, 'closing:write')) return;
-
-    const checkAndAutoClose = async () => {
-      if (hasRunAutoCloseRef.current) return;
-      hasRunAutoCloseRef.current = true;
-      try {
-        const existingPeriods = getClosingPeriods();
-        const closedDailyDates = existingPeriods
-          .filter((p) => p.periodType === 'daily' && p.status === 'closed')
-          .map((p) => toYYYYMMDD(p.periodDate))
-          .filter(Boolean)
-          .sort();
-
-        const addDaysYmd = (ymd: string, days: number): string => {
-          const d = new Date(`${ymd}T12:00:00Z`);
-          d.setUTCDate(d.getUTCDate() + days);
-          return d.toISOString().slice(0, 10);
-        };
-
-        const todayYmd = today();
-        const yesterdayStr = addDaysYmd(todayYmd, -1);
-        if (!yesterdayStr) return;
-
-        // Start from the day after the latest closed daily period (capped at 31 days back), or just yesterday
-        const minStartStr = addDaysYmd(yesterdayStr, -30);
-
-        let startDateStr = yesterdayStr;
-        if (closedDailyDates.length > 0) {
-          const latestClosed = closedDailyDates[closedDailyDates.length - 1];
-          const nextDayStr = addDaysYmd(latestClosed, 1);
-          if (nextDayStr && nextDayStr <= yesterdayStr) {
-            startDateStr = nextDayStr < minStartStr ? minStartStr : nextDayStr;
-          } else {
-            return; // Already caught up through yesterday
-          }
-        }
-
-        const closedSet = new Set(closedDailyDates);
-        let dayStr = startDateStr;
-        let didCloseAny = false;
-
-        while (dayStr <= yesterdayStr) {
-          if (dayStr && !closedSet.has(dayStr)) {
-            let yIn = 0;
-            let yOut = 0;
-            let yNet = 0;
-            let yBalance = 0;
-            if (isApiMode()) {
-              const daySummary = await api.getPaymentsSummary(dayStr, { startDate: dayStr, endDate: dayStr });
-              yIn = daySummary?.period?.totalIn ?? 0;
-              yOut = daySummary?.period?.totalOut ?? 0;
-              yNet = daySummary?.period?.net ?? (yIn - yOut);
-              yBalance = daySummary?.period?.closingBalance ?? 0;
-            } else {
-              const dayPayments = payments.filter((p) => toYYYYMMDD(p.date) === dayStr && p.status !== 'voided' && p.referenceType !== 'internal_transfer');
-              yIn = dayPayments.filter((p) => p.type === 'in').reduce((sum, p) => sum + p.amount, 0);
-              yOut = dayPayments.filter((p) => p.type === 'out').reduce((sum, p) => sum + p.amount, 0);
-              yNet = yIn - yOut;
-              yBalance = calculateAccumulatedCashUpToDate(dayStr);
-            }
-            const note = dayStr === yesterdayStr ? 'إغلاق تلقائي عند بدء اليوم الجديد' : 'إغلاق تلقائي للأيام الفائتة';
-            await closePeriodApi('daily', dayStr, 'النظام التلقائي', note, {
-              totalIn: yIn,
-              totalOut: yOut,
-              netMovement: yNet,
-              closingBalance: yBalance,
-            });
-            didCloseAny = true;
-          }
-          dayStr = addDaysYmd(dayStr, 1);
-        }
-
-        if (didCloseAny) {
-          await loadData();
-        }
-      } catch (e) {
-        console.warn('Startup auto-close check skipped:', e);
-      }
-    };
-
-    void checkAndAutoClose();
-
-    // Schedule closing at 23:59:00 PM or midnight
-    const now = new Date();
-    const tonight = new Date(now);
-    tonight.setHours(23, 59, 0, 0);
-    let msUntilClose = tonight.getTime() - now.getTime();
-    if (msUntilClose <= 0) {
-      // If past 23:59, set for next day 23:59
-      tonight.setDate(tonight.getDate() + 1);
-      msUntilClose = tonight.getTime() - now.getTime();
-    }
-
-    const timerId = setTimeout(async () => {
-      try {
-        const todayDate = today();
-        const todayIso = toYYYYMMDD(todayDate);
-        let tIn = closingTotalIn;
-        let tOut = closingTotalOut;
-        let tNet = closingNet;
-        let currentBalance = calculateAccumulatedCashUpToDate(todayIso);
-        if (isApiMode() && todayIso) {
-          const summary = await api.getPaymentsSummary(todayIso, { startDate: todayIso, endDate: todayIso });
-          if (summary?.period) {
-            tIn = summary.period.totalIn;
-            tOut = summary.period.totalOut;
-            tNet = summary.period.net;
-            currentBalance = summary.period.closingBalance;
-          }
-        }
-        await closePeriodApi('daily', todayDate, 'النظام التلقائي', 'إغلاق تلقائي في نهاية اليوم (11:59 م)', {
-          totalIn: tIn,
-          totalOut: tOut,
-          netMovement: tNet,
-          closingBalance: currentBalance,
-        });
-        await loadData();
-        setMessage({ type: 'success', text: 'تم إغلاق اليومية تلقائيًا (11:59 م).' });
-      } catch (err: any) {
-        console.error('Auto close failed:', err);
-      }
-    }, msUntilClose);
-
-    return () => clearTimeout(timerId);
-  }, [user?.id, loading]);
+  // Compute previous day for optional explicit closing banner (NEVER auto-close silently on mount)
+  const unclosedYesterdayDate = useMemo(() => {
+    if (loading || !hasPermission(user, 'closing:write')) return null;
+    const todayYmd = today();
+    const dt = new Date(`${todayYmd}T12:00:00Z`);
+    if (Number.isNaN(dt.getTime())) return null;
+    dt.setUTCDate(dt.getUTCDate() - 1);
+    const yesterdayStr = dt.toISOString().slice(0, 10);
+    const alreadyClosed = closedPeriods.some(
+      (p) => p.periodType === 'daily' && p.status === 'closed' && toYYYYMMDD(p.periodDate) === yesterdayStr
+    );
+    return alreadyClosed ? null : yesterdayStr;
+  }, [loading, user, closedPeriods]);
 
   const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
 
@@ -948,24 +852,45 @@ export default function Payments() {
   });
 
   const todayYYYYMMDD = today();
-  const summaryDate = toYYYYMMDD(historyDateFilter) || todayYYYYMMDD;
-  const summaryDayLabel = summaryDate === todayYYYYMMDD ? 'اليوم' : formatDateDisplay(summaryDate);
+  const rangeStartYmd = toYYYYMMDD(historyDateFilter);
+  const rangeEndYmd = toYYYYMMDD(historyDateTo);
+  const isDateRangeActive = Boolean(rangeStartYmd && rangeEndYmd);
+  const summaryDate = rangeStartYmd || todayYYYYMMDD;
+  const summaryDayLabel = isDateRangeActive
+    ? `الفترة (${formatDateDisplay(rangeStartYmd)} ← ${formatDateDisplay(rangeEndYmd)})`
+    : summaryDate === todayYYYYMMDD
+      ? 'اليوم'
+      : formatDateDisplay(summaryDate);
 
   // Historical cumulative cash balance calculation (shown to admins only):
   const totalCashBalance = isApiMode() && paymentSummary
     ? Number(paymentSummary.netCash ?? 0)
     : calculateTotalCashBalance(payments, expenses);
 
-  // Selected day's cash activity filtering:
+  const matchesSummaryWindow = (dateVal?: string) => {
+    const d = toYYYYMMDD(dateVal || '');
+    if (!d) return false;
+    if (isDateRangeActive) return d >= rangeStartYmd && d <= rangeEndYmd;
+    return d === summaryDate;
+  };
+
+  // Selected day or range cash activity filtering:
   const todayPaymentsList = payments.filter(
-    (p) => toYYYYMMDD(p.date) === summaryDate && p.status !== 'voided'
+    (p) => matchesSummaryWindow(p.date) && p.status !== 'voided'
   );
   const todayOperationalList = todayPaymentsList.filter((p) => p.referenceType !== 'internal_transfer');
-  const todayInflow = isApiMode() && paymentSummary
-    ? paymentSummary.todayIn
-    : todayOperationalList
-        .filter((p) => p.type === 'in')
-        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const activePeriodSummary =
+    isApiMode() && isDateRangeActive && paymentSummary?.period && paymentSummary.period.startDate === rangeStartYmd && paymentSummary.period.endDate === rangeEndYmd
+      ? paymentSummary.period
+      : null;
+
+  const todayInflow = activePeriodSummary
+    ? activePeriodSummary.totalIn
+    : isApiMode() && paymentSummary
+      ? paymentSummary.todayIn
+      : todayOperationalList
+          .filter((p) => p.type === 'in')
+          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
   const todayPaymentOutflow = todayOperationalList
     .filter((p) => p.type === 'out')
@@ -974,20 +899,26 @@ export default function Payments() {
   const todayExpenseOutflow = expenses
     .filter(
       (exp) =>
-        toYYYYMMDD(exp.date) === summaryDate &&
+        matchesSummaryWindow(exp.date) &&
         !todayPaymentsList.some((p) => p.referenceId === exp.id || p.description?.includes(exp.id))
     )
     .reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
 
-  const todayOutflow = isApiMode() && paymentSummary
-    ? paymentSummary.todayOut + paymentSummary.todayExpenses
-    : todayPaymentOutflow + todayExpenseOutflow;
-  const todayNetMovement = isApiMode() && paymentSummary
-    ? paymentSummary.todayNet
-    : todayInflow - todayOutflow;
-  const dayTransactionsCount = isApiMode() && paymentSummary?.todayCount != null
-    ? paymentSummary.todayCount
-    : todayOperationalList.length;
+  const todayOutflow = activePeriodSummary
+    ? activePeriodSummary.totalOut
+    : isApiMode() && paymentSummary
+      ? paymentSummary.todayOut + paymentSummary.todayExpenses
+      : todayPaymentOutflow + todayExpenseOutflow;
+  const todayNetMovement = activePeriodSummary
+    ? activePeriodSummary.net
+    : isApiMode() && paymentSummary
+      ? paymentSummary.todayNet
+      : todayInflow - todayOutflow;
+  const dayTransactionsCount = activePeriodSummary
+    ? activePeriodSummary.count
+    : isApiMode() && paymentSummary?.todayCount != null
+      ? paymentSummary.todayCount
+      : todayOperationalList.length;
   const todayPayments = todayPaymentsList;
 
   const configuredChannels = useMemo(
@@ -1003,7 +934,19 @@ export default function Payments() {
       stats[ch.id] = empty();
     }
 
-    if (isApiMode() && paymentSummary?.channels) {
+    if (activePeriodSummary?.channels) {
+      for (const [key, s] of Object.entries(activePeriodSummary.channels)) {
+        if (!s) continue;
+        stats[key] = {
+          todayIn: Number(s.totalIn || 0),
+          todayOut: Number(s.totalOut || 0),
+          todayNet: Number(s.net || 0),
+        };
+      }
+      return stats;
+    }
+
+    if (isApiMode() && paymentSummary?.channels && !isDateRangeActive) {
       for (const [key, s] of Object.entries(paymentSummary.channels)) {
         if (!s) continue;
         stats[key] = {
@@ -1016,7 +959,7 @@ export default function Payments() {
     }
 
     for (const p of payments) {
-      if (p.status === 'voided' || toYYYYMMDD(p.date) !== summaryDate) continue;
+      if (p.status === 'voided' || !matchesSummaryWindow(p.date)) continue;
       const key = normalizePaymentChannel(p.channel);
       if (!stats[key]) stats[key] = empty();
       const amt = Number(p.amount) || 0;
@@ -1028,7 +971,7 @@ export default function Payments() {
     }
 
     for (const exp of expenses) {
-      if (toYYYYMMDD(exp.date) !== summaryDate) continue;
+      if (!matchesSummaryWindow(exp.date)) continue;
       if (exp.id && payments.some((p) => p.status !== 'voided' && (p.referenceId === exp.id || p.description?.includes(exp.id)))) {
         continue;
       }
@@ -1044,7 +987,7 @@ export default function Payments() {
     }
 
     return stats;
-  }, [configuredChannels, paymentSummary, payments, expenses, summaryDate]);
+  }, [configuredChannels, paymentSummary, activePeriodSummary, isDateRangeActive, rangeStartYmd, rangeEndYmd, payments, expenses, summaryDate]);
 
   const displaySummaryChannels = useMemo(() => {
     const configuredIds = new Set(configuredChannels.map((c) => c.id));
@@ -1058,6 +1001,19 @@ export default function Payments() {
     const map: Record<TreasuryChannel, { todayIn: number; todayOut: number; todayNet: number }> = {};
     for (const ch of configuredChannels) {
       map[ch.id] = { todayIn: 0, todayOut: 0, todayNet: 0 };
+    }
+
+    // Use exact server-side channel aggregation for closingDate instead of paginated table slice
+    if (hasMatchingServerClosing && closingServerSummary?.channels) {
+      for (const [key, s] of Object.entries(closingServerSummary.channels)) {
+        if (!s) continue;
+        map[key] = {
+          todayIn: Number(s.totalIn || 0),
+          todayOut: Number(s.totalOut || 0),
+          todayNet: Number(s.net || 0),
+        };
+      }
+      return map;
     }
 
     for (const p of closingOperationalPayments) {
@@ -1087,7 +1043,7 @@ export default function Payments() {
       entry.todayNet = Number((entry.todayIn - entry.todayOut).toFixed(2));
     }
     return map;
-  }, [configuredChannels, closingOperationalPayments, closingDatePayments, closingDateYYYYMMDD, expenses]);
+  }, [configuredChannels, hasMatchingServerClosing, closingServerSummary, closingOperationalPayments, closingDatePayments, closingDateYYYYMMDD, expenses]);
 
   const displayClosingChannels = useMemo(() => {
     const configuredIds = new Set(configuredChannels.map((c) => c.id));
@@ -1128,11 +1084,28 @@ export default function Payments() {
 
   const openModal = (type: PaymentType) => {
     setPaymentType(type);
-    setIncomingForm((current) => ({ ...current, channel: 'cash' }));
-    setOutgoingForm((current) => ({ ...current, channel: 'cash' }));
+    setIncomingForm({
+      customerId: '',
+      saleId: '',
+      installmentId: '',
+      amount: 0,
+      date: today(),
+      description: '',
+      channel: 'cash',
+    });
+    setCustomerSearchTerm('');
+    setShowCustomerSuggestions(false);
+    setOutgoingForm({
+      supplierId: '',
+      amount: 0,
+      date: today(),
+      description: '',
+      channel: 'cash',
+    });
     setShowModal(true);
     setPaymentMode('normal');
     setSettlementDiscountValue(0);
+    setSettlementAdminPassword('');
     setIncomingSubmitMode('save');
     setMessage(null);
   };
@@ -2054,15 +2027,16 @@ export default function Payments() {
             });
           }
 
-          setIncomingForm((current) => ({
-            customerId: current.customerId,
+          setIncomingForm({
+            customerId: '',
             saleId: '',
             installmentId: '',
             amount: 0,
             date: today(),
             description: '',
             channel: 'cash',
-          }));
+          });
+          setCustomerSearchTerm('');
           setPaymentMode('normal');
           setSettlementDiscountValue(0);
           setSettlementAdminPassword('');
@@ -2115,15 +2089,16 @@ export default function Payments() {
         });
       }
 
-      setIncomingForm((current) => ({
-        customerId: current.customerId,
+      setIncomingForm({
+        customerId: '',
         saleId: '',
         installmentId: '',
         amount: 0,
         date: today(),
         description: '',
         channel: 'cash',
-      }));
+      });
+      setCustomerSearchTerm('');
       setPaymentMode('normal');
       setSettlementDiscountValue(0);
       setIncomingSubmitMode('save');
@@ -2220,15 +2195,16 @@ export default function Payments() {
           });
         }
 
-        setIncomingForm((current) => ({
-          customerId: current.customerId,
+        setIncomingForm({
+          customerId: '',
           saleId: '',
           installmentId: '',
           amount: 0,
           date: today(),
           description: '',
           channel: 'cash',
-        }));
+        });
+        setCustomerSearchTerm('');
         setIncomingSubmitMode('save');
         setMessage({ type: 'success', text: `تم تسجيل السداد برقم إيصال ${created.receiptNumber}.` });
       } catch (err: any) {
@@ -2267,15 +2243,16 @@ export default function Payments() {
     loadData();
     closeModal();
 
-    setIncomingForm((current) => ({
-      customerId: current.customerId,
+    setIncomingForm({
+      customerId: '',
       saleId: '',
       installmentId: '',
       amount: 0,
       date: today(),
       description: '',
       channel: 'cash',
-    }));
+    });
+    setCustomerSearchTerm('');
 
     if (incomingSubmitMode === 'save_print') {
       printInstallmentReceipt({
@@ -2360,13 +2337,13 @@ export default function Payments() {
           });
         }
 
-        setOutgoingForm((current) => ({
-          supplierId: current.supplierId,
+        setOutgoingForm({
+          supplierId: '',
           amount: 0,
           date: today(),
           description: '',
           channel: 'cash',
-        }));
+        });
         setOutgoingSubmitMode('save');
         setMessage({
           type: 'success',
@@ -2471,6 +2448,40 @@ export default function Payments() {
           )}
         </div>
       </div>
+
+      {/* Explicit Previous-Day Closing Prompt (replaces silent auto-close on mount) */}
+      {unclosedYesterdayDate && !dismissedPrevDayBanner && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+          <div className="flex items-center gap-2 text-amber-900 font-bold">
+            <Lock size={14} className="text-amber-600 shrink-0" />
+            <span>
+              يومية أمس ({formatDateDisplay(unclosedYesterdayDate)}) لم تُغلق بعد. يمكنك مراجعتها وإغلاقها يدوياً متى شئت.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setClosingDate(unclosedYesterdayDate);
+                setClosedPeriodDateFilter(unclosedYesterdayDate);
+                setClosingNotes('');
+                setShowClosingModal(true);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold transition-colors cursor-pointer shadow-2xs"
+            >
+              مراجعة وإغلاق يومية أمس
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedPrevDayBanner(true)}
+              className="p-1 rounded-lg text-amber-700 hover:bg-amber-100 cursor-pointer"
+              title="إخفاء التنبيه"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tier 2: Fixed Height KPI Cards Bar */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] shrink-0">

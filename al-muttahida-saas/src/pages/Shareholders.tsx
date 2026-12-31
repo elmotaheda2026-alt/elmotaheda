@@ -22,6 +22,7 @@ import {
   Scale,
   RefreshCw,
   AlertTriangle,
+  AlertCircle,
   BarChart3,
   CalendarClock,
   CheckCircle2,
@@ -260,8 +261,11 @@ export default function Shareholders() {
         setProducts(getProducts());
         setLastSynced(new Date());
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load shareholders live trading data:', err);
+      if (!silent) {
+        showToast(err?.message || 'تعذر تحميل بيانات المساهمين والأرباح من السيرفر.', 'error');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -955,10 +959,19 @@ export default function Shareholders() {
 
   const [isSavingShareholder, setIsSavingShareholder] = useState(false);
   const [isSavingTransaction, setIsSavingTransaction] = useState(false);
+  const [shareholderModalError, setShareholderModalError] = useState<string | null>(null);
+  const [txModalError, setTxModalError] = useState<string | null>(null);
 
   const handleShareholderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingShareholder) return;
+    setShareholderModalError(null);
+    if (!shareholderForm.name.trim()) {
+      const msg = 'يرجى إدخال اسم الشريك أو المساهم.';
+      setShareholderModalError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
     setIsSavingShareholder(true);
     try {
       const isFounder = Boolean(shareholderForm.isFounder);
@@ -970,12 +983,15 @@ export default function Shareholders() {
         : Number(shareholderForm.managementFeePercentage || Math.max(0, 100 - sharePercentage));
 
       if (!isFounder && (sharePercentage <= 0 || sharePercentage > 100)) {
-        showToast('الرجاء إدخال نسبة ربح صحيحة للمساهم بين 1% و 100%.', 'warning');
+        const msg = 'الرجاء إدخال نسبة ربح صحيحة للمساهم بين 1% و 100%.';
+        setShareholderModalError(msg);
+        showToast(msg, 'warning');
         return;
       }
 
       const finalForm = {
         ...shareholderForm,
+        name: shareholderForm.name.trim(),
         isFounder,
         includeWarehouseProfit: isFounder ? true : Boolean(shareholderForm.includeWarehouseProfit),
         sharePercentage,
@@ -988,7 +1004,9 @@ export default function Shareholders() {
       if (!editingShareholder) {
         const cap = Number(shareholderForm.capital || 0);
         if (!cap || cap <= 0) {
-          showToast('الرجاء إدخال رأس المال الأساسي للشريك ويجب أن يكون أكبر من صفر.', 'warning');
+          const msg = 'الرجاء إدخال رأس المال الأساسي للشريك ويجب أن يكون أكبر من صفر.';
+          setShareholderModalError(msg);
+          showToast(msg, 'warning');
           return;
         }
         if (isApiMode()) {
@@ -1011,9 +1029,12 @@ export default function Shareholders() {
         }
       }
       await loadData();
+      setShareholderModalError(null);
       setShowShareholderModal(false);
     } catch (err: any) {
-      showToast(err?.message || 'حدث خطأ أثناء حفظ بيانات الشريك.', 'error');
+      const msg = err?.message || 'حدث خطأ أثناء حفظ بيانات الشريك.';
+      setShareholderModalError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsSavingShareholder(false);
     }
@@ -1022,9 +1043,32 @@ export default function Shareholders() {
   const handleTransactionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingTransaction) return;
-    if (!selectedShareholderId || transactionForm.amount <= 0) return;
+    setTxModalError(null);
+    if (!selectedShareholderId) {
+      const msg = 'يرجى تحديد الشريك قبل تسجيل الحركة المالية.';
+      setTxModalError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
+    if (!Number.isFinite(Number(transactionForm.amount)) || Number(transactionForm.amount) <= 0) {
+      const msg = 'يرجى إدخال مبلغ صحيح أكبر من الصفر.';
+      setTxModalError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
+    if (!String(transactionForm.description || '').trim()) {
+      const msg = 'يرجى إدخال البيان أو تفاصيل الحركة المالية.';
+      setTxModalError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
     const selectedPartner: any = liveShareholders.find((s: any) => s.id === selectedShareholderId);
-    if (!selectedPartner) return;
+    if (!selectedPartner) {
+      const msg = 'تعذر العثور على بيانات الشريك المحدد.';
+      setTxModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
 
     const realizedAvailable = Number(selectedPartner.realizedAvailableProfit ?? selectedPartner.availableProfit ?? 0);
     const accrualAvailable = Number(selectedPartner.accrualAvailableProfit ?? realizedAvailable);
@@ -1092,7 +1136,9 @@ export default function Shareholders() {
       setShowTransactionModal(false);
       setTransactionForm({ amount: 0, date: localTodayIso(), description: '', affectsTreasury: true, channel: 'cash' });
     } catch (err: any) {
-      showToast(err?.message || 'حدث خطأ أثناء تنفيذ الحركة المالية.', 'error');
+      const msg = err?.message || 'حدث خطأ أثناء تنفيذ الحركة المالية.';
+      setTxModalError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsSavingTransaction(false);
     }
@@ -1234,12 +1280,12 @@ export default function Shareholders() {
 <body>
   <div class="header">
     <div class="title">
-      <h1>${settings.companyName || 'شركة المتحدة'} — التقرير المحاسبي التفصيلي لتوزيع أرباح الشركاء والمساهمين</h1>
-      <p>الأساس المحاسبي: <strong>${rpt.profitBasis === 'realized' ? 'الربح المحقق المحصّل نقداً (البيع بالتقسيط)' : 'الربح التعاقدي الإجمالي (الاستحقاق)'}</strong> | الفترة: <strong>${periodLabel}</strong></p>
+      <h1>${escapeHtml(settings.companyName || 'شركة المتحدة')} — التقرير المحاسبي التفصيلي لتوزيع أرباح الشركاء والمساهمين</h1>
+      <p>الأساس المحاسبي: <strong>${rpt.profitBasis === 'realized' ? 'الربح المحقق المحصّل نقداً (البيع بالتقسيط)' : 'الربح التعاقدي الإجمالي (الاستحقاق)'}</strong> | الفترة: <strong>${escapeHtml(periodLabel)}</strong></p>
     </div>
     <div class="meta">
       <div>تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
-      <div>أعده: ${user?.name || 'المدير العام'}</div>
+      <div>أعده: ${escapeHtml(user?.name || 'المدير العام')}</div>
     </div>
   </div>
 
@@ -3236,14 +3282,23 @@ export default function Shareholders() {
               </h3>
               <button
                 type="button"
-                onClick={() => setShowShareholderModal(false)}
+                onClick={() => {
+                  setShareholderModalError(null);
+                  setShowShareholderModal(false);
+                }}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleShareholderSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <form onSubmit={handleShareholderSubmit} noValidate className="flex-1 min-h-0 flex flex-col overflow-hidden">
               <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
+              {shareholderModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{shareholderModalError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">الاسم</label>
@@ -3336,7 +3391,7 @@ export default function Shareholders() {
                     }}
                     className="sr-only peer"
                   />
-                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                 </label>
               </div>
 
@@ -3425,7 +3480,7 @@ export default function Shareholders() {
                         }
                         className="sr-only peer"
                       />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0f766e]"></div>
+                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0f766e]"></div>
                     </label>
                   </div>
                   <p className="text-[11px] text-purple-800 bg-purple-50 p-2 rounded-lg border border-purple-200 leading-relaxed">
@@ -3575,8 +3630,8 @@ export default function Shareholders() {
       {/* Financial Transaction Modal */}
       {showTransactionModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200">
-            <div className="p-5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200">
+            <div className="p-5 border-b border-slate-100 bg-slate-50 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-black text-slate-900">
                   {transactionType === 'capital_deposit'
@@ -3594,14 +3649,19 @@ export default function Shareholders() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowTransactionModal(false)}
+                onClick={() => { setShowTransactionModal(false); setTxModalError(null); }}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleTransactionSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleTransactionSubmit} noValidate className="p-5 space-y-4 overflow-y-auto">
+              {txModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {txModalError}
+                </div>
+              )}
               {(() => {
                 const partner = liveShareholders.find((s: any) => s.id === selectedShareholderId);
                 if (!partner) return null;
@@ -3684,8 +3744,8 @@ export default function Shareholders() {
                     </span>
                     <span className="block text-[10px] text-slate-500">
                       {transactionType === 'capital_deposit'
-                        ? 'مفعل: تم استلام المبلغ بالخزينة المختارة | غير مفعل: تسوية دفتيرية فقط'
-                        : 'مفعل: تم تسليم المبلغ للشريك من الخزينة المختارة | غير مفعل: تسوية دفتيرية'}
+                        ? 'مفعل: تم استلام المبلغ بالخزينة المختارة | غير مفعل: تسوية دفترية فقط'
+                        : 'مفعل: تم تسليم المبلغ للشريك من الخزينة المختارة | غير مفعل: تسوية دفترية'}
                     </span>
                   </div>
                 </label>

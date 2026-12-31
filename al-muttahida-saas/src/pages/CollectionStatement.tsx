@@ -1917,7 +1917,11 @@ return (
                   </select>
                 </div>
                 <p className="text-[11px] text-slate-500 font-bold whitespace-nowrap">
-                  عرض <span className="text-slate-900">{(dueCurrentPage - 1) * pageSize + 1}</span> - <span className="text-slate-900">{Math.min(groupedDueRows.length, dueCurrentPage * pageSize)}</span> من <span className="text-slate-900">{groupedDueRows.length}</span>
+                  {groupedDueRows.length === 0 ? (
+                    <>عرض <span className="text-slate-900">0</span> من <span className="text-slate-900">0</span></>
+                  ) : (
+                    <>عرض <span className="text-slate-900">{(dueCurrentPage - 1) * pageSize + 1}</span> - <span className="text-slate-900">{Math.min(groupedDueRows.length, dueCurrentPage * pageSize)}</span> من <span className="text-slate-900">{groupedDueRows.length}</span></>
+                  )}
                 </p>
               </div>
             </div>

@@ -18,11 +18,12 @@ import {
   Shield,
   Zap,
 } from 'lucide-react';
-import { Notification } from '../types';
-import { getNotifications, markAllNotificationsRead, syncNotifications } from '../lib/storage';
+import { Notification, Sale } from '../types';
+import { getNotifications, getSales, getSettings, markAllNotificationsRead, syncNotifications, syncSales } from '../lib/storage';
 import { useAuth } from '../context/AuthContext';
-import { canViewNotification } from '../lib/permissions';
+import { canViewNotification, hasPermission } from '../lib/permissions';
 import { formatDateDisplay, today } from '../lib/dateUtils';
+import { formatWholeCurrency } from '../lib/utils';
 import { useRealtimeSync } from '../lib/realtimeSync';
 
 type FilterType =
@@ -290,8 +291,106 @@ function getDateGroupLabel(
   return { key: isoDay, label: formatDateDisplay(isoDay) };
 }
 
+function buildEnrichedSaleMessage(
+  notification: Notification,
+  salesByInvoice: Map<string, Sale>,
+  currency: string,
+): string {
+  const raw = notification.message || '';
+  if (!raw || raw.includes(' | ')) return raw;
+
+  const isSaleNotice = /فاتورة جديدة|تعديل تعاقد/.test(notification.title || '');
+  if (!isSaleNotice) return raw;
+
+  const invMatch = raw.match(/\b((?:INV|PB)-\d+)\b/);
+  if (!invMatch) return raw;
+
+  const sale = salesByInvoice.get(invMatch[1]);
+  if (!sale) return raw;
+
+  const itemsSummary = (sale.items || [])
+    .map((it) => (it.quantity > 1 ? `${it.productName} (×${it.quantity})` : it.productName))
+    .join('، ');
+
+  const preTax = Math.max(Number(sale.subtotal || 0) - Number(sale.discount || 0), 0);
+  const upfront = Number(
+    sale.financing?.upfrontAmount ?? (sale.financing?.paymentMethod === 'installment' ? 0 : sale.paid) ?? 0,
+  );
+  const isInstallment = sale.financing?.paymentMethod === 'installment' && Number(sale.remaining || 0) > 0;
+  const financedPrincipal = isInstallment ? Math.max(preTax - Math.min(Math.max(upfront, 0), preTax), 0) : 0;
+
+  const totalCost = (sale.items || []).reduce(
+    (sum, it) => sum + Number(it.quantity || 0) * Number(it.unitCost ?? it.unitPrice ?? 0),
+    0,
+  );
+  const invoiceProfit = Number((Number(sale.total || 0) - totalCost).toFixed(2));
+  const fmt = (v: number) => formatWholeCurrency(v, currency);
+
+  const parts: string[] = [
+    `فاتورة ${sale.invoiceNumber}`,
+    `العميل: ${sale.customerName}`,
+    `السلعة: ${itemsSummary || '—'}`,
+  ];
+
+  if (isInstallment) {
+    parts.push(`مبلغ التمويل: ${fmt(financedPrincipal)}`);
+    if (upfront > 0) {
+      parts.push(`المقدم: ${fmt(upfront)}`);
+    }
+  } else {
+    parts.push(`نقدي — الإجمالي: ${fmt(Number(sale.total || 0))}`);
+  }
+
+  parts.push(`الربح: ${fmt(invoiceProfit)}`);
+
+  const poMatch = raw.match(/\b(INV-PO-\d+)\b/);
+  if (poMatch) {
+    parts.push(`شراء تلقائي: ${poMatch[1]}`);
+  }
+
+  return parts.join(' | ');
+}
+
 function renderHighlightedMessage(message: string): React.ReactNode {
   if (!message) return null;
+
+  if (message.includes(' | ')) {
+    const segments = message.split(' | ').map((s) => s.trim()).filter(Boolean);
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+        {segments.map((seg, idx) => {
+          let chipClass = 'bg-slate-50 border-slate-200/90 text-slate-700';
+          if (seg.startsWith('العميل:')) {
+            chipClass = 'bg-slate-100/90 border-slate-200 text-slate-900 font-bold';
+          } else if (seg.startsWith('السلعة:')) {
+            chipClass = 'bg-indigo-50/70 border-indigo-200/80 text-indigo-900 font-bold';
+          } else if (seg.startsWith('مبلغ التمويل:')) {
+            chipClass = 'bg-blue-50 border-blue-200 text-blue-800 font-extrabold';
+          } else if (seg.startsWith('الربح:')) {
+            chipClass = 'bg-emerald-50 border-emerald-200 text-emerald-800 font-extrabold';
+          } else if (seg.startsWith('شراء تلقائي:')) {
+            chipClass = 'bg-cyan-50/80 border-cyan-200 text-cyan-800 font-bold';
+          } else if (seg.startsWith('المقدم:') || seg.startsWith('نقدي')) {
+            chipClass = 'bg-amber-50/80 border-amber-200/90 text-amber-900 font-bold';
+          }
+
+          return (
+            <span
+              key={idx}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11.5px] leading-snug ${chipClass}`}
+            >
+              {renderInlineTokens(seg)}
+            </span>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return renderInlineTokens(message);
+}
+
+function renderInlineTokens(message: string): React.ReactNode {
   const pattern = /((?:INV-PO-|INV-|PB-|RCPT-)\d+|[0-9\u0660-\u0669,.\u066B\u066C]+\s*جنيه)/g;
   const parts = message.split(pattern);
 
@@ -302,7 +401,7 @@ function renderHighlightedMessage(message: string): React.ReactNode {
         <span
           key={idx}
           dir="ltr"
-          className="inline-block font-mono font-bold text-[11px] text-slate-800 bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded mx-0.5"
+          className="inline-block font-mono font-bold text-[11px] text-slate-800 bg-white/90 border border-slate-200/90 px-1.5 py-0.2 rounded mx-0.5"
         >
           {part}
         </span>
@@ -310,7 +409,7 @@ function renderHighlightedMessage(message: string): React.ReactNode {
     }
     if (/^[0-9\u0660-\u0669,.\u066B\u066C]+\s*جنيه$/.test(part)) {
       return (
-        <span key={idx} className="font-extrabold text-slate-900">
+        <span key={idx} className="font-extrabold">
           {part}
         </span>
       );
@@ -327,6 +426,8 @@ export default function Notifications() {
   const [notifications, setNotifications] = useState<Notification[]>(() =>
     getNotifications().filter((n) => canViewNotification(user, n)),
   );
+  const [salesList, setSalesList] = useState<Sale[]>(() => getSales());
+  const currency = getSettings().currency || 'جنيه';
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
@@ -337,10 +438,14 @@ export default function Notifications() {
 
   const refreshNotifications = async () => {
     try {
-      await syncNotifications();
+      await Promise.allSettled([
+        syncNotifications(),
+        hasPermission(user, 'sales:read') ? syncSales() : Promise.resolve(),
+      ]);
     } catch (error) {
       console.error('Failed to sync notifications:', error);
     }
+    setSalesList(getSales());
     const loaded = getNotifications().filter((n) => canViewNotification(user, n));
     if (loaded.some((n) => !n.isRead)) {
       setNotifications(loaded.map((n) => ({ ...n, isRead: true })));
@@ -365,12 +470,24 @@ export default function Notifications() {
     void refreshNotifications();
   });
 
+  const salesByInvoice = useMemo(() => {
+    const map = new Map<string, Sale>();
+    for (const s of salesList) {
+      if (s.invoiceNumber) map.set(s.invoiceNumber, s);
+    }
+    return map;
+  }, [salesList]);
+
   const classifiedItems = useMemo(() => {
-    return notifications.map((notification) => ({
-      notification,
-      meta: classifyNotification(notification),
-    }));
-  }, [notifications]);
+    return notifications.map((notification) => {
+      const displayMessage = buildEnrichedSaleMessage(notification, salesByInvoice, currency);
+      const enriched = displayMessage !== notification.message ? { ...notification, message: displayMessage } : notification;
+      return {
+        notification: enriched,
+        meta: classifyNotification(enriched),
+      };
+    });
+  }, [notifications, salesByInvoice, currency]);
 
   const counts = useMemo(() => {
     let unread = 0;
@@ -638,9 +755,9 @@ export default function Notifications() {
                             </span>
                           </div>
 
-                          <p className="text-slate-600 text-xs md:text-[13px] leading-relaxed break-words">
+                          <div className="text-slate-600 text-xs md:text-[13px] leading-relaxed break-words">
                             {renderHighlightedMessage(notification.message)}
-                          </p>
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">

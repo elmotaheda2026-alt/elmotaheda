@@ -424,6 +424,8 @@ export function emitApiHealth(connected: boolean) {
       if (filters.dateBasis) params.set('dateBasis', filters.dateBasis);
       return requestArray<any>(`/dues?${params.toString()}`, 'dues', options);
     },
+    getNextSaleInvoiceNumber: () =>
+      request<{ invoiceNumber: string }>('/sales/next-invoice-number'),
     createSale: (payload: any, idempotencyKey?: string) =>
       request<{
         id: string;
@@ -632,6 +634,7 @@ export function emitApiHealth(connected: boolean) {
           count: number;
           net: number;
           closingBalance: number;
+          channels?: Record<string, { totalIn: number; totalOut: number; net: number }>;
         } | null;
       }>(`/payments/summary${qs ? `?${qs}` : ''}`);
     },

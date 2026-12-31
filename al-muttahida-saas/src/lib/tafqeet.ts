@@ -92,7 +92,7 @@ export function tafqeet(num: number): string {
     }
   }
   
-  let finalResult = words + ' جنية'; // Egyptian spelling often uses جنية or جنيه
+  let finalResult = words + ' جنيه';
   
   if (decimalPart > 0) {
     finalResult += ' و' + processGroup(decimalPart) + ' قرشاً';

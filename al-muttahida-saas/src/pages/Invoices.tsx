@@ -828,12 +828,13 @@ export default function Invoices() {
 
   const loadData = async (isInitial = false) => {
     if (isApiMode()) {
-      const [salesRes, custRes, prodRes, suppRes, repsRes] = await Promise.allSettled([
+      const [salesRes, custRes, prodRes, suppRes, repsRes, nextInvRes] = await Promise.allSettled([
         syncSales(),
         api.listCustomers(),
         api.listProducts(),
         api.listSuppliers(),
         api.listSalesReps(),
+        api.getNextSaleInvoiceNumber(),
       ]);
 
       setCustomers(custRes.status === 'fulfilled' && Array.isArray(custRes.value) ? custRes.value : getCustomers());
@@ -842,7 +843,11 @@ export default function Invoices() {
       setSalesReps(repsRes.status === 'fulfilled' && Array.isArray(repsRes.value) ? repsRes.value : getSalesReps());
       setSales(sortSalesNewestFirst(getSales()));
       if (isInitial || (!editingSaleId && draftItems.length === 0)) {
-        setInvoiceNumber(getNextSaleInvoiceNumber());
+        const serverNext =
+          nextInvRes.status === 'fulfilled' && nextInvRes.value?.invoiceNumber
+            ? nextInvRes.value.invoiceNumber
+            : getNextSaleInvoiceNumber();
+        setInvoiceNumber(serverNext);
       }
       return;
     }
@@ -1027,8 +1032,18 @@ export default function Invoices() {
 
   const resetForm = () => {
     setEditingSaleId(null);
+    setSelectedCustomerId('');
+    setCustomerSearchTerm('');
+    setShowCustomerSuggestions(false);
     setCashPaidManuallyEdited(false);
     setInvoiceNumber(getNextSaleInvoiceNumber());
+    if (isApiMode()) {
+      void api.getNextSaleInvoiceNumber()
+        .then((res) => {
+          if (res?.invoiceNumber) setInvoiceNumber(res.invoiceNumber);
+        })
+        .catch(() => {});
+    }
     setInvoiceDate(today());
     setPaymentDate(today());
     setPaymentMethod('installment');
@@ -1500,6 +1515,42 @@ export default function Invoices() {
       return;
     }
 
+    const buildSaleNotificationMessage = (
+      targetInvoiceNumber: string,
+      autoPurchaseNum?: string,
+    ): string => {
+      const itemsSummary = items
+        .map((it) => (it.quantity > 1 ? `${it.productName} (×${it.quantity})` : it.productName))
+        .join('، ');
+      const financedPrincipal =
+        paymentMethod === 'installment' && remaining > 0
+          ? Math.max(preTaxTotal - upfrontAgainstItems, 0)
+          : 0;
+      const totalCost = items.reduce(
+        (sum, it) => sum + Number(it.quantity || 0) * Number(it.unitCost ?? it.unitPrice ?? 0),
+        0,
+      );
+      const invoiceProfit = Number((total - totalCost).toFixed(2));
+      const parts: string[] = [
+        `فاتورة ${targetInvoiceNumber}`,
+        `العميل: ${selectedCustomer.name}`,
+        `السلعة: ${itemsSummary || '—'}`,
+      ];
+      if (paymentMethod === 'installment' && remaining > 0) {
+        parts.push(`مبلغ التمويل: ${formatCurrency(financedPrincipal)}`);
+        if (paid > 0) {
+          parts.push(`المقدم: ${formatCurrency(paid)}`);
+        }
+      } else {
+        parts.push(`نقدي — الإجمالي: ${formatCurrency(total)}`);
+      }
+      parts.push(`الربح: ${formatCurrency(invoiceProfit)}`);
+      if (autoPurchaseNum) {
+        parts.push(`شراء تلقائي: ${autoPurchaseNum}`);
+      }
+      return parts.join(' | ').slice(0, 980);
+    };
+
     setIsSavingInvoice(true);
     try {
     if (editingSaleId) {
@@ -1556,12 +1607,12 @@ export default function Invoices() {
           });
         }
 
-        await createAutoPurchasesForSale(updatedSale.invoiceNumber, selectedCustomer.name, idMap);
+        const editAutoPurchaseNumber = await createAutoPurchasesForSale(updatedSale.invoiceNumber, selectedCustomer.name, idMap);
 
         createNotification({
           type: 'success',
           title: 'تعديل تعاقد سابق',
-          message: `تم تعديل وحفظ التعاقد رقم ${updatedSale.invoiceNumber} للعميل ${selectedCustomer.name} بنجاح`,
+          message: buildSaleNotificationMessage(updatedSale.invoiceNumber, editAutoPurchaseNumber || undefined),
         });
 
         await syncProducts();
@@ -1685,10 +1736,10 @@ export default function Invoices() {
         createNotification({
           type: 'success',
           title: 'فاتورة جديدة',
-          message:
-            procurementRows.length > 0 && autoPurchaseNumber
-              ? `تم حفظ الفاتورة ${createdSale.invoiceNumber} وإنشاء شراء تلقائي ${autoPurchaseNumber}`
-              : `تم حفظ الفاتورة ${createdSale.invoiceNumber} للعميل ${selectedCustomer.name}`,
+          message: buildSaleNotificationMessage(
+            createdSale.invoiceNumber,
+            procurementRows.length > 0 && autoPurchaseNumber ? autoPurchaseNumber : undefined,
+          ),
         });
 
         await syncProducts();
@@ -1766,10 +1817,10 @@ export default function Invoices() {
       createNotification({
         type: 'success',
         title: 'فاتورة جديدة',
-        message:
-          procurementRows.length > 0 && autoPurchaseNumber
-            ? `تم حفظ الفاتورة ${createdSale.invoiceNumber} وإنشاء شراء تلقائي ${autoPurchaseNumber}`
-            : `تم حفظ الفاتورة ${createdSale.invoiceNumber} للعميل ${selectedCustomer.name}`,
+        message: buildSaleNotificationMessage(
+          createdSale.invoiceNumber,
+          procurementRows.length > 0 && autoPurchaseNumber ? autoPurchaseNumber : undefined,
+        ),
       });
 
       await syncProducts();
@@ -2960,12 +3011,21 @@ export default function Invoices() {
                 <SummaryRow label="العميل" value={selectedCustomer?.name || 'غير محدد'} />
                 <SummaryRow label="إجمالي الأصناف" value={formatCurrency(subtotal)} />
                 <SummaryRow label="المقدم / المدفوع" value={formatCurrency(paid)} />
-                <SummaryRow
-                  label="المبلغ المموَّل (أصل التمويل)"
-                  value={formatCurrency(Math.max(preTaxTotal - upfrontAgainstItems, 0))}
-                  tone="blue"
-                  strong
-                />
+                {remaining > 0 ? (
+                  <SummaryRow
+                    label="المبلغ المموَّل (أصل التمويل)"
+                    value={formatCurrency(Math.max(preTaxTotal - upfrontAgainstItems, 0))}
+                    tone="blue"
+                    strong
+                  />
+                ) : (
+                  <SummaryRow
+                    label="نوع السداد"
+                    value="بيع نقدي مسدد بالكامل"
+                    tone="blue"
+                    strong
+                  />
+                )}
                 <SummaryRow label="إجمالي الفائدة" value={formatCurrency(taxAmount)} />
                 <SummaryRow label="صافي الفاتورة" value={formatCurrency(total)} tone="green" strong />
                 <SummaryRow label="المتبقي" value={formatCurrency(remaining)} tone="amber" strong />

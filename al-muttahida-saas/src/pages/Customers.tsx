@@ -386,6 +386,23 @@ export default function Customers() {
     }
   };
 
+const normalizeDateToIso = (value?: string | null): string => {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return '';
+  const ymd = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(trimmed);
+  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime()) && parsed.getFullYear() > 1900) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return trimmed;
+};
+
   const handleEdit = async (customer: Customer) => {
     console.time('Customers.editDetailFetch');
     const fullCustomer = isApiMode() ? await api.getCustomer(customer.id) as Customer : customer;
@@ -400,10 +417,10 @@ export default function Customers() {
       city: fullCustomer.city || '',
       governorate: fullCustomer.governorate || '',
       region: fullCustomer.region || '',
-      dateOfBirth: fullCustomer.dateOfBirth || '',
+      dateOfBirth: normalizeDateToIso(fullCustomer.dateOfBirth),
       nationalId: fullCustomer.nationalId || '',
       age: fullCustomer.age?.toString() || '',
-      pensionDate: fullCustomer.pensionDate || '',
+      pensionDate: normalizeDateToIso(fullCustomer.pensionDate),
       balance: fullCustomer.balance?.toString() || '',
       balanceType: 'debtor' as const,
       notes: fullCustomer.notes || '',

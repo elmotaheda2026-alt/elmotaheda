@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bell, HelpCircle, LogOut, Mail, Menu, Search, Shield, User, Wifi, WifiOff } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Bell, HelpCircle, LogOut, Mail, Menu, Search, Shield, Sparkles, User, Wifi, WifiOff } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getNotifications, markAllNotificationsRead, syncNotifications } from '../lib/storage';
@@ -7,6 +7,8 @@ import { checkBackendHealth, isMobileDevice } from '../lib/apiClient';
 import { canViewNotification, hasPermission, isAdmin } from '../lib/permissions';
 import { useRealtimeSync } from '../lib/realtimeSync';
 import HelpGuideDrawer from './HelpGuideDrawer';
+
+const RasheedDrawer = lazy(() => import('./RasheedDrawer'));
 
 interface HeaderProps {
   onMenuClick: () => void;
@@ -29,6 +31,7 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
   }, []);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showHelpGuide, setShowHelpGuide] = useState(false);
+  const [showRasheedDrawer, setShowRasheedDrawer] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const [notifications, setNotifications] = useState(() =>
@@ -231,6 +234,18 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
             )}
           </button>
 
+          {isAdmin(user) && settings?.aiEnabled && (
+            <button
+              type="button"
+              onClick={() => setShowRasheedDrawer(true)}
+              title={settings?.aiAssistantName || 'المساعد الذكي رشيد'}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1.5 text-xs font-black transition-colors cursor-pointer"
+            >
+              <Sparkles size={14} className="shrink-0" />
+              <span className="hidden sm:inline">{settings?.aiAssistantName || 'رشيد'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowHelpGuide(true)}
@@ -342,6 +357,11 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
         </div>
       </div>
       <HelpGuideDrawer isOpen={showHelpGuide} onClose={() => setShowHelpGuide(false)} />
+      {isAdmin(user) && settings?.aiEnabled && showRasheedDrawer && (
+        <Suspense fallback={null}>
+          <RasheedDrawer open={showRasheedDrawer} onClose={() => setShowRasheedDrawer(false)} />
+        </Suspense>
+      )}
     </header>
   );
 }

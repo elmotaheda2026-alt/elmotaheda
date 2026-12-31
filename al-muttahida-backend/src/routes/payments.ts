@@ -206,7 +206,7 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
       channels.cash.todayNet = roundMoney(channels.cash.todayIn - channels.cash.todayOut);
     }
 
-    // Optional date-range summary for accurate server-side Period Closing (daily / monthly / yearly)
+    // Optional date-range summary for accurate server-side Period Closing & Date-Range KPIs (daily / range / monthly)
     const rawStartDate = typeof req.query.startDate === 'string' && req.query.startDate.trim() ? req.query.startDate.trim().slice(0, 10) : null;
     const rawEndDate = typeof req.query.endDate === 'string' && req.query.endDate.trim() ? req.query.endDate.trim().slice(0, 10) : null;
     let period: {
@@ -218,10 +218,11 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
       count: number;
       net: number;
       closingBalance: number;
+      channels: Record<string, { totalIn: number; totalOut: number; net: number }>;
     } | null = null;
 
     if (rawStartDate && rawEndDate) {
-      const [periodPayRow, periodExpRow, upToPayRow, upToExpRow] = await Promise.all([
+      const [periodPayRow, periodExpRow, periodChannelRows, upToPayRow, upToExpRow] = await Promise.all([
         db.get<any>(
           `SELECT
              COUNT(*) AS cnt,
@@ -247,6 +248,21 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
                WHERE p.reference_type = 'expense' AND p.reference_id = e.id
                  AND (p.status IS NULL OR p.status != 'voided')
              )`,
+          rawStartDate,
+          rawEndDate,
+        ),
+        db.all<any>(
+          `SELECT
+             ${NORMALIZED_CHANNEL_SQL} AS normChannel,
+             COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) AS pIn,
+             COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) AS pOut
+           FROM payments
+           WHERE (status IS NULL OR status != 'voided')
+             AND COALESCE(created_by, '') != 'import'
+             AND COALESCE(reference_type, '') != 'internal_transfer'
+             AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) >= TRY_CONVERT(date, ?, 23)
+             AND COALESCE(TRY_CONVERT(date, date), TRY_CONVERT(date, date, 103)) <= TRY_CONVERT(date, ?, 23)
+           GROUP BY ${NORMALIZED_CHANNEL_SQL}`,
           rawStartDate,
           rawEndDate,
         ),
@@ -280,6 +296,21 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
       const cumIn = roundMoney(upToPayRow?.cumIn || 0);
       const cumOut = roundMoney(upToPayRow?.cumOut || 0);
       const cumExp = roundMoney(upToExpRow?.cumExp || 0);
+      const periodChannels: Record<string, { totalIn: number; totalOut: number; net: number }> = {};
+      for (const ch of configuredChannels) {
+        periodChannels[ch.id] = { totalIn: 0, totalOut: 0, net: 0 };
+      }
+      for (const r of periodChannelRows) {
+        const key = String(r.normChannel || 'cash').trim() || 'cash';
+        const cIn = roundMoney(r.pIn || 0);
+        const cOut = roundMoney(r.pOut || 0);
+        periodChannels[key] = { totalIn: cIn, totalOut: cOut, net: roundMoney(cIn - cOut) };
+      }
+      if (pExp !== 0) {
+        if (!periodChannels.cash) periodChannels.cash = { totalIn: 0, totalOut: 0, net: 0 };
+        periodChannels.cash.totalOut = roundMoney(periodChannels.cash.totalOut + pExp);
+        periodChannels.cash.net = roundMoney(periodChannels.cash.totalIn - periodChannels.cash.totalOut);
+      }
       period = {
         startDate: rawStartDate,
         endDate: rawEndDate,
@@ -289,6 +320,7 @@ router.get('/summary', requireAnyPermission('payments:read', 'reports:read'), as
         count: Number(periodPayRow?.cnt || 0),
         net: roundMoney(pIn - pOut - pExp),
         closingBalance: roundMoney(startingCashBalance + cumIn - cumOut - cumExp),
+        channels: periodChannels,
       };
     }
 

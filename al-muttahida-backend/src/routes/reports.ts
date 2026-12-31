@@ -300,8 +300,16 @@ async function buildUnifiedDashboardMetrics(db: Awaited<typeof dbPromise>, start
   const startingReceivables = money(settings?.starting_receivables ?? 0);
   const startingPayables = money(settings?.starting_payables ?? 0);
   const startingInventoryValue = money(settings?.starting_inventory_value ?? 0);
-  const paidInCapital = subscribedCapitalValue > 0 ? subscribedCapitalValue : postedCapitalValue > 0 ? postedCapitalValue : baselineCapital;
-  const capitalSource = subscribedCapitalValue > 0 ? 'shareholders' : postedCapitalValue > 0 ? 'posted_capital_transactions' : 'system_baseline';
+  const shareholdersCapital = subscribedCapitalValue > 0 ? subscribedCapitalValue : postedCapitalValue;
+  const paidInCapital = money(baselineCapital + shareholdersCapital);
+  const capitalSource =
+    shareholdersCapital > 0 && baselineCapital > 0
+      ? 'baseline_and_shareholders'
+      : subscribedCapitalValue > 0
+        ? 'shareholders'
+        : postedCapitalValue > 0
+          ? 'posted_capital_transactions'
+          : 'system_baseline';
   const allTimeOtherOperatingIncome = money((allTimeCashPenalties?.total || 0) + (allTimeCancelledRetainedFees?.total || 0));
   const periodOtherOperatingIncome = money((periodCashPenalties?.total || 0) + (periodCancelledRetainedFees?.total || 0));
   const allTimeNetProfit = money(unified.allTimeEffectiveRevenue + allTimeOtherOperatingIncome - unified.allTimeCogs - unified.allTimeExpenses);

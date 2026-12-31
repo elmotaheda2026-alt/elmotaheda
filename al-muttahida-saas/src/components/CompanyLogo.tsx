@@ -1,6 +1,6 @@
 import React from 'react';
-import companyLogo from '../assets/company-logo-sm.jpg';
-import companyMark from '../assets/company-mark.png';
+import companyLogo from '../assets/company-logo-sm.jpg?inline';
+import companyMark from '../assets/company-mark.png?inline';
 
 interface CompanyLogoProps {
   size?: number;

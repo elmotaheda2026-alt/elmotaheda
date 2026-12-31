@@ -135,9 +135,35 @@ function AppRoutes() {
           <Route path="collection-statement" element={<ProtectedRoute permission="payments:read"><CollectionStatement /></ProtectedRoute>} />
           <Route path="legal-cases" element={<ProtectedRoute anyPermissions={['payments:read', 'sales:read']}><LegalCases /></ProtectedRoute>} />
           <Route path="shareholders" element={<ProtectedRoute permission="shareholders:manage"><Shareholders /></ProtectedRoute>} />
+          <Route path="*" element={<NotFoundFallback />} />
         </Route>
+
+        <Route path="*" element={<Navigate to={isAuthenticated ? '/' : '/login'} replace />} />
       </Routes>
     </Suspense>
+  );
+}
+
+function NotFoundFallback() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center p-8 text-center" dir="rtl">
+      <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm space-y-4">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 font-black text-2xl">
+          404
+        </div>
+        <h2 className="text-xl font-black text-slate-900">الصفحة غير موجودة</h2>
+        <p className="text-xs font-semibold text-slate-500 leading-relaxed">
+          الرابط الذي حاولت الوصول إليه غير موجود في النظام أو تم نقله.
+        </p>
+        <button
+          type="button"
+          onClick={() => { window.location.hash = '#/'; }}
+          className="inline-flex items-center justify-center rounded-xl bg-[#1e40af] hover:bg-[#1d4ed8] text-white px-5 py-2.5 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+        >
+          العودة إلى لوحة التحكم الرئيسية
+        </button>
+      </div>
+    </div>
   );
 }
 

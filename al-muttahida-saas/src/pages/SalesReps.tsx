@@ -35,8 +35,12 @@ export default function SalesReps() {
   });
 
   const loadData = async () => {
-    if (isApiMode()) await syncSalesReps();
-    setReps(getSalesReps());
+    try {
+      if (isApiMode()) await syncSalesReps();
+      setReps(getSalesReps());
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر تحميل قائمة المناديب من السيرفر.', 'error');
+    }
   };
 
   useEffect(() => {
@@ -74,25 +78,49 @@ export default function SalesReps() {
   }, [showModal]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+    setModalError(null);
+    if (!formData.name.trim()) {
+      const msg = 'يرجى إدخال اسم المندوب.';
+      setModalError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
+    if (!formData.phone.trim() || formData.phone.replace(/\D/g, '').length < 10) {
+      const msg = 'يرجى إدخال رقم هاتف صحيح (10 أرقام على الأقل).';
+      setModalError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
     setIsSubmitting(true);
     try {
+      const payload = {
+        ...formData,
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        area: formData.area.trim(),
+      };
       if (editingRep) {
-        await updateSalesRep(editingRep.id, formData);
+        await updateSalesRep(editingRep.id, payload);
         showToast('تم تحديث بيانات المندوب بنجاح', 'success');
       } else {
-        await createSalesRep(formData);
+        await createSalesRep(payload);
         showToast('تم إضافة المندوب بنجاح', 'success');
       }
       await loadData();
       setShowModal(false);
       setEditingRep(null);
+      setModalError(null);
       resetForm();
     } catch (err: any) {
-      showToast(err?.message || 'تعذر حفظ بيانات المندوب.', 'error');
+      const msg = err?.message || 'تعذر حفظ بيانات المندوب.';
+      setModalError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -142,9 +170,19 @@ export default function SalesReps() {
 
   const handleConfirmTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!transferSourceRep || !transferTargetId || isTransferring) return;
+    setTransferError(null);
+    if (!transferSourceRep || !transferTargetId || isTransferring) {
+      if (!transferTargetId) {
+        const msg = 'يرجى اختيار المندوب البديل أولاً.';
+        setTransferError(msg);
+        showToast(msg, 'warning');
+      }
+      return;
+    }
     if (!isApiMode()) {
-      showToast('ميزة نقل العملاء بين المناديب تتطلب الاتصال بالسيرفر.', 'warning');
+      const msg = 'ميزة نقل العملاء بين المناديب تتطلب الاتصال بالسيرفر.';
+      setTransferError(msg);
+      showToast(msg, 'warning');
       return;
     }
     setIsTransferring(true);
@@ -156,9 +194,12 @@ export default function SalesReps() {
       });
       await loadData();
       setTransferSourceRep(null);
+      setTransferError(null);
       showToast(res.message || 'تم نقل العملاء بنجاح', 'success', 5000);
     } catch (err: any) {
-      showToast(err?.message || 'تعذر نقل العملاء بين المناديب.', 'error');
+      const msg = err?.message || 'تعذر نقل العملاء بين المناديب.';
+      setTransferError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsTransferring(false);
     }
@@ -363,13 +404,18 @@ export default function SalesReps() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="p-5 border-b border-gray-100 bg-slate-50">
+          <div className="bg-white rounded-xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-gray-100 bg-slate-50 shrink-0">
               <h3 className="text-base font-black text-slate-800">
                 {editingRep ? 'تعديل مندوب' : 'إضافة مندوب جديد'}
               </h3>
             </div>
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="p-5 space-y-4 overflow-y-auto">
+              {modalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {modalError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-500 mb-1">الاسم</label>
                 <input
@@ -451,8 +497,8 @@ export default function SalesReps() {
       {/* Transfer Clients Modal */}
       {transferSourceRep && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200">
-            <div className="p-5 border-b border-amber-100 bg-amber-50/70 flex items-center gap-2.5">
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200">
+            <div className="p-5 border-b border-amber-100 bg-amber-50/70 flex items-center gap-2.5 shrink-0">
               <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
                 <ArrowLeftRight size={18} />
               </div>
@@ -463,7 +509,12 @@ export default function SalesReps() {
                 </p>
               </div>
             </div>
-            <form onSubmit={handleConfirmTransfer} className="p-5 space-y-4">
+            <form onSubmit={handleConfirmTransfer} noValidate className="p-5 space-y-4 overflow-y-auto">
+              {transferError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {transferError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">المندوب البديل (المنقول إليه)</label>
                 <select

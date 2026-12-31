@@ -347,6 +347,7 @@ export async function clearAllData(adminPassword = ''): Promise<void> {
     try {
       await api.clearAllData(adminPassword);
       apiMemoryStore.clear();
+      localStorage.setItem(DB_KEYS.INVOICE_COUNTER, '1000');
       return;
     } catch (err) {
       console.error('Failed to clear remote database:', err);

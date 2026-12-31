@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
+import { Lock, User, Eye, EyeOff } from 'lucide-react';
 import companyMark from '../assets/company-mark.png';
 // Helmet import removed; title set via useEffect
 
@@ -24,10 +24,18 @@ export default function Login() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!username.trim()) {
+      setError('يرجى إدخال اسم المستخدم');
+      return;
+    }
+    if (!password) {
+      setError('يرجى إدخال كلمة المرور');
+      return;
+    }
     setLoading(true);
 
     try {
-      const success = await login(username, password);
+      const success = await login(username.trim(), password);
       if (success) {
         navigate('/');
       } else {
@@ -67,7 +75,7 @@ export default function Login() {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="p-8">
+          <form onSubmit={handleSubmit} noValidate className="p-8">
             {error && (
               <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm text-center font-bold">
                 {error}
@@ -81,13 +89,13 @@ export default function Login() {
                   اسم المستخدم
                 </label>
                 <div className="relative">
-                  <Lock size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 rotate-90" />
+                  <User size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className="w-full pr-10 pl-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm font-semibold text-slate-800 bg-slate-50/50 focus:bg-white"
-                    placeholder="admin"
+                    placeholder="أدخل اسم المستخدم"
                     required
                   />
                 </div>
@@ -168,7 +176,7 @@ export default function Login() {
 
         {/* Footer */}
         <p className="text-center text-white/60 text-sm mt-6">
-          جميع الحقوق محفوظة لشركة المتحدة © 2024
+          جميع الحقوق محفوظة لشركة المتحدة © 2026
         </p>
       </div>
     </div>

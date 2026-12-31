@@ -258,7 +258,7 @@ export default function SupplierStatementModal({
       if (tx.items && tx.items.length > 0) {
         const itemRows = tx.items.map((it) => `
           <tr style="background:#f8fafc; font-size:10px; color:#475569;">
-            <td style="padding:3px 6px; border:1px solid #e2e8f0; text-align:right;">${it.productName}</td>
+            <td style="padding:3px 6px; border:1px solid #e2e8f0; text-align:right;">${escapeHtml(it.productName)}</td>
             <td style="padding:3px 6px; border:1px solid #e2e8f0; text-align:center;">${it.quantity}</td>
             <td style="padding:3px 6px; border:1px solid #e2e8f0; text-align:center;">${formatWholeCurrency(it.unitPrice, currencyStr)}</td>
             <td style="padding:3px 6px; border:1px solid #e2e8f0; text-align:center;">${formatWholeCurrency(it.total, currencyStr)}</td>
@@ -281,10 +281,10 @@ export default function SupplierStatementModal({
       rowsHtml += `
         <tr style="border-bottom:1px solid #e2e8f0; ${idx % 2 === 1 ? 'background:#fbfcfe;' : ''}">
           <td style="padding:6px; text-align:center; font-family:monospace; font-size:11px;">${idx + 1}</td>
-          <td style="padding:6px; text-align:center; font-family:monospace; font-size:11px; font-weight:bold;">${formatDateDisplay(tx.rawDate || tx.date)}</td>
-          <td style="padding:6px; text-align:center; font-size:11px; font-weight:bold;">${typeLabel} (${docNumber})</td>
+          <td style="padding:6px; text-align:center; font-family:monospace; font-size:11px; font-weight:bold;">${escapeHtml(formatDateDisplay(tx.rawDate || tx.date))}</td>
+          <td style="padding:6px; text-align:center; font-size:11px; font-weight:bold;">${escapeHtml(typeLabel)} (${escapeHtml(docNumber)})</td>
           <td style="padding:6px; text-align:right; font-size:11px;">
-            ${tx.type === 'opening_balance' ? 'الرصيد السابق للمورد' : tx.description}
+            ${tx.type === 'opening_balance' ? 'الرصيد السابق للمورد' : escapeHtml(tx.description)}
             ${itemsHtml}
           </td>
           <td style="padding:6px; text-align:center; font-family:monospace; font-weight:bold; color:#1e1b4b; font-size:11px; background:#faf5ff;">${creditStr}</td>
@@ -315,7 +315,7 @@ export default function SupplierStatementModal({
       <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8" />
-        <title>كشف حساب مورد - ${supplier.name}</title>
+        <title>كشف حساب مورد - ${escapeHtml(supplier.name)}</title>
         <style>
           @page { size: A4; margin: 0; }
           body {
@@ -399,9 +399,9 @@ export default function SupplierStatementModal({
       <body>
         <div class="header">
           <div>
-            <h2 style="margin:0; font-size:18px; color:#0f172a;">${companyName}</h2>
-            <div style="font-size:11px; color:#475569; margin-top:3px;">${companyAddress}</div>
-            <div style="font-size:11px; color:#475569; font-family:monospace;">${companyPhone}</div>
+            <h2 style="margin:0; font-size:18px; color:#0f172a;">${escapeHtml(companyName)}</h2>
+            <div style="font-size:11px; color:#475569; margin-top:3px;">${escapeHtml(companyAddress)}</div>
+            <div style="font-size:11px; color:#475569; font-family:monospace;">${escapeHtml(companyPhone)}</div>
           </div>
           <div style="text-align:left; font-size:11px; color:#475569;">
             <div>تاريخ الاستخراج: <strong>${printDate}</strong></div>

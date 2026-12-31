@@ -4,7 +4,7 @@ import { dbPromise } from '../db.js';
 import { MAX_PAGE_LIMIT } from '../dbQuery.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { audit } from '../audit.js';
-import { uid, formatDate, parseDateInput, sendRouteError } from '../utils.js';
+import { uid, formatDate, parseDateInput, sendRouteError, toIsoDateOnly } from '../utils.js';
 import { broadcastDataChange } from '../realtime.js';
 
 const router = Router();
@@ -224,9 +224,9 @@ router.get('/', requireAnyPermission('sales:read', 'payments:read'), async (req,
       guarantors: row.guarantors ? JSON.parse(row.guarantors) : [null, null, null],
       customerNumber: row.customer_number,
       balanceType: row.balance_type || 'debtor',
-      dateOfBirth: formatDate(row.date_of_birth),
+      dateOfBirth: toIsoDateOnly(row.date_of_birth),
       nationalId: row.national_id || '',
-      pensionDate: formatDate(row.pension_date),
+      pensionDate: toIsoDateOnly(row.pension_date),
       suedDate: row.sued_date || null,
       caseNumber: row.case_number || null,
       caseYear: row.case_year || null,
@@ -302,9 +302,9 @@ router.get('/:id', requireAnyPermission('sales:read', 'payments:read'), async (r
       guarantors: row.guarantors ? JSON.parse(row.guarantors) : [null, null, null],
       customerNumber: row.customer_number,
       balanceType: row.balance_type,
-      dateOfBirth: formatDate(row.date_of_birth),
+      dateOfBirth: toIsoDateOnly(row.date_of_birth),
       nationalId: row.national_id,
-      pensionDate: formatDate(row.pension_date),
+      pensionDate: toIsoDateOnly(row.pension_date),
       suedDate: row.sued_date || null,
       caseNumber: row.case_number || null,
       caseYear: row.case_year || null,
