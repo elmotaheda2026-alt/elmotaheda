@@ -97,8 +97,8 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
 
   try {
     const db = await dbPromise;
-    if (req.user?.role !== 'admin' && await isPeriodClosed(db, data.date)) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تسجيل مصروفات فيها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, data.date)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تسجيل مصروفات فيها.' });
     }
     const resolvedCostCenter = resolveExpenseCostCenter(data.costCenter, data.category);
     let receiptNumber = '';
@@ -172,8 +172,8 @@ router.put('/:id', requirePermission('payments:write'), async (req: AuthedReques
     if (!existing) {
       return res.status(404).json({ message: 'Expense not found' });
     }
-    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, existing.date) || await isPeriodClosed(db, data.date))) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تعديل مصروفاتها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, existing.date) || await isPeriodClosed(db, data.date)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تعديل مصروفاتها.' });
     }
 
     const resolvedCostCenter = resolveExpenseCostCenter(data.costCenter, data.category);
@@ -220,8 +220,8 @@ router.delete('/:id', requirePermission('payments:write'), requireAdmin, async (
     if (!existing) {
       return res.status(404).json({ message: 'Expense not found' });
     }
-    if (req.user?.role !== 'admin' && await isPeriodClosed(db, existing.date)) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن حذف مصروفاتها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, existing.date)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل حذف مصروفاتها.' });
     }
     await db.withTransaction(async (tx) => {
       await tx.run('DELETE FROM expenses WHERE id = ?', req.params.id);

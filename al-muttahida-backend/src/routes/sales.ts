@@ -1068,8 +1068,8 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), idempotencyGua
 
   try {
     const db = await dbPromise;
-    if (req.user?.role !== 'admin' && await isPeriodClosed(db, transferDateIso)) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تنفيذ التنازل فيها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, transferDateIso)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تنفيذ التنازل.' });
     }
 
     const newCustomer = await db.get<{ id: string; name: string }>('SELECT id, name FROM customers WHERE id = ?', newCustomerId);
@@ -1634,8 +1634,8 @@ router.post('/', requirePermission('sales:write'), idempotencyGuard(), async (re
 
   try {
     const db = await dbPromise;
-    if (req.user?.role !== 'admin' && await isPeriodClosed(db, data.date)) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن إصدار فواتير فيها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, data.date)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل إصدار فواتير فيها.' });
     }
     const customer = await db.get<{ id: string; name?: string; is_sued?: number | boolean }>(
       'SELECT id, name, is_sued FROM customers WHERE id = ?',
@@ -1953,8 +1953,8 @@ router.put('/:id', requirePermission('sales:write'), async (req: AuthedRequest, 
       return res.status(404).json({ message: 'Sale not found' });
     }
 
-    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, existing.date) || await isPeriodClosed(db, data.date))) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تعديل فواتيرها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, existing.date) || await isPeriodClosed(db, data.date)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تعديل فواتيرها.' });
     }
 
     if (Number(existing.paid || 0) > 0 || existing.locked === 1 || existing.locked === true) {
@@ -2117,8 +2117,8 @@ router.delete('/:id', requirePermission('sales:write'), requireAdmin, async (req
       });
     }
 
-    if (req.user?.role !== 'admin' && await isPeriodClosed(db, existing.date)) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن حذف فواتيرها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, existing.date)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل حذف فواتيرها.' });
     }
 
     let deletedItemsCount = 0;
@@ -2342,8 +2342,8 @@ router.post('/:id/return', requirePermission('sales:write'), requireAdmin, idemp
       return res.status(409).json({ message: 'الفاتورة ملغاة أو مرتجعة بالفعل' });
     }
 
-    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, returnDateIso))) {
-      return res.status(403).json({ message: 'الفترة المالية مغلقة ولا يمكن تسجيل مرتجع فيها إلا بواسطة المدير.' });
+    if (await isPeriodClosed(db, returnDateIso)) {
+      return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تسجيل مرتجع فيها.' });
     }
 
     const totalPaid = roundMoney(Number(existing.paid || 0));

@@ -3524,7 +3524,7 @@ export default function Invoices() {
                         onChange={(e) => setDeferStrategy(e.target.value as 'shift_subsequent' | 'merge_next')}
                         className="input-ui"
                       >
-                        <option value="shift_subsequent">إزاحة الأقساط التالية شهرًا للأمام</option>
+                        <option value="shift_subsequent">إزاحة الأقساط التالية بنفس مدة الترحيل</option>
                         <option value="merge_next">دمج مع القسط التالي</option>
                       </select>
                     </div>

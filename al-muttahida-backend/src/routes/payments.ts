@@ -479,8 +479,8 @@ router.post('/', requirePermission('payments:write'), idempotencyGuard(), async 
   let receiptNumber = '';
 
   try {
-    if (req.user?.role !== 'admin' && await isPeriodClosed(db, data.date)) {
-      return res.status(403).json({ message: 'لا يمكن تسجيل عملية دفع في تاريخ مغلق مالياً' });
+    if (await isPeriodClosed(db, data.date)) {
+      return res.status(403).json({ message: 'لا يمكن تسجيل عملية دفع في تاريخ مغلق مالياً؛ يرجى إعادة فتح الفترة أولاً.' });
     }
 
     let authorizingAdminName: string | null = null;
@@ -1033,8 +1033,8 @@ router.post('/:id/reverse', requirePermission('payments:reverse'), async (req: A
   const reverseType = original.type === 'in' ? 'out' : 'in';
 
   try {
-    if (req.user?.role !== 'admin' && (await isPeriodClosed(db, original.date) || await isPeriodClosed(db, todayCairo))) {
-      return res.status(403).json({ message: 'لا يمكن عكس حركة مالية في تاريخ مغلق مالياً' });
+    if (await isPeriodClosed(db, original.date) || await isPeriodClosed(db, todayCairo)) {
+      return res.status(403).json({ message: 'لا يمكن عكس حركة مالية في تاريخ مغلق مالياً؛ يرجى إعادة فتح الفترة أولاً.' });
     }
     await db.withTransaction(async (tx) => {
       const lockedOriginal = (await tx.get(
@@ -1475,11 +1475,9 @@ router.patch('/:id', requireAdmin, async (req: AuthedRequest, res) => {
     });
   }
 
-  if (req.user?.role !== 'admin') {
-    const oldDate = String(original.date || '').slice(0, 10);
-    if ((oldDate && await isPeriodClosed(db, oldDate)) || await isPeriodClosed(db, newDate)) {
-      return res.status(403).json({ message: 'لا يمكن تعديل حركة في فترة مغلقة مالياً.' });
-    }
+  const oldDate = String(original.date || '').slice(0, 10);
+  if ((oldDate && await isPeriodClosed(db, oldDate)) || await isPeriodClosed(db, newDate)) {
+    return res.status(403).json({ message: 'لا يمكن تعديل حركة في فترة مغلقة مالياً؛ يرجى إعادة فتح الفترة أولاً.' });
   }
 
   try {
