@@ -1072,9 +1072,17 @@ router.post('/:id/transfer', requirePermission('sales:transfer'), idempotencyGua
       return res.status(403).json({ message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تنفيذ التنازل.' });
     }
 
-    const newCustomer = await db.get<{ id: string; name: string }>('SELECT id, name FROM customers WHERE id = ?', newCustomerId);
+    const newCustomer = await db.get<{ id: string; name: string; is_sued?: number | boolean }>(
+      'SELECT id, name, is_sued FROM customers WHERE id = ?',
+      newCustomerId,
+    );
     if (!newCustomer) {
       return res.status(404).json({ message: 'العميل الجديد غير موجود' });
+    }
+    if (newCustomer.is_sued === 1 || newCustomer.is_sued === true) {
+      return res.status(409).json({
+        message: 'لا يمكن التنازل عن عقد أو نقله إلى عميل محول للشئون القانونية / مرفوع عليه قضية.',
+      });
     }
 
     let createdSaleId = '';
@@ -2521,8 +2529,8 @@ const deferInstallmentSchema = z.object({
   new_due_date: z.string().optional(),
   dueDate: z.string().optional(),
   date: z.string().optional(),
-  strategy: z.enum(['shift_subsequent', 'merge_next']).optional(),
-  postponeType: z.enum(['shift_subsequent', 'merge_next']).optional(),
+  strategy: z.enum(['shift_subsequent', 'move_single', 'merge_next']).optional(),
+  postponeType: z.enum(['shift_subsequent', 'move_single', 'merge_next']).optional(),
   penaltyFee: z.union([z.number(), z.string(), z.null()]).optional().transform((val) => {
     if (val === null || val === undefined || val === '') return 0;
     const n = Number(val);
@@ -2539,17 +2547,26 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
   }
 
   const data = parsed.data;
+  const strategy = data.strategy || data.postponeType || 'shift_subsequent';
   const rawDate = data.newDueDate || data.new_due_date || data.dueDate || data.date;
-  if (!rawDate) {
-    return res.status(400).json({ message: 'يرجى تحديد تاريخ الاستحقاق الجديد' });
-  }
-
   let newDueDateIso = '';
-  try {
-    const parsedIso = parseDateInput(rawDate);
-    newDueDateIso = parsedIso.includes('T') ? parsedIso.split('T')[0] : parsedIso;
-  } catch (e) {
-    return res.status(400).json({ message: e instanceof Error ? e.message : 'صيغة تاريخ غير صالحة' });
+  if (strategy !== 'merge_next') {
+    if (!rawDate) {
+      return res.status(400).json({ message: 'يرجى تحديد تاريخ الاستحقاق الجديد' });
+    }
+    try {
+      const parsedIso = parseDateInput(rawDate);
+      newDueDateIso = parsedIso.includes('T') ? parsedIso.split('T')[0] : parsedIso;
+    } catch (e) {
+      return res.status(400).json({ message: e instanceof Error ? e.message : 'صيغة تاريخ غير صالحة' });
+    }
+  } else if (rawDate) {
+    try {
+      const parsedIso = parseDateInput(rawDate);
+      newDueDateIso = parsedIso.includes('T') ? parsedIso.split('T')[0] : parsedIso;
+    } catch {
+      newDueDateIso = '';
+    }
   }
 
   const installmentId = data.installmentId || data.installment_id || data.id;
@@ -2571,12 +2588,23 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
     return res.status(400).json({ message: 'تعذر تحديد رقم العقد أو الفاتورة المرتبطة بالقسط' });
   }
 
-  const strategy = data.strategy || data.postponeType || 'shift_subsequent';
   const penaltyPaymentType = data.penaltyPaymentType || data.fineCollectionType || 'add_to_debt';
   const penalty = roundMoney(data.penaltyFee || 0);
   const now = new Date().toISOString();
+  const todayCairo = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
   try {
+    if (await isPeriodClosed(db, todayCairo)) {
+      return res.status(403).json({
+        message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل تنفيذ ترحيل الأقساط.',
+      });
+    }
+
     const sale = await db.get<SaleRow>('SELECT * FROM sales WHERE id = ?', saleId);
     if (!sale) {
       return res.status(404).json({ message: 'لم يتم العثور على عقد البيع' });
@@ -2595,6 +2623,29 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
     const target = schedules[targetIndex];
     if (target.status === 'paid' || target.status === 'settled_early') {
       return res.status(400).json({ message: 'لا يمكن ترحيل قسط مسدد بالفعل أو مسوى' });
+    }
+
+    const targetDueYmd = String(target.due_date || '').slice(0, 10);
+    if (targetDueYmd && await isPeriodClosed(db, targetDueYmd)) {
+      return res.status(403).json({
+        message: 'تاريخ استحقاق هذا القسط يقع داخل فترة مالية مغلقة؛ يرجى إعادة فتح الفترة أولاً.',
+      });
+    }
+
+    if (strategy !== 'merge_next') {
+      if (targetDueYmd && newDueDateIso <= targetDueYmd) {
+        return res.status(400).json({
+          message: 'تاريخ الاستحقاق الجديد يجب أن يكون بعد تاريخ الاستحقاق الحالي للقسط.',
+        });
+      }
+      if (targetIndex > 0) {
+        const prevDueYmd = String(schedules[targetIndex - 1].due_date || '').slice(0, 10);
+        if (prevDueYmd && newDueDateIso <= prevDueYmd) {
+          return res.status(400).json({
+            message: 'تاريخ الاستحقاق الجديد لا يمكن أن يكون قبل أو مساوياً لتاريخ القسط السابق.',
+          });
+        }
+      }
     }
 
     await db.withTransaction(async (tx: typeof db) => {
@@ -2660,6 +2711,19 @@ const handleDeferOrPostpone = async (req: AuthedRequest, res: any) => {
             );
           }
         }
+      } else if (strategy === 'move_single') {
+        const targetNewAmount = penaltyPaymentType === 'add_to_debt' && penalty > 0
+          ? roundMoney(lockedTarget.amount + penalty)
+          : lockedTarget.amount;
+
+        await tx.run(
+          'UPDATE installment_schedules SET due_date = ?, amount = ?, deferred = 1, deferred_at = ?, notes = ? WHERE id = ?',
+          newDueDateIso,
+          targetNewAmount,
+          now,
+          'تم ترحيل القسط منفرداً وتعديل تاريخ الاستحقاق',
+          lockedTarget.id,
+        );
       } else if (strategy === 'merge_next') {
         const nextIndex = lockedSchedules.findIndex(
           (s, idx) => idx > lockedTargetIndex && s.status !== 'paid' && s.status !== 'settled_early',
@@ -2942,7 +3006,7 @@ router.post('/:id/reschedule', requirePermission('sales:reschedule'), async (req
         await txDb.run(
           `INSERT INTO installment_schedules (
             id, sale_id, month_index, due_date, amount, paid_amount, status, notes
-          ) VALUES (?, ?, ?, ?, ?, 0, 'pending', ?)`,
+          ) VALUES (?, ?, ?, ?, ?, 0, 'unpaid', ?)`,
           uid(),
           sale.id,
           maxLockedMonthIndex + i + 1,
@@ -3061,8 +3125,19 @@ router.post('/:id/undo-defer-installment', requirePermission('sales:reschedule')
   }
 
   const now = new Date().toISOString();
+  const todayCairo = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
   try {
     const db = await dbPromise;
+    if (await isPeriodClosed(db, todayCairo)) {
+      return res.status(403).json({
+        message: 'الفترة المالية مغلقة؛ يرجى إعادة فتح الفترة أولاً قبل إلغاء ترحيل الأقساط.',
+      });
+    }
     const sale = await db.get<SaleRow>('SELECT * FROM sales WHERE id = ?', saleId);
     if (!sale) {
       return res.status(404).json({ message: 'لم يتم العثور على عقد البيع' });

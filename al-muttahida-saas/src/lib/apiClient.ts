@@ -553,8 +553,8 @@ export function emitApiHealth(connected: boolean) {
       }),
     deferInstallment: (saleId: string, payload: {
       installmentId: string;
-      newDueDate: string;
-      strategy: 'shift_subsequent' | 'merge_next';
+      newDueDate?: string;
+      strategy: 'shift_subsequent' | 'move_single' | 'merge_next';
       penaltyFee?: number;
       penaltyPaymentType?: 'add_to_debt' | 'collect_cash';
     }) => request<{ message: string; schedules: any[]; sale?: any }>(`/sales/${saleId}/defer-installment`, {

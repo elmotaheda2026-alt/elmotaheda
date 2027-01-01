@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Shield, X } from 'lucide-react';
 import { Customer, Guarantor, Sale } from '../types';
 import { api, isApiMode } from '../lib/apiClient';
@@ -57,6 +57,15 @@ export default function ContractManagementSection({
   }>>([{ name: '', phone: '', nationalId: '', address: '', relationship: '' }]);
   const [isTransferring, setIsTransferring] = useState(false);
   const [transferFeedback, setTransferFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const transferPanelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showTransferForm) {
+      setTimeout(() => {
+        transferPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    }
+  }, [showTransferForm]);
 
   useEffect(() => {
     setReplacingSlot(null);
@@ -125,9 +134,18 @@ export default function ContractManagementSection({
     }
   };
 
+  const selectedTransferCustomer = customers.find((c) => c.id === transferNewCustomerId);
+
   const handleConfirmTransfer = async () => {
     if (!transferNewCustomerId) {
       setTransferFeedback({ type: 'error', text: 'يرجى اختيار العميل الجديد أولاً.' });
+      return;
+    }
+    if (selectedTransferCustomer?.isSued) {
+      setTransferFeedback({
+        type: 'error',
+        text: `لا يمكن التنازل عن العقد للعميل «${selectedTransferCustomer.name}» لأنه محول للشئون القانونية (مرفوع عليه قضية).`,
+      });
       return;
     }
     setIsTransferring(true);
@@ -368,8 +386,13 @@ export default function ContractManagementSection({
         </div>
       )}
 
-      {canTransferContract && showTransferForm && (
-        <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
+      {canTransferContract &&
+        showTransferForm &&
+        Number(sale.remaining || 0) > 0 &&
+        sale.status !== 'cancelled' &&
+        sale.status !== 'settled_early' &&
+        sale.status !== 'completed' && (
+        <div ref={transferPanelRef} className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
               <h4 className="text-xs sm:text-sm font-black text-indigo-950">تنازل عن العقد ونقل المتبقي لعميل آخر</h4>
@@ -424,19 +447,37 @@ export default function ContractManagementSection({
                         <button
                           key={c.id}
                           type="button"
+                          disabled={Boolean(c.isSued)}
                           onMouseDown={(e) => {
                             e.preventDefault();
+                            if (c.isSued) {
+                              setTransferFeedback({
+                                type: 'error',
+                                text: `لا يمكن اختيار العميل «${c.name}» لأنه محول للشئون القانونية (مرفوع عليه قضية).`,
+                              });
+                              return;
+                            }
+                            setTransferFeedback(null);
                             setTransferNewCustomerId(c.id);
                             setTransferCustomerSearch(c.name);
                             setShowTransferCustomerDropdown(false);
                           }}
-                          className={`w-full text-right px-3 py-2 text-xs font-bold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                            transferNewCustomerId === c.id
-                              ? 'bg-indigo-50 text-indigo-700'
-                              : 'text-slate-700 hover:bg-slate-50'
+                          className={`w-full text-right px-3 py-2 text-xs font-bold transition-colors flex items-center justify-between gap-2 ${
+                            c.isSued
+                              ? 'bg-rose-50/70 text-rose-500 cursor-not-allowed opacity-80'
+                              : transferNewCustomerId === c.id
+                                ? 'bg-indigo-50 text-indigo-700 cursor-pointer'
+                                : 'text-slate-700 hover:bg-slate-50 cursor-pointer'
                           }`}
                         >
-                          <span className="truncate">{c.name}</span>
+                          <span className="truncate flex items-center gap-1.5">
+                            <span>{c.name}</span>
+                            {c.isSued && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black shrink-0">
+                                محول قانونياً
+                              </span>
+                            )}
+                          </span>
                           {c.phone && <span className="text-[11px] font-medium text-slate-400 shrink-0" dir="ltr">{c.phone}</span>}
                         </button>
                       ))}
@@ -565,7 +606,7 @@ export default function ContractManagementSection({
               </button>
               <button
                 type="button"
-                disabled={isTransferring}
+                disabled={isTransferring || Boolean(selectedTransferCustomer?.isSued)}
                 onClick={() => void handleConfirmTransfer()}
                 className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
               >

@@ -75,14 +75,23 @@ export function DatePicker({ value, onChange, placeholder = 'يوم/شهر/سن�
     setTypedValue(nextValue);
 
     const parsedDate = parseDisplayDate(nextValue);
-    if (parsedDate || !nextValue) {
+    if (parsedDate) {
       onChange(parsedDate);
+    } else if (value) {
+      // Immediately clear stale parent value when user clears or makes the field incomplete
+      onChange('');
     }
   };
 
   const handleBlur = () => {
     const parsedDate = parseDisplayDate(typedValue);
-    setTypedValue(parsedDate ? formatDateDisplay(parsedDate) : value ? formatDateDisplay(value) : '');
+    if (parsedDate) {
+      setTypedValue(formatDateDisplay(parsedDate));
+      if (parsedDate !== value) onChange(parsedDate);
+    } else {
+      setTypedValue('');
+      if (value) onChange('');
+    }
   };
 
   // Strip padding classes from wrapper class name so they don't compound padding and shrink content width

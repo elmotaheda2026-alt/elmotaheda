@@ -110,7 +110,7 @@ const normalizeArabic = (str: string): string => {
 
 export default function Invoices() {
   const { settings, user } = useAuth();
-  const { confirmDialog, showToast } = useDialog();
+  const { confirmDialog, alertDialog, showToast } = useDialog();
   const canDelete = isAdmin(user);
   const canWriteSale = hasPermission(user, 'sales:write');
   const canReschedule = hasPermission(user, 'sales:reschedule');
@@ -421,13 +421,14 @@ export default function Invoices() {
   const [deferModalSale, setDeferModalSale] = useState<Sale | null>(null);
   const [deferInstallmentId, setDeferInstallmentId] = useState('');
   const [deferNewDueDate, setDeferNewDueDate] = useState('');
-  const [deferStrategy, setDeferStrategy] = useState<'shift_subsequent' | 'merge_next'>('shift_subsequent');
+  const [deferStrategy, setDeferStrategy] = useState<'shift_subsequent' | 'move_single' | 'merge_next'>('shift_subsequent');
   const [deferPenaltyFee, setDeferPenaltyFee] = useState<number>(0);
   const [deferPenaltyPaymentType, setDeferPenaltyPaymentType] = useState<'add_to_debt' | 'collect_cash'>('add_to_debt');
   const [deferLoading, setDeferLoading] = useState(false);
   const [deferMessage, setDeferMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const deferSettingsRef = useRef<HTMLDivElement>(null);
   const [rescheduleModalSale, setRescheduleModalSale] = useState<Sale | null>(null);
-  const [rescheduleMonths, setRescheduleMonths] = useState<number>(6);
+  const [rescheduleMonths, setRescheduleMonths] = useState<number | ''>(6);
   const [rescheduleExtraInterest, setRescheduleExtraInterest] = useState<number>(0);
   const [rescheduleStartDate, setRescheduleStartDate] = useState<string>('');
   const [rescheduleReason, setRescheduleReason] = useState<string>('');
@@ -611,12 +612,19 @@ export default function Invoices() {
             : entry,
         ),
       );
-      setMessage({ type: 'success', text: res.message || `تم تسجيل مرتجع التعاقد ${sale.invoiceNumber} بنجاح.` });
+      const okMsg = res.message || `تم تسجيل مرتجع التعاقد ${sale.invoiceNumber} بنجاح.`;
+      setMessage({ type: 'success', text: okMsg });
       if (editingSaleId === sale.id) {
         resetForm();
       }
     } catch (err: any) {
-      setMessage({ type: 'error', text: err?.message || 'حدث خطأ أثناء تنفيذ المرتجع.' });
+      const errMsg = err?.message || 'حدث خطأ أثناء تنفيذ المرتجع.';
+      setMessage({ type: 'error', text: errMsg });
+      await alertDialog({
+        title: 'تعذر تنفيذ المرتجع',
+        message: errMsg,
+        type: 'error',
+      });
     } finally {
       contractActionLockRef.current = false;
     }
@@ -639,18 +647,25 @@ export default function Invoices() {
       await deleteSale(sale.id, user?.name || 'system');
       setSales((current) => current.filter((entry) => entry.id !== sale.id));
       setModalContracts((current) => current.filter((entry) => entry.id !== sale.id));
+      const okMsg = `تم حذف التعاقد رقم ${sale.invoiceNumber} وكل الحسابات المرتبطة به بنجاح.`;
       setMessage({
         type: 'success',
-        text: `تم حذف التعاقد رقم ${sale.invoiceNumber} وكل الحسابات المرتبطة به بنجاح.`,
+        text: okMsg,
       });
 
       if (editingSaleId === sale.id) {
         resetForm();
       }
     } catch (err: any) {
+      const errMsg = err?.message || 'حدث خطأ أثناء حذف التعاقد.';
       setMessage({
         type: 'error',
-        text: err.message || 'حدث خطأ أثناء حذف التعاقد.',
+        text: errMsg,
+      });
+      await alertDialog({
+        title: 'تعذر حذف التعاقد',
+        message: errMsg,
+        type: 'error',
       });
     } finally {
       contractActionLockRef.current = false;
@@ -658,8 +673,12 @@ export default function Invoices() {
   };
 
   const handleDeferInstallment = async () => {
-    if (!deferModalSale || !deferInstallmentId || !deferNewDueDate) {
-      setDeferMessage({ type: 'error', text: 'يرجى تحديد القسط وتاريخ التأجيل الجديد.' });
+    if (!deferModalSale || !deferInstallmentId) {
+      setDeferMessage({ type: 'error', text: 'يرجى تحديد القسط المراد ترحيله أولاً.' });
+      return;
+    }
+    if (deferStrategy !== 'merge_next' && !deferNewDueDate) {
+      setDeferMessage({ type: 'error', text: 'يرجى تحديد تاريخ الاستحقاق الجديد قبل تأكيد الترحيل.' });
       return;
     }
 
@@ -689,13 +708,13 @@ export default function Invoices() {
     try {
       const payload: {
         installmentId: string;
-        newDueDate: string;
-        strategy: 'shift_subsequent' | 'merge_next';
+        newDueDate?: string;
+        strategy: 'shift_subsequent' | 'move_single' | 'merge_next';
         penaltyFee?: number;
         penaltyPaymentType?: 'add_to_debt' | 'collect_cash';
       } = {
         installmentId: deferInstallmentId,
-        newDueDate: deferNewDueDate,
+        ...(deferStrategy !== 'merge_next' ? { newDueDate: deferNewDueDate } : {}),
         strategy: deferStrategy,
         penaltyFee: cleanPenaltyFee,
       };
@@ -759,6 +778,7 @@ export default function Invoices() {
   };
 
   const openDetailsModal = async (sale: Sale) => {
+    setDetailsShowTransferForm(false);
     setDetailsModalSale(sale);
     setShowSearchModal(false);
     if (isApiMode() && (!sale.items || sale.items.length === 0)) {
@@ -791,8 +811,9 @@ export default function Invoices() {
 
   const handleRescheduleSubmit = async () => {
     if (!rescheduleModalSale) return;
-    if (!rescheduleMonths || rescheduleMonths < 1) {
-      setRescheduleMessage({ type: 'error', text: 'يرجى تحديد عدد الأقساط الجديدة (1 على الأقل).' });
+    const parsedMonths = Number(rescheduleMonths);
+    if (rescheduleMonths === '' || !Number.isFinite(parsedMonths) || !Number.isInteger(parsedMonths) || parsedMonths < 1 || parsedMonths > 120) {
+      setRescheduleMessage({ type: 'error', text: 'يرجى إدخال عدد أقساط صحيح (من 1 إلى 120 قسطاً).' });
       return;
     }
     if (!rescheduleStartDate) {
@@ -804,7 +825,7 @@ export default function Invoices() {
     setRescheduleMessage(null);
     try {
       const result = await api.rescheduleSale(rescheduleModalSale.id, {
-        newInstallmentCount: Math.max(1, Math.round(rescheduleMonths)),
+        newInstallmentCount: parsedMonths,
         extraInterestPercent: Math.max(0, Number(rescheduleExtraInterest || 0)),
         firstNewDueDate: rescheduleStartDate,
         reason: rescheduleReason.trim(),
@@ -3443,13 +3464,19 @@ export default function Invoices() {
                             <td className="px-4 py-3 text-emerald-700">{formatScheduleCurrency(sch.paidAmount)}</td>
                             <td className="px-4 py-3 text-rose-600 font-bold">{formatScheduleCurrency(remaining)}</td>
                             <td className="px-4 py-3">
-                              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${sch.status === 'paid' ? 'bg-emerald-100 text-emerald-700'
-                                : sch.status === 'settled_early' ? 'bg-sky-100 text-sky-700'
-                                  : sch.status === 'partial' ? 'bg-amber-100 text-amber-700'
-                                    : 'bg-slate-100 text-slate-700'
-                                }`}>
-                                {sch.status === 'paid' ? 'مدفوع' : sch.status === 'settled_early' ? 'تكييش' : sch.status === 'partial' ? 'جزئي' : 'معلق'}
-                              </span>
+                              {(() => {
+                                const isMergedOut = sch.status === 'settled_early' && Boolean(sch.notes?.includes('دمجه'));
+                                return (
+                                  <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${sch.status === 'paid' ? 'bg-emerald-100 text-emerald-700'
+                                    : isMergedOut ? 'bg-amber-100 text-amber-800'
+                                      : sch.status === 'settled_early' ? 'bg-sky-100 text-sky-700'
+                                        : sch.status === 'partial' ? 'bg-amber-100 text-amber-700'
+                                          : 'bg-slate-100 text-slate-700'
+                                    }`}>
+                                    {sch.status === 'paid' ? 'مدفوع' : isMergedOut ? 'مدمج' : sch.status === 'settled_early' ? 'تكييش' : sch.status === 'partial' ? 'جزئي' : 'معلق'}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td className="px-4 py-3 text-center">
                               <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
@@ -3461,6 +3488,9 @@ export default function Invoices() {
                                       const suggestedDate = addMonths(sch.dueDate, 1);
                                       setDeferNewDueDate(suggestedDate);
                                       setDeferMessage(null);
+                                      setTimeout(() => {
+                                        deferSettingsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                      }, 60);
                                     }}
                                     className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${deferInstallmentId === sch.id
                                       ? 'bg-violet-600 text-white'
@@ -3494,7 +3524,7 @@ export default function Invoices() {
 
               {/* Defer Settings - shown when installment is selected */}
               {deferInstallmentId && (
-                <>
+                <div ref={deferSettingsRef} className="space-y-4">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <h4 className="font-bold text-violet-800 text-sm">إعدادات الترحيل</h4>
                     {(() => {
@@ -3509,25 +3539,31 @@ export default function Invoices() {
 
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">تاريخ الاستحقاق الجديد</label>
-                      <DatePicker
-                        value={deferNewDueDate}
-                        onChange={setDeferNewDueDate}
-                        className="w-full border-slate-200 px-4 py-2"
-                      />
-                    </div>
-
-                    <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">استراتيجية الترحيل</label>
                       <select
                         value={deferStrategy}
-                        onChange={(e) => setDeferStrategy(e.target.value as 'shift_subsequent' | 'merge_next')}
+                        onChange={(e) => {
+                          setDeferStrategy(e.target.value as 'shift_subsequent' | 'move_single' | 'merge_next');
+                          setDeferMessage(null);
+                        }}
                         className="input-ui"
                       >
                         <option value="shift_subsequent">إزاحة الأقساط التالية بنفس مدة الترحيل</option>
+                        <option value="move_single">ترحيل هذا القسط فقط</option>
                         <option value="merge_next">دمج مع القسط التالي</option>
                       </select>
                     </div>
+
+                    {deferStrategy !== 'merge_next' && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">تاريخ الاستحقاق الجديد</label>
+                        <DatePicker
+                          value={deferNewDueDate}
+                          onChange={setDeferNewDueDate}
+                          className="w-full border-slate-200 px-4 py-2"
+                        />
+                      </div>
+                    )}
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">غرامة الترحيل (اختياري)</label>
@@ -3577,7 +3613,7 @@ export default function Invoices() {
                     </button>
                     <button
                       type="button"
-                      disabled={deferLoading || !deferNewDueDate}
+                      disabled={deferLoading}
                       onClick={handleDeferInstallment}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white font-bold text-sm transition-all"
                     >
@@ -3589,7 +3625,7 @@ export default function Invoices() {
                       تأكيد ترحيل القسط
                     </button>
                   </div>
-                </>
+                </div>
               )}
 
               {!deferInstallmentId && deferMessage && (
@@ -3678,7 +3714,11 @@ export default function Invoices() {
                       min={1}
                       max={120}
                       value={rescheduleMonths}
-                      onChange={(e) => setRescheduleMonths(Math.max(1, Number(e.target.value) || 1))}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setRescheduleMessage(null);
+                        setRescheduleMonths(raw === '' ? '' : Number(raw));
+                      }}
                       className="input-ui font-black text-indigo-700"
                     />
                   </div>
@@ -3915,9 +3955,19 @@ export default function Invoices() {
                   detailsModalSale.status !== 'completed' &&
                   detailsModalSale.status !== 'settled_early';
 
+                const canReturnSale =
+                  canDelete &&
+                  hasPayments &&
+                  detailsModalSale.status !== 'settled_early';
+                const canDeleteSale =
+                  canDelete &&
+                  !isLocked &&
+                  !hasPayments;
+
                 const hasAnyAction =
                   (canWriteSale && !isLocked) ||
-                  canDelete ||
+                  canReturnSale ||
+                  canDeleteSale ||
                   (canReschedule && hasRemainingInstallments) ||
                   canTransfer;
 
@@ -3990,7 +4040,7 @@ export default function Invoices() {
                       </button>
                     )}
 
-                    {canDelete && hasPayments && (
+                    {canReturnSale && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4007,7 +4057,7 @@ export default function Invoices() {
                       </button>
                     )}
 
-                    {canDelete && !hasPayments && (
+                    {canDeleteSale && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4123,7 +4173,27 @@ export default function Invoices() {
                       <tbody className="divide-y divide-slate-100">
                         {(detailsModalSale.financing?.schedules ?? []).map((sch) => {
                           const rem = Math.max(0, Number(sch.amount || 0) - Number(sch.paidAmount || 0));
+                          const isCancelledContract = detailsModalSale.status === 'cancelled';
+                          const isMergedOut = sch.status === 'settled_early' && Boolean(sch.notes?.includes('دمجه'));
                           const isPaid = sch.status === 'paid' || sch.status === 'settled_early';
+                          const statusBadgeClass = isCancelledContract
+                            ? 'bg-rose-100 text-rose-700'
+                            : isMergedOut
+                              ? 'bg-amber-100 text-amber-800'
+                              : isPaid
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : sch.status === 'partial'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700';
+                          const statusLabel = isCancelledContract
+                            ? 'ملغى'
+                            : isMergedOut
+                              ? 'مدمج'
+                              : isPaid
+                                ? 'مسدد'
+                                : sch.status === 'partial'
+                                  ? 'جزئي'
+                                  : 'مستحق';
                           return (
                             <tr key={sch.id} className="hover:bg-slate-50/70">
                               <td className="px-4 py-3 font-bold text-slate-900">القسط {sch.monthIndex}</td>
@@ -4132,15 +4202,8 @@ export default function Invoices() {
                               <td className="px-4 py-3 font-bold text-emerald-700">{formatScheduleCurrency(sch.paidAmount || 0)}</td>
                               <td className="px-4 py-3 font-bold text-rose-700">{formatScheduleCurrency(rem)}</td>
                               <td className="px-4 py-3 text-center">
-                                <span
-                                  className={`px-2.5 py-1 rounded-full text-xs font-bold ${isPaid
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : sch.status === 'partial'
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-slate-100 text-slate-700'
-                                    }`}
-                                >
-                                  {isPaid ? 'مسدد' : sch.status === 'partial' ? 'جزئي' : 'مستحق'}
+                                <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${statusBadgeClass}`}>
+                                  {statusLabel}
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-slate-500 text-xs sm:text-sm">{sch.notes || '—'}</td>
