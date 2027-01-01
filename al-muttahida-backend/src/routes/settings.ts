@@ -430,6 +430,13 @@ router.put('/opening-balances', requirePermission('settings:manage'), async (req
     }
 
     await audit('opening_balances.update', 'settings', 'global', req.user?.name || 'system', parsed.data);
+    try {
+      await db.run('EXEC sp_refresh_dashboard_metrics');
+    } catch {
+      // Ignore cache refresh errors
+    }
+    broadcastDataChange('settings', 'update');
+    broadcastDataChange('payments', 'update');
     return res.json({ message: 'Opening balances updated successfully' });
   } catch (error: any) {
     return sendRouteError(res, error);

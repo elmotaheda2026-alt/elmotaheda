@@ -8,9 +8,97 @@ import { broadcastDataChange } from '../realtime.js';
 import type { UserRole } from '../types.js';
 import { audit } from '../audit.js';
 import { hashPassword, sendRouteError, uid } from '../utils.js';
-import { getAutoBackupConfig, updateAutoBackupConfig, performAutoBackup } from '../autoBackupService.js';
+import fs from 'fs';
+import rateLimit from 'express-rate-limit';
+import {
+  getAutoBackupConfig,
+  updateAutoBackupConfig,
+  performAutoBackup,
+  sanitizeAutoBackupConfigForApi,
+  authorizeTrustedBackupDevice,
+  revokeTrustedBackupDevice,
+  verifyTrustedBackupDevice,
+  recordTrustedBackupPull,
+  findLatestSqlBackupFile,
+} from '../autoBackupService.js';
 
 const router = Router();
+
+const mirrorRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'تم تجاوز حد طلبات النسخة الاحتياطية المرآة، يرجى المحاولة لاحقاً.' },
+});
+
+const requireTrustedMirrorDevice = (req: any, res: any, next: any) => {
+  const deviceId = String(req.headers['x-backup-device-id'] || '');
+  const mirrorToken = String(req.headers['x-backup-mirror-token'] || '');
+  if (!verifyTrustedBackupDevice(deviceId, mirrorToken)) {
+    return res.status(403).json({ message: 'هذا الجهاز غير معتمد لسحب النسخة الاحتياطية التلقائية.' });
+  }
+  return next();
+};
+
+// Mirror endpoints for the SINGLE trusted client PC (token-authenticated; zero admin login required in background)
+router.get('/auto-backup/mirror/latest-meta', mirrorRateLimiter, requireTrustedMirrorDevice, async (_req, res) => {
+  try {
+    let latest = findLatestSqlBackupFile();
+    if (!latest) {
+      const generated = await performAutoBackup('Initial mirror pull request');
+      if (!generated.success) {
+        return res.status(500).json({ message: 'تعذر تجهيز نسخة احتياطية على السيرفر.' });
+      }
+      latest = findLatestSqlBackupFile();
+    }
+    if (!latest) {
+      return res.status(404).json({ message: 'لا توجد نسخة احتياطية متاحة على السيرفر حالياً.' });
+    }
+    return res.json({
+      fileName: latest.fileName,
+      size: latest.size,
+      modifiedAt: latest.modifiedAt,
+    });
+  } catch (error: any) {
+    return sendRouteError(res, error, 'تعذر قراءة بيانات آخر نسخة احتياطية.');
+  }
+});
+
+router.get('/auto-backup/mirror/latest.sql', mirrorRateLimiter, requireTrustedMirrorDevice, async (_req, res) => {
+  try {
+    let latest = findLatestSqlBackupFile();
+    if (!latest) {
+      const generated = await performAutoBackup('Initial mirror pull request');
+      if (!generated.success) {
+        return res.status(500).json({ message: 'تعذر تجهيز نسخة احتياطية على السيرفر.' });
+      }
+      latest = findLatestSqlBackupFile();
+    }
+    if (!latest || !fs.existsSync(latest.filePath)) {
+      return res.status(404).json({ message: 'لا توجد نسخة احتياطية متاحة على السيرفر حالياً.' });
+    }
+    res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+    res.setHeader('X-Backup-Filename', latest.fileName);
+    res.setHeader('X-Backup-Size', String(latest.size));
+    res.setHeader('Content-Disposition', `attachment; filename="${latest.fileName}"`);
+    const stream = fs.createReadStream(latest.filePath);
+    stream.on('end', () => {
+      try {
+        recordTrustedBackupPull(latest!.fileName);
+      } catch {}
+    });
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(500).json({ message: 'تعذر قراءة ملف النسخة الاحتياطية.' });
+      }
+    });
+    return stream.pipe(res);
+  } catch (error: any) {
+    return sendRouteError(res, error, 'تعذر تحميل ملف النسخة الاحتياطية.');
+  }
+});
+
 router.use(requireAuth, requireAdmin);
 
 const BACKUP_VERSION = 1;
@@ -606,7 +694,7 @@ router.get('/backup.sql', async (_req, res) => {
 router.get('/auto-backup', async (_req, res) => {
   try {
     const config = getAutoBackupConfig();
-    return res.json(config);
+    return res.json(sanitizeAutoBackupConfigForApi(config));
   } catch (error: any) {
     return sendRouteError(res, error, 'تعذر جلب إعدادات النسخ الاحتياطي التلقائي.');
   }
@@ -627,10 +715,54 @@ router.put('/auto-backup', async (req: AuthedRequest, res) => {
   }
   try {
     const updated = updateAutoBackupConfig(parsed.data);
-    await audit('settings.auto_backup.update', 'settings', 'auto-backup', req.user?.name || 'system', { config: updated });
-    return res.json({ message: 'تم حفظ إعدادات النسخ الاحتياطي التلقائي بنجاح', config: updated });
+    const sanitized = sanitizeAutoBackupConfigForApi(updated);
+    await audit('settings.auto_backup.update', 'settings', 'auto-backup', req.user?.name || 'system', { config: sanitized });
+    return res.json({ message: 'تم حفظ إعدادات النسخ الاحتياطي التلقائي بنجاح', config: sanitized });
   } catch (error: any) {
     return sendRouteError(res, error, 'تعذر تحديث إعدادات النسخ الاحتياطي التلقائي.');
+  }
+});
+
+const authorizeDeviceSchema = z.object({
+  deviceId: z.string().trim().min(8).max(120),
+  deviceName: z.string().trim().min(1).max(120),
+});
+
+router.post('/auto-backup/authorize-device', async (req: AuthedRequest, res) => {
+  const parsed = authorizeDeviceSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'بيانات الجهاز غير صالحة', errors: parsed.error.format() });
+  }
+  try {
+    const result = authorizeTrustedBackupDevice(
+      parsed.data.deviceId,
+      parsed.data.deviceName,
+      req.user?.name || 'admin',
+    );
+    await audit('settings.auto_backup.authorize_device', 'settings', 'auto-backup', req.user?.name || 'system', {
+      deviceId: result.trustedBackupDevice.deviceId,
+      deviceName: result.trustedBackupDevice.deviceName,
+    });
+    return res.json({
+      message: `تم اعتماد الجهاز «${result.trustedBackupDevice.deviceName}» كجهاز النسخ الاحتياطي الفرعي الموثوق.`,
+      mirrorToken: result.mirrorToken,
+      trustedBackupDevice: result.trustedBackupDevice,
+    });
+  } catch (error: any) {
+    return sendRouteError(res, error, 'تعذر اعتماد الجهاز الفرعي.');
+  }
+});
+
+router.delete('/auto-backup/authorize-device', async (req: AuthedRequest, res) => {
+  try {
+    const prev = getAutoBackupConfig().trustedBackupDevice;
+    revokeTrustedBackupDevice();
+    await audit('settings.auto_backup.revoke_device', 'settings', 'auto-backup', req.user?.name || 'system', {
+      previousDeviceName: prev?.deviceName || null,
+    });
+    return res.json({ message: 'تم إلغاء اعتماد الجهاز الفرعي بنجاح.', trustedBackupDevice: null });
+  } catch (error: any) {
+    return sendRouteError(res, error, 'تعذر إلغاء اعتماد الجهاز الفرعي.');
   }
 });
 

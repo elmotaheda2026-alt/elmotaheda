@@ -239,6 +239,15 @@ export default function Settings() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [scanLoading, setScanLoading] = useState(false);
 
+  interface TrustedBackupDeviceInfo {
+    deviceId: string;
+    deviceName: string;
+    authorizedAt: string;
+    authorizedBy: string;
+    lastPullAt: string | null;
+    lastPullFileName: string | null;
+  }
+
   interface AutoBackupSettings {
     enabled: boolean;
     destinationPath: string;
@@ -248,6 +257,20 @@ export default function Settings() {
     lastBackupAt: string | null;
     lastBackupStatus: 'success' | 'failed' | null;
     lastBackupFileName: string | null;
+    trustedBackupDevice?: TrustedBackupDeviceInfo | null;
+  }
+
+  interface LocalMirrorBackupConfig {
+    deviceId: string;
+    deviceName: string;
+    enabled: boolean;
+    destinationPath: string;
+    retentionDays: number;
+    hasMirrorToken: boolean;
+    lastPullAt: string | null;
+    lastPullFileName: string | null;
+    lastPullStatus: 'success' | 'failed' | null;
+    lastPullError: string | null;
   }
 
   const [autoBackupConfig, setAutoBackupConfig] = useState<AutoBackupSettings>({
@@ -259,9 +282,17 @@ export default function Settings() {
     lastBackupAt: null,
     lastBackupStatus: null,
     lastBackupFileName: null,
+    trustedBackupDevice: null,
   });
   const [autoBackupLoading, setAutoBackupLoading] = useState(false);
   const [autoBackupSaved, setAutoBackupSaved] = useState(false);
+  const [localMirrorCfg, setLocalMirrorCfg] = useState<LocalMirrorBackupConfig | null>(null);
+  const [localMirrorSaving, setLocalMirrorSaving] = useState(false);
+  const [localMirrorSaved, setLocalMirrorSaved] = useState(false);
+  const [mirrorAuthorizing, setMirrorAuthorizing] = useState(false);
+  const [mirrorRevoking, setMirrorRevoking] = useState(false);
+  const [mirrorPulling, setMirrorPulling] = useState(false);
+  const [mirrorStatusMsg, setMirrorStatusMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [obCollapsed, setObCollapsed] = useState<boolean>(() => localStorage.getItem('almuttahida_ob_collapsed') === '1');
   const [autoBackupCollapsed, setAutoBackupCollapsed] = useState<boolean>(() => localStorage.getItem('almuttahida_autobackup_collapsed') === '1');
   const [manualBackupRunning, setManualBackupRunning] = useState(false);
@@ -285,6 +316,25 @@ export default function Settings() {
     }
   };
 
+  const loadLocalMirrorConfig = async () => {
+    try {
+      const electronAPI = (window as any).electronAPI;
+      if (!electronAPI?.getLocalBackupConfig) return;
+      const cfg = await electronAPI.getLocalBackupConfig();
+      if (cfg) {
+        setLocalMirrorCfg(cfg);
+      }
+      if (electronAPI.getMachineConfig) {
+        const mCfg = await electronAPI.getMachineConfig();
+        if (mCfg?.mode === 'server' || mCfg?.mode === 'client') {
+          setMachineMode(mCfg.mode);
+        }
+      }
+    } catch (e) {
+      console.warn('Could not load local mirror backup config:', e);
+    }
+  };
+
   const loadAutoBackupConfig = async () => {
     try {
       setAutoBackupLoading(true);
@@ -299,12 +349,152 @@ export default function Settings() {
           lastBackupAt: res.lastBackupAt || null,
           lastBackupStatus: res.lastBackupStatus || null,
           lastBackupFileName: res.lastBackupFileName || null,
+          trustedBackupDevice: res.trustedBackupDevice || null,
         });
       }
     } catch (e) {
       console.warn('Could not load auto backup config:', e);
     } finally {
       setAutoBackupLoading(false);
+    }
+  };
+
+  const handleAuthorizeThisDevice = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.setLocalMirrorToken || !localMirrorCfg) return;
+    const existing = autoBackupConfig.trustedBackupDevice;
+    if (existing && existing.deviceId !== localMirrorCfg.deviceId) {
+      const confirmed = await confirmDialog({
+        title: 'استبدال جهاز النسخ الموثوق؟',
+        message: `الجهاز المعتمد حالياً هو "${existing.deviceName}". اعتماد هذا الجهاز (${localMirrorCfg.deviceName}) سيلغي اعتماد الجهاز السابق فوراً.`,
+        confirmText: 'اعتماد هذا الجهاز',
+        type: 'warning',
+      });
+      if (!confirmed) return;
+    }
+    try {
+      setMirrorAuthorizing(true);
+      setMirrorStatusMsg(null);
+      const res = await api.authorizeBackupDevice({
+        deviceId: localMirrorCfg.deviceId,
+        deviceName: localMirrorCfg.deviceName,
+      });
+      const tokenRes = await electronAPI.setLocalMirrorToken(res.mirrorToken);
+      if (!tokenRes?.ok) {
+        throw new Error(tokenRes?.error || 'تعذر حفظ رمز الاعتماد على هذا الجهاز.');
+      }
+      if (tokenRes.config) setLocalMirrorCfg(tokenRes.config);
+      setAutoBackupConfig((prev) => ({ ...prev, trustedBackupDevice: res.trustedBackupDevice || null }));
+      setMirrorStatusMsg({
+        type: 'success',
+        text: 'تم اعتماد هذا الجهاز بنجاح كجهاز النسخ الاحتياطي الموثوق. اختر مجلد الحفظ المحلي وفعّل السحب التلقائي.',
+      });
+    } catch (err: any) {
+      setMirrorStatusMsg({ type: 'error', text: err?.message || 'تعذر اعتماد هذا الجهاز.' });
+    } finally {
+      setMirrorAuthorizing(false);
+    }
+  };
+
+  const handleRevokeTrustedDevice = async () => {
+    const existing = autoBackupConfig.trustedBackupDevice;
+    if (!existing) return;
+    const confirmed = await confirmDialog({
+      title: 'إلغاء اعتماد جهاز النسخ الاحتياطي؟',
+      message: `هل أنت متأكد من إلغاء اعتماد الجهاز "${existing.deviceName}"؟ سيتوقف عن سحب أي نسخ احتياطية جديدة من السيرفر فوراً.`,
+      confirmText: 'إلغاء الاعتماد',
+      type: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      setMirrorRevoking(true);
+      setMirrorStatusMsg(null);
+      await api.revokeBackupDevice();
+      const electronAPI = (window as any).electronAPI;
+      if (electronAPI?.clearLocalMirrorToken && localMirrorCfg?.deviceId === existing.deviceId) {
+        const cleared = await electronAPI.clearLocalMirrorToken();
+        if (cleared?.config) setLocalMirrorCfg(cleared.config);
+      }
+      setAutoBackupConfig((prev) => ({ ...prev, trustedBackupDevice: null }));
+      setMirrorStatusMsg({ type: 'info', text: 'تم إلغاء اعتماد الجهاز الموثوق.' });
+    } catch (err: any) {
+      setMirrorStatusMsg({ type: 'error', text: err?.message || 'تعذر إلغاء اعتماد الجهاز.' });
+    } finally {
+      setMirrorRevoking(false);
+    }
+  };
+
+  const handleBrowseLocalMirrorFolder = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.selectDirectory || !localMirrorCfg) return;
+    try {
+      const selected = await electronAPI.selectDirectory(localMirrorCfg.destinationPath || undefined);
+      if (selected) {
+        setLocalMirrorCfg((prev) => (prev ? { ...prev, destinationPath: selected } : prev));
+      }
+    } catch (e) {
+      console.warn('Local mirror folder selection error:', e);
+    }
+  };
+
+  const handleSaveLocalMirrorConfig = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.saveLocalBackupConfig || !localMirrorCfg) return;
+    try {
+      setLocalMirrorSaving(true);
+      setMirrorStatusMsg(null);
+      const res = await electronAPI.saveLocalBackupConfig({
+        enabled: localMirrorCfg.enabled,
+        destinationPath: localMirrorCfg.destinationPath,
+        retentionDays: localMirrorCfg.retentionDays,
+      });
+      if (!res?.ok) {
+        setMirrorStatusMsg({ type: 'error', text: res?.error || 'تعذر حفظ إعدادات هذا الجهاز.' });
+        return;
+      }
+      if (res.config) setLocalMirrorCfg(res.config);
+      setLocalMirrorSaved(true);
+      setTimeout(() => setLocalMirrorSaved(false), 3500);
+    } catch (err: any) {
+      setMirrorStatusMsg({ type: 'error', text: err?.message || 'تعذر حفظ إعدادات هذا الجهاز.' });
+    } finally {
+      setLocalMirrorSaving(false);
+    }
+  };
+
+  const handleRunLocalMirrorPullNow = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.runLocalMirrorBackup || !localMirrorCfg) return;
+    try {
+      setMirrorPulling(true);
+      setMirrorStatusMsg(null);
+      // Persist current path/retention changes before pulling
+      if (localMirrorCfg.destinationPath.trim()) {
+        await electronAPI.saveLocalBackupConfig({
+          enabled: localMirrorCfg.enabled,
+          destinationPath: localMirrorCfg.destinationPath,
+          retentionDays: localMirrorCfg.retentionDays,
+        });
+      }
+      const res = await electronAPI.runLocalMirrorBackup();
+      if (!res?.ok) {
+        setMirrorStatusMsg({ type: 'error', text: res?.error || 'تعذر سحب أحدث نسخة احتياطية.' });
+      } else if (res.skipped) {
+        setMirrorStatusMsg({
+          type: 'info',
+          text: `أحدث نسخة موجودة بالفعل على هذا الجهاز (${res.fileName}).`,
+        });
+      } else {
+        setMirrorStatusMsg({
+          type: 'success',
+          text: `تم سحب وحفظ النسخة الاحتياطية بنجاح: ${res.fileName}`,
+        });
+      }
+      await Promise.all([loadLocalMirrorConfig(), loadAutoBackupConfig()]);
+    } catch (err: any) {
+      setMirrorStatusMsg({ type: 'error', text: err?.message || 'فشل سحب النسخة الاحتياطية.' });
+    } finally {
+      setMirrorPulling(false);
     }
   };
 
@@ -363,6 +553,7 @@ export default function Settings() {
   useEffect(() => {
     if (activeTab === 'backup') {
       void loadAutoBackupConfig();
+      void loadLocalMirrorConfig();
     }
   }, [activeTab]);
 
@@ -1848,6 +2039,261 @@ export default function Settings() {
                 </div>
               )}
             </div>
+
+            {/* Single Trusted Client Mirror Backup Card (Admin Only) */}
+            {isAdmin(user) && (() => {
+              const isElectronClient = Boolean((window as any)?.electronAPI?.getLocalBackupConfig) && machineMode === 'client';
+              const trustedDevice = autoBackupConfig.trustedBackupDevice;
+              const isThisDeviceAuthorized = Boolean(
+                isElectronClient &&
+                localMirrorCfg &&
+                trustedDevice &&
+                localMirrorCfg.deviceId === trustedDevice.deviceId &&
+                localMirrorCfg.hasMirrorToken,
+              );
+
+              return (
+                <div className="border border-slate-200 rounded-xl p-5 space-y-4 bg-white">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Monitor size={19} />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-slate-800 text-sm">نسخة احتياطية مرآة على جهاز فرعي واحد موثوق</h4>
+                        <p className="text-xs text-slate-500">
+                          يسحب جهاز فرعي واحد فقط آخر نسخة SQL من السيرفر تلقائياً في الخلفية إلى مجلد محلي مستقل خاص به (دون التأثير على مسار السيرفر أو باقي الأجهزة).
+                        </p>
+                      </div>
+                    </div>
+
+                    {isThisDeviceAuthorized && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold self-start sm:self-auto">
+                        <CheckCircle2 size={14} />
+                        <span>هذا الجهاز معتمد</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Currently Authorized Device Info on Server */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    {trustedDevice ? (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-slate-500">الجهاز الموثوق حالياً:</span>
+                          <span className="font-bold text-slate-800 font-mono">{trustedDevice.deviceName}</span>
+                          {localMirrorCfg?.deviceId === trustedDevice.deviceId && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              هذا الجهاز
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                          <span>تاريخ الاعتماد: {new Date(trustedDevice.authorizedAt).toLocaleString('ar-EG')}</span>
+                          {trustedDevice.lastPullAt ? (
+                            <span>
+                              آخر سحب من السيرفر: {new Date(trustedDevice.lastPullAt).toLocaleString('ar-EG')}
+                              {trustedDevice.lastPullFileName && (
+                                <span className="font-mono text-indigo-600 mr-1">({trustedDevice.lastPullFileName})</span>
+                              )}
+                            </span>
+                          ) : (
+                            <span>لم يتم سحب أي نسخة بعد</span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-slate-500">
+                        لا يوجد جهاز فرعي معتمد حالياً. افتح هذه الصفحة من الجهاز الفرعي الموثوق لاعتماده وتحديد مجلد الحفظ الخاص به.
+                      </div>
+                    )}
+
+                    {trustedDevice && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeTrustedDevice()}
+                        disabled={mirrorRevoking}
+                        className="px-3.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-xs font-bold transition-colors shrink-0 self-start sm:self-auto cursor-pointer disabled:opacity-50"
+                      >
+                        {mirrorRevoking ? 'جاري الإلغاء...' : 'إلغاء اعتماد الجهاز'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Local Client PC Controls */}
+                  {isElectronClient && localMirrorCfg ? (
+                    <div className="space-y-4 pt-1">
+                      {!isThisDeviceAuthorized && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 text-xs">
+                          <div className="text-indigo-900">
+                            <span className="font-bold">اسم هذا الجهاز الفرعي:</span>{' '}
+                            <span className="font-mono">{localMirrorCfg.deviceName}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleAuthorizeThisDevice()}
+                            disabled={mirrorAuthorizing}
+                            className="flex items-center gap-1.5 bg-[#1e40af] text-white px-4 py-2 rounded-lg hover:bg-[#1d4ed8] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Shield size={14} />
+                            {mirrorAuthorizing ? 'جاري الاعتماد...' : 'اعتماد هذا الجهاز كجهاز النسخ الموثوق'}
+                          </button>
+                        </div>
+                      )}
+
+                      {isThisDeviceAuthorized && (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <span className="text-xs font-bold text-slate-700">
+                              إعدادات السحب المحلي المستقلة لهذا الجهاز (<span className="font-mono">{localMirrorCfg.deviceName}</span>)
+                            </span>
+                            <label className="flex items-center gap-2 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={localMirrorCfg.enabled}
+                                onChange={(e) => setLocalMirrorCfg({ ...localMirrorCfg, enabled: e.target.checked })}
+                                className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+                              />
+                              <span className="text-xs font-bold text-slate-700">تفعيل السحب التلقائي في الخلفية</span>
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div className="md:col-span-2">
+                              <label className="block text-xs font-bold text-slate-700 mb-1">
+                                مسار مجلد الحفظ المحلي على هذا الجهاز فقط
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={localMirrorCfg.destinationPath}
+                                  onChange={(e) => setLocalMirrorCfg({ ...localMirrorCfg, destinationPath: e.target.value })}
+                                  placeholder="E:\AlMuttahida_Backups"
+                                  className="input-ui flex-1 font-mono text-sm"
+                                  dir="ltr"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void handleBrowseLocalMirrorFolder()}
+                                  className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors shadow-sm cursor-pointer"
+                                >
+                                  <Folder size={15} className="text-amber-500" />
+                                  تصفح
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 mb-1">عدد النسخ المحتفظ بها</label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="365"
+                                value={localMirrorCfg.retentionDays}
+                                onChange={(e) =>
+                                  setLocalMirrorCfg({
+                                    ...localMirrorCfg,
+                                    retentionDays: Math.max(1, Math.min(365, Number(e.target.value) || 30)),
+                                  })
+                                }
+                                className="input-ui w-full text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <div>
+                                <span className="text-slate-500">آخر سحب محلي: </span>
+                                {localMirrorCfg.lastPullAt ? (
+                                  <span className="font-bold text-slate-800">
+                                    {new Date(localMirrorCfg.lastPullAt).toLocaleString('ar-EG')}
+                                    {localMirrorCfg.lastPullFileName && (
+                                      <span className="font-mono text-indigo-600 text-[11px] mr-1.5 font-normal">
+                                        ({localMirrorCfg.lastPullFileName})
+                                      </span>
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">لم يتم السحب بعد</span>
+                                )}
+                              </div>
+                              {localMirrorCfg.lastPullError && localMirrorCfg.lastPullStatus === 'failed' && (
+                                <p className="text-[11px] text-rose-600 font-semibold">{localMirrorCfg.lastPullError}</p>
+                              )}
+                            </div>
+                            <div>
+                              {localMirrorCfg.lastPullStatus === 'success' && (
+                                <span className="inline-flex items-center gap-1 text-emerald-700 font-bold bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 text-[11px]">
+                                  <CheckCircle2 size={13} /> ناجحة
+                                </span>
+                              )}
+                              {localMirrorCfg.lastPullStatus === 'failed' && (
+                                <span className="inline-flex items-center gap-1 text-rose-700 font-bold bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 text-[11px]">
+                                  <AlertCircle size={13} /> تعذر السحب
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveLocalMirrorConfig()}
+                              disabled={localMirrorSaving}
+                              className="flex items-center gap-1.5 bg-[#1e40af] text-white px-5 py-2 rounded-lg hover:bg-[#1d4ed8] transition-colors text-xs font-bold disabled:opacity-50 shadow-2xs cursor-pointer"
+                            >
+                              <Save size={14} />
+                              {localMirrorSaving ? 'جاري الحفظ...' : 'حفظ إعدادات هذا الجهاز'}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleRunLocalMirrorPullNow()}
+                              disabled={mirrorPulling || localMirrorSaving}
+                              className="flex items-center gap-1.5 bg-white border border-slate-300 text-slate-700 px-4 py-2 rounded-lg hover:bg-slate-50 transition-colors text-xs font-bold disabled:opacity-50 shadow-sm cursor-pointer"
+                            >
+                              {mirrorPulling ? (
+                                <RefreshCw size={14} className="animate-spin text-emerald-600" />
+                              ) : (
+                                <Download size={14} className="text-emerald-600" />
+                              )}
+                              {mirrorPulling ? 'جاري السحب...' : 'سحب أحدث نسخة الآن'}
+                            </button>
+
+                            {localMirrorSaved && (
+                              <span className="flex items-center gap-1 text-emerald-600 font-bold text-xs">
+                                <CheckCircle2 size={14} />
+                                تم حفظ إعدادات هذا الجهاز
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500 bg-slate-50/60 border border-dashed border-slate-200 rounded-lg p-3">
+                      لإعداد أو اعتماد الجهاز الفرعي الموثوق وتحديد مجلد الحفظ المحلي الخاص به، افتح صفحة <strong>الإعدادات ← النسخ الاحتياطي</strong> من تطبيق سطح المكتب على الجهاز الفرعي نفسه.
+                    </div>
+                  )}
+
+                  {mirrorStatusMsg && (
+                    <div
+                      className={`p-2.5 rounded-lg text-xs font-bold flex items-center gap-2 border ${
+                        mirrorStatusMsg.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : mirrorStatusMsg.type === 'error'
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : 'bg-sky-50 border-sky-200 text-sky-800'
+                      }`}
+                    >
+                      {mirrorStatusMsg.type === 'error' ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+                      <span>{mirrorStatusMsg.text}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 

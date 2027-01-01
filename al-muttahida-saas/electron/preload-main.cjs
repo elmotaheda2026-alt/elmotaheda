@@ -49,7 +49,12 @@ try {
     onNavigate: (callback) => ipcRenderer.on('navigate-to', (_event, route) => callback(route)),
 
     // 5. System helpers
-    selectDirectory: () => ipcRenderer.invoke('select-directory'),
+    selectDirectory: (defaultPath) => ipcRenderer.invoke('select-directory', defaultPath),
+    getLocalBackupConfig: () => ipcRenderer.invoke('get-local-backup-config'),
+    saveLocalBackupConfig: (payload) => ipcRenderer.invoke('save-local-backup-config', payload),
+    setLocalMirrorToken: (token) => ipcRenderer.invoke('set-local-mirror-token', token),
+    clearLocalMirrorToken: () => ipcRenderer.invoke('clear-local-mirror-token'),
+    runLocalMirrorBackup: () => ipcRenderer.invoke('run-local-mirror-backup'),
     openSetupWindow: () => ipcRenderer.send('open-setup-window'),
     runFirewallSetup: () => ipcRenderer.invoke('run-firewall-setup'),
     openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),

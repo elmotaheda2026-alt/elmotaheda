@@ -886,6 +886,18 @@ export function emitApiHealth(connected: boolean) {
         method: 'POST',
         signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(300_000) : undefined,
       }),
+    authorizeBackupDevice: (payload: { deviceId: string; deviceName: string }) =>
+      request<{ message: string; mirrorToken: string; trustedBackupDevice: any }>(
+        '/settings/auto-backup/authorize-device',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      ),
+    revokeBackupDevice: () =>
+      request<{ message: string }>('/settings/auto-backup/authorize-device', {
+        method: 'DELETE',
+      }),
 
     // Notifications
     listNotifications: () => requestArray<any>('/notifications', 'notifications'),

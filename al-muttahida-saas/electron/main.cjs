@@ -2,6 +2,9 @@ const { app, BrowserWindow, ipcMain, Menu, dialog, powerMonitor, powerSaveBlocke
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
+const http = require('http');
+const https = require('https');
 const { exec } = require('child_process');
 const { startBackend, stopBackend, checkHealth, ensureBackendRunning, getAppDataDir } = require('./backend-loader.cjs');
 
@@ -78,12 +81,16 @@ if (isLegacyWindows || is32Bit || process.argv.includes('--legacy-compat') || pr
 }
 
 const CONFIG_FILE = path.join(getAppDataDir(), 'config.json');
+const LOCAL_BACKUP_CONFIG_FILE = path.join(getAppDataDir(), 'local-backup-config.json');
 
 let setupWindow = null;
 let mainWindow = null;
 let appConfig = null;
 let currentApiUrl = 'http://127.0.0.1:4000';
 let sleepBlockerId = null;
+let localMirrorStartupTimer = null;
+let localMirrorInterval = null;
+let localMirrorRunning = false;
 
 function stopPowerSaveBlocker() {
   if (sleepBlockerId !== null) {
@@ -251,10 +258,12 @@ ipcMain.handle('save-config', async (_event, nextCfg = {}) => {
       currentApiUrl = apiUrl;
       saveConfig({ mode: 'client', serverIp: cleanHost, host: cleanHost });
       syncPowerSaveBlocker();
+      startLocalMirrorScheduler();
       return { ok: true, mode: 'client', serverIp: cleanHost, apiUrl };
     }
 
     // Server mode
+    stopLocalMirrorScheduler();
     ensureFirewallRules();
     const port = (await startBackend()) || 4000;
     const apiUrl = `http://127.0.0.1:${port}`;
@@ -306,12 +315,466 @@ ipcMain.handle('set-zoom-factor', (event, factor) => {
   }
 });
 
-ipcMain.handle('select-directory', async () => {
+// ── Local Trusted Client Mirror Backup Engine ──────────────────
+
+function isSafeLocalBackupDir(dirPath) {
+  const raw = String(dirPath || '').trim();
+  if (!raw) return false;
+  const normalized = path.resolve(raw).replace(/\/+$/, '');
+  const lower = normalized.toLowerCase();
+  if (/^[a-z]:\\?$/i.test(normalized)) return false;
+  const blockedPrefixes = [
+    'c:\\windows',
+    'c:\\program files',
+    'c:\\program files (x86)',
+    'c:\\programdata\\microsoft',
+  ];
+  if (blockedPrefixes.some((p) => lower === p || lower.startsWith(`${p}\\`))) {
+    return false;
+  }
+  return true;
+}
+
+function saveLocalBackupConfig(nextCfg) {
+  try {
+    const dir = path.dirname(LOCAL_BACKUP_CONFIG_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpFile = `${LOCAL_BACKUP_CONFIG_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(nextCfg, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, LOCAL_BACKUP_CONFIG_FILE);
+  } catch (err) {
+    console.warn('[LocalMirrorBackup] Failed to save local-backup-config.json:', err?.message || err);
+  }
+}
+
+function loadLocalBackupConfig() {
+  let parsed = null;
+  try {
+    if (fs.existsSync(LOCAL_BACKUP_CONFIG_FILE)) {
+      parsed = JSON.parse(fs.readFileSync(LOCAL_BACKUP_CONFIG_FILE, 'utf-8').replace(/^\uFEFF/, ''));
+    }
+  } catch (err) {
+    console.warn('[LocalMirrorBackup] Could not parse local-backup-config.json:', err?.message || err);
+  }
+  let dirty = false;
+  const deviceId = parsed && typeof parsed.deviceId === 'string' && parsed.deviceId.trim()
+    ? parsed.deviceId.trim()
+    : (dirty = true, crypto.randomUUID());
+  const deviceName = parsed && typeof parsed.deviceName === 'string' && parsed.deviceName.trim()
+    ? parsed.deviceName.trim()
+    : (dirty = true, os.hostname() || 'client-pc');
+  const merged = {
+    deviceId,
+    deviceName,
+    enabled: Boolean(parsed?.enabled),
+    destinationPath: typeof parsed?.destinationPath === 'string' ? parsed.destinationPath : '',
+    retentionDays: Math.max(1, Math.min(365, Number(parsed?.retentionDays) || 30)),
+    mirrorToken: typeof parsed?.mirrorToken === 'string' && parsed.mirrorToken.trim() ? parsed.mirrorToken.trim() : null,
+    lastPullAt: typeof parsed?.lastPullAt === 'string' ? parsed.lastPullAt : null,
+    lastPullFileName: typeof parsed?.lastPullFileName === 'string' ? parsed.lastPullFileName : null,
+    lastPullStatus: parsed?.lastPullStatus === 'success' || parsed?.lastPullStatus === 'failed' ? parsed.lastPullStatus : null,
+    lastPullError: typeof parsed?.lastPullError === 'string' ? parsed.lastPullError : null,
+  };
+  if (dirty || !parsed) {
+    saveLocalBackupConfig(merged);
+  }
+  return merged;
+}
+
+function sanitizeLocalBackupConfig(cfg) {
+  return {
+    deviceId: cfg.deviceId,
+    deviceName: cfg.deviceName,
+    enabled: cfg.enabled,
+    destinationPath: cfg.destinationPath,
+    retentionDays: cfg.retentionDays,
+    hasMirrorToken: Boolean(cfg.mirrorToken),
+    lastPullAt: cfg.lastPullAt,
+    lastPullFileName: cfg.lastPullFileName,
+    lastPullStatus: cfg.lastPullStatus,
+    lastPullError: cfg.lastPullError,
+  };
+}
+
+function cleanOldLocalBackups(destDir, retentionDays) {
+  try {
+    if (!fs.existsSync(destDir)) return;
+    const files = fs
+      .readdirSync(destDir)
+      .filter((f) => f.startsWith('backup_') && f.endsWith('.sql'))
+      .map((file) => {
+        const fullPath = path.join(destDir, file);
+        const st = fs.statSync(fullPath);
+        return { file, fullPath, mtime: st.mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+    const maxKeep = Math.max(1, Math.min(365, Number(retentionDays) || 30));
+    for (const item of files.slice(maxKeep)) {
+      try {
+        fs.unlinkSync(item.fullPath);
+        console.log(`[LocalMirrorBackup] Retention removed old file: ${item.file}`);
+      } catch (_) { }
+    }
+  } catch (err) {
+    console.warn('[LocalMirrorBackup] Retention cleanup warning:', err?.message || err);
+  }
+}
+
+function getMirrorServerBaseUrl() {
+  const cfg = appConfig || loadConfig();
+  if (currentApiUrl && !currentApiUrl.includes('127.0.0.1') && !currentApiUrl.includes('localhost')) {
+    return currentApiUrl.replace(/\/+$/, '');
+  }
+  const remoteIp = cfg?.serverIp || cfg?.host;
+  if (remoteIp) {
+    return buildCleanApiUrl(remoteIp, 4000).replace(/\/+$/, '');
+  }
+  return String(currentApiUrl || 'http://127.0.0.1:4000').replace(/\/+$/, '');
+}
+
+function httpGetJson(urlStr, headers, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (err) {
+      return reject(err);
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.request(
+      parsed,
+      { method: 'GET', headers, timeout: timeoutMs },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8');
+          let data = null;
+          try {
+            data = JSON.parse(text);
+          } catch (_) { }
+          resolve({ statusCode: res.statusCode || 0, data, text });
+        });
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('انتهت مهلة الاتصال بالسيرفر الرئيسي.'));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function downloadSqlStreamToTmp(urlStr, headers, tmpPath, expectedSize, timeoutMs = 120000) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (err) {
+      return reject(err);
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    let settled = false;
+    const fail = (err, stream) => {
+      if (settled) return;
+      settled = true;
+      try { if (stream) stream.destroy(); } catch (_) { }
+      try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) { }
+      reject(err);
+    };
+
+    const req = client.request(
+      parsed,
+      { method: 'GET', headers, timeout: timeoutMs },
+      (res) => {
+        const statusCode = res.statusCode || 0;
+        if (statusCode === 403) {
+          res.resume();
+          return fail(Object.assign(new Error('تم إلغاء اعتماد هذا الجهاز من السيرفر.'), { statusCode: 403 }));
+        }
+        if (statusCode < 200 || statusCode >= 300) {
+          const errChunks = [];
+          res.on('data', (c) => errChunks.push(c));
+          res.on('end', () => {
+            let msg = `فشل تحميل النسخة الاحتياطية من السيرفر (HTTP ${statusCode})`;
+            try {
+              const body = JSON.parse(Buffer.concat(errChunks).toString('utf-8'));
+              if (body?.message) msg = body.message;
+            } catch (_) { }
+            fail(new Error(msg));
+          });
+          return;
+        }
+
+        const headerSize = Number(res.headers['x-backup-size'] || 0);
+        const headerName = String(res.headers['x-backup-filename'] || '').trim();
+        const fileStream = fs.createWriteStream(tmpPath);
+        let totalBytes = 0;
+        let headBuf = Buffer.alloc(0);
+        let tailBuf = Buffer.alloc(0);
+
+        res.on('data', (chunk) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += buf.length;
+          if (headBuf.length < 1024) {
+            headBuf = Buffer.concat([headBuf, buf]).subarray(0, 1024);
+          }
+          const combinedTail = Buffer.concat([tailBuf, buf]);
+          tailBuf = combinedTail.length > 2048 ? combinedTail.subarray(combinedTail.length - 2048) : combinedTail;
+        });
+
+        res.on('error', (err) => fail(err, fileStream));
+        fileStream.on('error', (err) => fail(err, fileStream));
+        res.pipe(fileStream);
+
+        fileStream.on('finish', () => {
+          if (settled) return;
+          fileStream.close(() => {
+            if (settled) return;
+            const headText = headBuf.toString('utf-8');
+            const tailText = tailBuf.toString('utf-8');
+            if (totalBytes === 0) {
+              return fail(new Error('الملف المحمّل من السيرفر فارغ.'));
+            }
+            const targetExpected = headerSize > 0 ? headerSize : (Number(expectedSize) || 0);
+            if (targetExpected > 0 && totalBytes !== targetExpected) {
+              return fail(new Error('اكتشف النظام نقصاً في حجم الملف المحمّل، يرجى المحاولة مجدداً.'));
+            }
+            if (!headText.includes('Al-Muttahida ERP Database Backup') || !tailText.includes('AL_MUTTAHIDA_SQL_BACKUP_PAYLOAD_END')) {
+              return fail(new Error('الملف المحمّل لا يحتوي على ترويسة نسخة احتياطية مكتملة وسليمة.'));
+            }
+            settled = true;
+            resolve({ bytes: totalBytes, headerName });
+          });
+        });
+      },
+    );
+
+    req.on('timeout', () => {
+      req.destroy();
+      fail(new Error('انتهت مهلة تحميل النسخة الاحتياطية من السيرفر.'));
+    });
+    req.on('error', (err) => fail(err));
+    req.end();
+  });
+}
+
+async function runLocalMirrorBackup({ manual = false } = {}) {
+  if (localMirrorRunning) {
+    return { ok: false, busy: true, error: 'عملية سحب نسخة احتياطية جارية حالياً.' };
+  }
+  const cfg = appConfig || loadConfig();
+  if (cfg?.mode !== 'client') {
+    return { ok: false, error: 'سحب النسخة المرآة يعمل فقط على الأجهزة الفرعية.' };
+  }
+  const localCfg = loadLocalBackupConfig();
+  if (!localCfg.mirrorToken) {
+    return { ok: false, error: 'هذا الجهاز غير معتمد بعد لسحب النسخ الاحتياطية من السيرفر.' };
+  }
+  if (!manual && !localCfg.enabled) {
+    return { ok: false, skipped: true };
+  }
+
+  const recordFailure = (errorMsg) => {
+    saveLocalBackupConfig({
+      ...localCfg,
+      lastPullStatus: 'failed',
+      lastPullError: String(errorMsg || 'تعذر سحب النسخة الاحتياطية.'),
+    });
+  };
+
+  const destRaw = String(localCfg.destinationPath || '').trim();
+  if (!destRaw || !isSafeLocalBackupDir(destRaw)) {
+    const msg = 'يرجى اختيار مجلد حفظ محلي آمن على هذا الجهاز أولاً (مثل E:\\AlMuttahida_Backups).';
+    recordFailure(msg);
+    return { ok: false, error: msg };
+  }
+  const destDir = path.resolve(destRaw);
+
+  if (process.platform === 'win32') {
+    const driveLetter = destDir.slice(0, 2).toUpperCase();
+    if (/^[A-Z]:$/.test(driveLetter) && !fs.existsSync(`${driveLetter}\\`)) {
+      const msg = `القرص ${driveLetter}\\ غير متاح حالياً على هذا الجهاز الفرعي.`;
+      recordFailure(msg);
+      return { ok: false, error: msg };
+    }
+  }
+
+  localMirrorRunning = true;
+  try {
+    const baseUrl = getMirrorServerBaseUrl();
+    const headers = {
+      'x-backup-device-id': localCfg.deviceId,
+      'x-backup-mirror-token': localCfg.mirrorToken,
+    };
+
+    const metaRes = await httpGetJson(`${baseUrl}/settings/auto-backup/mirror/latest-meta`, headers, 15000);
+    if (metaRes.statusCode === 403) {
+      const msg = 'تم إلغاء اعتماد هذا الجهاز من السيرفر.';
+      recordFailure(msg);
+      return { ok: false, unauthorized: true, error: msg };
+    }
+    if (metaRes.statusCode < 200 || metaRes.statusCode >= 300 || !metaRes.data?.fileName) {
+      const msg = metaRes.data?.message || `تعذر التحقق من أحدث نسخة على السيرفر (HTTP ${metaRes.statusCode}).`;
+      recordFailure(msg);
+      return { ok: false, error: msg };
+    }
+
+    const safeFileName = path.basename(String(metaRes.data.fileName));
+    if (!/^backup_[a-zA-Z0-9._-]+\.sql$/.test(safeFileName)) {
+      const msg = 'اسم ملف النسخة الوارد من السيرفر غير صالح.';
+      recordFailure(msg);
+      return { ok: false, error: msg };
+    }
+
+    if (!fs.existsSync(destDir)) {
+      fs.mkdirSync(destDir, { recursive: true });
+    }
+
+    const targetPath = path.join(destDir, safeFileName);
+    const expectedSize = Number(metaRes.data.size || 0);
+    if (fs.existsSync(targetPath)) {
+      const existingStat = fs.statSync(targetPath);
+      if (existingStat.size > 0 && expectedSize > 0 && existingStat.size === expectedSize) {
+        saveLocalBackupConfig({
+          ...localCfg,
+          lastPullAt: new Date().toISOString(),
+          lastPullFileName: safeFileName,
+          lastPullStatus: 'success',
+          lastPullError: null,
+        });
+        return { ok: true, skipped: true, fileName: safeFileName, filePath: targetPath, size: existingStat.size };
+      }
+    }
+
+    const tmpPath = `${targetPath}.tmp`;
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) { }
+
+    const dl = await downloadSqlStreamToTmp(`${baseUrl}/settings/auto-backup/mirror/latest.sql`, headers, tmpPath, expectedSize);
+    const finalName = dl.headerName && /^backup_[a-zA-Z0-9._-]+\.sql$/.test(path.basename(dl.headerName))
+      ? path.basename(dl.headerName)
+      : safeFileName;
+    const finalPath = path.join(destDir, finalName);
+    fs.renameSync(tmpPath, finalPath);
+
+    cleanOldLocalBackups(destDir, localCfg.retentionDays);
+
+    saveLocalBackupConfig({
+      ...localCfg,
+      lastPullAt: new Date().toISOString(),
+      lastPullFileName: finalName,
+      lastPullStatus: 'success',
+      lastPullError: null,
+    });
+    console.log(`[LocalMirrorBackup] Successfully mirrored ${finalName} (${dl.bytes} bytes) to ${destDir}`);
+    return { ok: true, skipped: false, fileName: finalName, filePath: finalPath, size: dl.bytes };
+  } catch (err) {
+    const msg = err?.message || 'تعذر الاتصال بالسيرفر لسحب النسخة الاحتياطية.';
+    console.warn('[LocalMirrorBackup] Pull failed:', msg);
+    recordFailure(msg);
+    return { ok: false, error: msg };
+  } finally {
+    localMirrorRunning = false;
+  }
+}
+
+function stopLocalMirrorScheduler() {
+  if (localMirrorStartupTimer) {
+    clearTimeout(localMirrorStartupTimer);
+    localMirrorStartupTimer = null;
+  }
+  if (localMirrorInterval) {
+    clearInterval(localMirrorInterval);
+    localMirrorInterval = null;
+  }
+}
+
+function startLocalMirrorScheduler() {
+  stopLocalMirrorScheduler();
+  const cfg = appConfig || loadConfig();
+  if (cfg?.mode !== 'client') return;
+
+  localMirrorStartupTimer = setTimeout(() => {
+    localMirrorStartupTimer = null;
+    void runLocalMirrorBackup({ manual: false });
+  }, 15 * 1000);
+
+  localMirrorInterval = setInterval(() => {
+    void runLocalMirrorBackup({ manual: false });
+  }, 30 * 60 * 1000);
+}
+
+ipcMain.handle('get-local-backup-config', () => {
+  return sanitizeLocalBackupConfig(loadLocalBackupConfig());
+});
+
+ipcMain.handle('save-local-backup-config', (_event, payload = {}) => {
+  const current = loadLocalBackupConfig();
+  const nextPath = typeof payload.destinationPath === 'string' ? payload.destinationPath.trim() : current.destinationPath;
+  const nextEnabled = payload.enabled !== undefined ? Boolean(payload.enabled) : current.enabled;
+  const nextRetention = payload.retentionDays !== undefined
+    ? Math.max(1, Math.min(365, Number(payload.retentionDays) || 30))
+    : current.retentionDays;
+
+  if ((nextEnabled || nextPath) && nextPath && !isSafeLocalBackupDir(nextPath)) {
+    return { ok: false, error: 'مسار النسخ الاحتياطي غير مسموح به (اختر مجلداً خارج جذر القرص ومجلدات الويندوز).' };
+  }
+  if (nextEnabled && !nextPath) {
+    return { ok: false, error: 'يرجى تحديد مجلد الحفظ المحلي قبل تفعيل السحب التلقائي.' };
+  }
+
+  const merged = {
+    ...current,
+    enabled: nextEnabled,
+    destinationPath: nextPath,
+    retentionDays: nextRetention,
+  };
+  saveLocalBackupConfig(merged);
+  return { ok: true, config: sanitizeLocalBackupConfig(merged) };
+});
+
+ipcMain.handle('set-local-mirror-token', (_event, token) => {
+  const cleanToken = typeof token === 'string' ? token.trim() : '';
+  if (!cleanToken) {
+    return { ok: false, error: 'رمز التفويض غير صالح.' };
+  }
+  const current = loadLocalBackupConfig();
+  const merged = {
+    ...current,
+    mirrorToken: cleanToken,
+    lastPullError: null,
+  };
+  saveLocalBackupConfig(merged);
+  startLocalMirrorScheduler();
+  return { ok: true, config: sanitizeLocalBackupConfig(merged) };
+});
+
+ipcMain.handle('clear-local-mirror-token', () => {
+  const current = loadLocalBackupConfig();
+  const merged = {
+    ...current,
+    mirrorToken: null,
+    enabled: false,
+    lastPullError: null,
+  };
+  saveLocalBackupConfig(merged);
+  return { ok: true, config: sanitizeLocalBackupConfig(merged) };
+});
+
+ipcMain.handle('run-local-mirror-backup', async () => {
+  return runLocalMirrorBackup({ manual: true });
+});
+
+ipcMain.handle('select-directory', async (_event, defaultPath) => {
   try {
     const parent = mainWindow || setupWindow;
+    const requested = typeof defaultPath === 'string' && defaultPath.trim() ? defaultPath.trim() : '';
+    const resolvedDefault = requested && fs.existsSync(requested)
+      ? requested
+      : (fs.existsSync('E:\\') ? 'E:\\' : fs.existsSync('D:\\') ? 'D:\\' : app.getPath('documents'));
     const result = await dialog.showOpenDialog(parent, {
       title: 'اختر مجلد حفظ النسخ الاحتياطية التلقائية',
-      defaultPath: fs.existsSync('D:\\') ? 'D:\\' : app.getPath('documents'),
+      defaultPath: resolvedDefault,
       properties: ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
@@ -1466,6 +1929,7 @@ ipcMain.on('start-app', async (event, config) => {
 
       stopBackend();
       saveConfig({ mode: 'client', serverIp, host: serverIp });
+      startLocalMirrorScheduler();
 
       if (event.sender) {
         event.sender.send('app-started', { success: true, mode: 'client', apiUrl });
@@ -1503,10 +1967,12 @@ async function initAndLaunch() {
     const remoteIp = appConfig.serverIp || appConfig.host;
     const apiUrl = buildCleanApiUrl(remoteIp || '127.0.0.1', 4000);
     createMainWindow(apiUrl);
+    startLocalMirrorScheduler();
     return;
   }
 
   // Server mode: open UI window immediately while launching backend in parallel
+  stopLocalMirrorScheduler();
   syncPowerSaveBlocker();
   try {
     const apiPort = Number(appConfig?.port || 4000);
@@ -2002,6 +2468,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  stopLocalMirrorScheduler();
   stopPowerSaveBlocker();
   stopBackend();
   if (process.platform !== 'darwin') {
@@ -2011,6 +2478,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isAppQuitting = true;
+  stopLocalMirrorScheduler();
   stopPowerSaveBlocker();
   if (whatsappWindow && !whatsappWindow.isDestroyed()) {
     whatsappWindow.destroy();

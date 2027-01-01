@@ -1,7 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import crypto from 'crypto';
 import { exportBackup, generateSqlBackup } from './routes/backup.js';
+
+export interface TrustedBackupDeviceConfig {
+  deviceId: string;
+  deviceName: string;
+  tokenHash: string;
+  authorizedAt: string;
+  authorizedBy: string;
+  lastPullAt: string | null;
+  lastPullFileName: string | null;
+}
 
 export interface AutoBackupConfig {
   enabled: boolean;
@@ -13,6 +24,7 @@ export interface AutoBackupConfig {
   lastBackupStatus: 'success' | 'failed' | null;
   lastBackupFileName: string | null;
   lastBackupError?: string | null;
+  trustedBackupDevice?: TrustedBackupDeviceConfig | null;
 }
 
 const DEFAULT_CONFIG: AutoBackupConfig = {
@@ -92,6 +104,106 @@ export function updateAutoBackupConfig(changes: Partial<AutoBackupConfig>): Auto
   }
 
   return merged;
+}
+
+export function sanitizeAutoBackupConfigForApi(cfg: AutoBackupConfig) {
+  const td = cfg.trustedBackupDevice;
+  return {
+    enabled: cfg.enabled,
+    destinationPath: cfg.destinationPath,
+    frequency: cfg.frequency,
+    backupTime: cfg.backupTime,
+    retentionDays: cfg.retentionDays,
+    lastBackupAt: cfg.lastBackupAt,
+    lastBackupStatus: cfg.lastBackupStatus,
+    lastBackupFileName: cfg.lastBackupFileName,
+    lastBackupError: cfg.lastBackupError || null,
+    trustedBackupDevice: td
+      ? {
+          deviceId: td.deviceId,
+          deviceName: td.deviceName,
+          authorizedAt: td.authorizedAt,
+          authorizedBy: td.authorizedBy,
+          lastPullAt: td.lastPullAt || null,
+          lastPullFileName: td.lastPullFileName || null,
+        }
+      : null,
+  };
+}
+
+export function hashMirrorToken(token: string): string {
+  return crypto.createHash('sha256').update(String(token || ''), 'utf8').digest('hex');
+}
+
+export function authorizeTrustedBackupDevice(
+  deviceId: string,
+  deviceName: string,
+  authorizedBy: string,
+): { mirrorToken: string; trustedBackupDevice: NonNullable<ReturnType<typeof sanitizeAutoBackupConfigForApi>['trustedBackupDevice']> } {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const nextDevice: TrustedBackupDeviceConfig = {
+    deviceId: deviceId.trim(),
+    deviceName: deviceName.trim().slice(0, 120),
+    tokenHash: hashMirrorToken(rawToken),
+    authorizedAt: new Date().toISOString(),
+    authorizedBy: authorizedBy || 'admin',
+    lastPullAt: null,
+    lastPullFileName: null,
+  };
+  const updated = updateAutoBackupConfig({ trustedBackupDevice: nextDevice });
+  const sanitized = sanitizeAutoBackupConfigForApi(updated);
+  return { mirrorToken: rawToken, trustedBackupDevice: sanitized.trustedBackupDevice! };
+}
+
+export function revokeTrustedBackupDevice(): void {
+  updateAutoBackupConfig({ trustedBackupDevice: null });
+}
+
+export function verifyTrustedBackupDevice(deviceId?: string | null, mirrorToken?: string | null): boolean {
+  const cfg = getAutoBackupConfig();
+  const td = cfg.trustedBackupDevice;
+  if (!td || !td.deviceId || !td.tokenHash) return false;
+  const cleanId = String(deviceId || '').trim();
+  const cleanToken = String(mirrorToken || '').trim();
+  if (!cleanId || !cleanToken || cleanId !== td.deviceId) return false;
+  const candidateHash = Buffer.from(hashMirrorToken(cleanToken), 'hex');
+  const storedHash = Buffer.from(td.tokenHash, 'hex');
+  if (candidateHash.length !== storedHash.length) return false;
+  return crypto.timingSafeEqual(candidateHash, storedHash);
+}
+
+export function recordTrustedBackupPull(fileName: string): void {
+  const cfg = getAutoBackupConfig();
+  if (!cfg.trustedBackupDevice) return;
+  updateAutoBackupConfig({
+    trustedBackupDevice: {
+      ...cfg.trustedBackupDevice,
+      lastPullAt: new Date().toISOString(),
+      lastPullFileName: fileName,
+    },
+  });
+}
+
+export function findLatestSqlBackupFile(): { fileName: string; filePath: string; size: number; modifiedAt: string } | null {
+  const cfg = getAutoBackupConfig();
+  const targetDir = resolveDestinationPath(cfg.destinationPath);
+  try {
+    if (!fs.existsSync(targetDir)) return null;
+    const files = fs
+      .readdirSync(targetDir)
+      .filter((f) => f.startsWith('backup_') && f.endsWith('.sql'))
+      .map((f) => {
+        const fullPath = path.join(targetDir, f);
+        const st = fs.statSync(fullPath);
+        return { fileName: f, filePath: fullPath, size: st.size, mtime: st.mtimeMs, modifiedAt: st.mtime.toISOString() };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+    if (!files.length) return null;
+    const latest = files[0];
+    return { fileName: latest.fileName, filePath: latest.filePath, size: latest.size, modifiedAt: latest.modifiedAt };
+  } catch {
+    return null;
+  }
 }
 
 export function resolveDestinationPathWithMeta(configuredPath: string): {
