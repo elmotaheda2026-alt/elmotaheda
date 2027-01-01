@@ -40,6 +40,7 @@ import documentTemplatesRoutes from './routes/document-templates.js';
 import legalCasesRoutes from './routes/legal-cases.js';
 import aiRoutes from './routes/ai.js';
 import { startAutoBackupScheduler } from './autoBackupService.js';
+import { startAutoClosingScheduler, stopAutoClosingScheduler } from './autoClosingService.js';
 import { startTelegramRetryWorker } from './telegramService.js';
 
 async function bootstrap() {
@@ -212,6 +213,7 @@ async function bootstrap() {
         if (!autoBackupStarted) {
           autoBackupStarted = true;
           startAutoBackupScheduler();
+          startAutoClosingScheduler();
           startTelegramRetryWorker();
         }
         return true;
@@ -553,6 +555,7 @@ async function bootstrap() {
   const gracefulShutdown = async (signal: string) => {
     // eslint-disable-next-line no-console
     console.log(`[Backend] Received ${signal}. Closing MSSQL connection pool and exiting cleanly...`);
+    stopAutoClosingScheduler();
     stopRealtimeSqlSync();
     if (dbRetryTimer) {
       clearInterval(dbRetryTimer);

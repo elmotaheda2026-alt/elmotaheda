@@ -4,6 +4,7 @@ import { dbPromise } from '../db.js';
 import { requireAdmin, requireAnyPermission, requireAuth, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { uid, sendRouteError } from '../utils.js';
 import { audit } from '../audit.js';
+import { broadcastDataChange } from '../realtime.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -67,6 +68,7 @@ router.post('/close', requirePermission('closing:write'), async (req: AuthedRequ
       );
     }
     await audit('period.close', 'closing_period', existing?.id || 'new', req.user?.name || 'system', { ...parsed.data, periodDate: normalizedDate });
+    broadcastDataChange('closing', 'update');
     return res.json({ message: 'Closed' });
   } catch (err) {
     return next(err);
@@ -107,6 +109,7 @@ router.post('/reopen', requireAdmin, async (req: AuthedRequest, res, next) => {
     );
 
     await audit('period.reopen', 'closing_period', existing.id, req.user?.name || 'system', parsed.data);
+    broadcastDataChange('closing', 'update');
     return res.json({ message: 'تم إعادة فتح الفترة المالية بنجاح' });
   } catch (err) {
     return next(err);

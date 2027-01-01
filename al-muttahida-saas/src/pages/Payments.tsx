@@ -232,6 +232,7 @@ export default function Payments() {
   const [closingDate, setClosingDate] = useState(today());
   const [closingNotes, setClosingNotes] = useState('');
   const [closedPeriods, setClosedPeriods] = useState<ClosingPeriod[]>([]);
+  const [closingPeriodsLoaded, setClosingPeriodsLoaded] = useState(() => !isApiMode());
 
   // Direct Edit / Cancel Installment Modal state
   const [editingInstallmentModal, setEditingInstallmentModal] = useState<{
@@ -401,6 +402,7 @@ export default function Payments() {
           setSuppliers(getSuppliers());
           setExpenses(getExpenses());
           setClosedPeriods(getClosingPeriods());
+          setClosingPeriodsLoaded(true);
         });
         return;
       } catch (err: any) {
@@ -412,6 +414,7 @@ export default function Payments() {
       const localPayments = getPayments().slice().reverse();
       setPayments(localPayments);
       setDailyPayments(localPayments);
+      setClosingPeriodsLoaded(true);
     }
     setLoading(false);
   };
@@ -440,6 +443,14 @@ export default function Payments() {
   useRealtimeSync(['payments', 'sales', 'expenses', 'customers', 'suppliers'], () => {
     if (Date.now() - lastLocalSyncAtRef.current < 1800) return;
     void loadData(paymentPage, true);
+  });
+
+  useRealtimeSync(['closing'], () => {
+    if (!isApiMode()) return;
+    void syncClosingPeriods().then(() => {
+      setClosedPeriods(getClosingPeriods());
+      setClosingPeriodsLoaded(true);
+    });
   });
 
   const toYYYYMMDD = (dateStr: string) => {
@@ -603,21 +614,29 @@ export default function Payments() {
     }
   };
 
-  const [dismissedPrevDayBanner, setDismissedPrevDayBanner] = useState(false);
+  const prevDayBannerKey = `alm_dismissed_prev_day_close_${today()}`;
+  const [dismissedPrevDayBanner, setDismissedPrevDayBanner] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(prevDayBannerKey) === '1';
+    } catch {
+      return false;
+    }
+  });
 
-  // Compute previous day for optional explicit closing banner (NEVER auto-close silently on mount)
+  // Compute previous day banner ONLY after server closing periods finish syncing (prevents mount flash/lag),
+  // and skip days that were already auto-closed OR explicitly reopened by an admin.
   const unclosedYesterdayDate = useMemo(() => {
-    if (loading || !hasPermission(user, 'closing:write')) return null;
+    if (loading || !closingPeriodsLoaded || !hasPermission(user, 'closing:write')) return null;
     const todayYmd = today();
     const dt = new Date(`${todayYmd}T12:00:00Z`);
     if (Number.isNaN(dt.getTime())) return null;
     dt.setUTCDate(dt.getUTCDate() - 1);
     const yesterdayStr = dt.toISOString().slice(0, 10);
-    const alreadyClosed = closedPeriods.some(
-      (p) => p.periodType === 'daily' && p.status === 'closed' && toYYYYMMDD(p.periodDate) === yesterdayStr
+    const hasRecordForYesterday = closedPeriods.some(
+      (p) => p.periodType === 'daily' && toYYYYMMDD(p.periodDate) === yesterdayStr
     );
-    return alreadyClosed ? null : yesterdayStr;
-  }, [loading, user, closedPeriods]);
+    return hasRecordForYesterday ? null : yesterdayStr;
+  }, [loading, closingPeriodsLoaded, user, closedPeriods]);
 
   const formatCurrency = (amount: number) => formatWholeCurrency(amount, settings.currency);
 
@@ -2477,7 +2496,10 @@ export default function Payments() {
             </button>
             <button
               type="button"
-              onClick={() => setDismissedPrevDayBanner(true)}
+              onClick={() => {
+                setDismissedPrevDayBanner(true);
+                try { localStorage.setItem(prevDayBannerKey, '1'); } catch { /* ignore */ }
+              }}
               className="p-1 rounded-lg text-amber-700 hover:bg-amber-100 cursor-pointer"
               title="إخفاء التنبيه"
             >
