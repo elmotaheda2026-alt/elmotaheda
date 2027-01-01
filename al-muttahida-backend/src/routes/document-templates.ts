@@ -79,8 +79,8 @@ async function ensureBuiltinTemplatesSeeded(db: any) {
     if (!exists) {
       await db.run(
         `INSERT INTO document_templates
-         (id, template_key, name, description, html_content, page_size, is_builtin, is_active, default_checked, repeat_for_signatories, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, N'', 'A4', 1, 1, 1, ?, ?, ?, ?)`,
+         (id, template_key, name, description, html_content, page_size, is_builtin, is_active, default_checked, repeat_for_signatories, customer_copies, guarantor_copies, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, N'', 'A4', 1, 1, 1, ?, 1, 1, ?, ?, ?)`,
         tpl.id,
         tpl.templateKey,
         tpl.name,
@@ -106,6 +106,8 @@ function mapTemplateRow(row: any) {
     isActive: Boolean(row.is_active),
     defaultChecked: Boolean(row.default_checked),
     repeatForSignatories: Boolean(row.repeat_for_signatories),
+    customerCopies: Math.min(10, Math.max(1, Number(row.customer_copies ?? 1) || 1)),
+    guarantorCopies: Math.min(10, Math.max(1, Number(row.guarantor_copies ?? 1) || 1)),
     sortOrder: Number(row.sort_order ?? 100),
     createdAt: String(row.created_at || ''),
     updatedAt: String(row.updated_at || ''),
@@ -120,6 +122,8 @@ const createTemplateSchema = z.object({
   isActive: z.boolean().optional().default(true),
   defaultChecked: z.boolean().optional().default(true),
   repeatForSignatories: z.boolean().optional().default(false),
+  customerCopies: z.number().int().min(1).max(10).optional().default(1),
+  guarantorCopies: z.number().int().min(1).max(10).optional().default(1),
   sortOrder: z.number().int().optional().default(50),
 });
 
@@ -131,6 +135,8 @@ const updateTemplateSchema = z.object({
   isActive: z.boolean().optional(),
   defaultChecked: z.boolean().optional(),
   repeatForSignatories: z.boolean().optional(),
+  customerCopies: z.number().int().min(1).max(10).optional(),
+  guarantorCopies: z.number().int().min(1).max(10).optional(),
   sortOrder: z.number().int().optional(),
 });
 
@@ -164,8 +170,8 @@ router.post('/', requirePermission('settings:manage'), async (req: AuthedRequest
     await ensureBuiltinTemplatesSeeded(db);
     await db.run(
       `INSERT INTO document_templates
-       (id, template_key, name, description, html_content, page_size, is_builtin, is_active, default_checked, repeat_for_signatories, sort_order, created_at, updated_at)
-       VALUES (?, NULL, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+       (id, template_key, name, description, html_content, page_size, is_builtin, is_active, default_checked, repeat_for_signatories, customer_copies, guarantor_copies, sort_order, created_at, updated_at)
+       VALUES (?, NULL, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       data.name.trim(),
       data.description.trim(),
@@ -174,6 +180,8 @@ router.post('/', requirePermission('settings:manage'), async (req: AuthedRequest
       data.isActive ? 1 : 0,
       data.defaultChecked ? 1 : 0,
       data.repeatForSignatories ? 1 : 0,
+      data.customerCopies,
+      data.guarantorCopies,
       data.sortOrder,
       now,
       now
@@ -215,6 +223,8 @@ router.put('/:id', requirePermission('settings:manage'), async (req: AuthedReque
            is_active = ?,
            default_checked = ?,
            repeat_for_signatories = ?,
+           customer_copies = ?,
+           guarantor_copies = ?,
            sort_order = ?,
            updated_at = ?
        WHERE id = ?`,
@@ -225,6 +235,8 @@ router.put('/:id', requirePermission('settings:manage'), async (req: AuthedReque
       d.isActive !== undefined ? (d.isActive ? 1 : 0) : existing.is_active,
       d.defaultChecked !== undefined ? (d.defaultChecked ? 1 : 0) : existing.default_checked,
       d.repeatForSignatories !== undefined ? (d.repeatForSignatories ? 1 : 0) : existing.repeat_for_signatories,
+      d.customerCopies !== undefined ? d.customerCopies : Math.max(1, Number(existing.customer_copies ?? 1) || 1),
+      d.guarantorCopies !== undefined ? d.guarantorCopies : Math.max(1, Number(existing.guarantor_copies ?? 1) || 1),
       d.sortOrder !== undefined ? d.sortOrder : existing.sort_order,
       now,
       id
@@ -262,6 +274,8 @@ router.post('/:id/reset', requirePermission('settings:manage'), async (req: Auth
            is_active = 1,
            default_checked = 1,
            repeat_for_signatories = ?,
+           customer_copies = 1,
+           guarantor_copies = 1,
            sort_order = ?,
            updated_at = ?
        WHERE id = ?`,

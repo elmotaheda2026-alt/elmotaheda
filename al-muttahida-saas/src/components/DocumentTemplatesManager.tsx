@@ -23,6 +23,8 @@ import {
   Wand2,
   ArrowUp,
   ArrowDown,
+  Copy,
+  Minus,
 } from 'lucide-react';
 import {
   DocumentTemplate,
@@ -133,6 +135,8 @@ export default function DocumentTemplatesManager() {
   const [formIsActive, setFormIsActive] = useState(true);
   const [formDefaultChecked, setFormDefaultChecked] = useState(true);
   const [formRepeatForSignatories, setFormRepeatForSignatories] = useState(false);
+  const [formCustomerCopies, setFormCustomerCopies] = useState(1);
+  const [formGuarantorCopies, setFormGuarantorCopies] = useState(1);
   const [selectedTextNotice, setSelectedTextNotice] = useState<string>('');
   const [moreVarValue, setMoreVarValue] = useState<string>('');
 
@@ -256,6 +260,8 @@ export default function DocumentTemplatesManager() {
     setFormIsActive(true);
     setFormDefaultChecked(true);
     setFormRepeatForSignatories(false);
+    setFormCustomerCopies(1);
+    setFormGuarantorCopies(1);
   };
 
   const openEditModal = (tpl: DocumentTemplate) => {
@@ -273,6 +279,8 @@ export default function DocumentTemplatesManager() {
     setFormIsActive(tpl.isActive);
     setFormDefaultChecked(tpl.defaultChecked);
     setFormRepeatForSignatories(tpl.repeatForSignatories);
+    setFormCustomerCopies(Math.max(1, Number(tpl.customerCopies ?? 1)));
+    setFormGuarantorCopies(Math.max(1, Number(tpl.guarantorCopies ?? 1)));
   };
 
   const closeEditor = () => {
@@ -304,6 +312,8 @@ export default function DocumentTemplatesManager() {
             isActive: formIsActive,
             defaultChecked: formDefaultChecked,
             repeatForSignatories: formRepeatForSignatories,
+            customerCopies: Math.min(5, Math.max(1, formCustomerCopies)),
+            guarantorCopies: Math.min(5, Math.max(1, formGuarantorCopies)),
             sortOrder: templates.length + 1,
           });
           showToast('تمت إضافة المستند الجديد وسيظهر الآن في نافذة الطباعة');
@@ -314,6 +324,8 @@ export default function DocumentTemplatesManager() {
             isActive: formIsActive,
             defaultChecked: formDefaultChecked,
             repeatForSignatories: formRepeatForSignatories,
+            customerCopies: Math.min(5, Math.max(1, formCustomerCopies)),
+            guarantorCopies: Math.min(5, Math.max(1, formGuarantorCopies)),
           });
           showToast('تم حفظ تعديلات المستند بنجاح');
         }
@@ -332,6 +344,8 @@ export default function DocumentTemplatesManager() {
             isActive: formIsActive,
             defaultChecked: formDefaultChecked,
             repeatForSignatories: formRepeatForSignatories,
+            customerCopies: Math.min(5, Math.max(1, formCustomerCopies)),
+            guarantorCopies: Math.min(5, Math.max(1, formGuarantorCopies)),
             sortOrder: templates.length + 1,
           };
           updated = [...templates, newItem];
@@ -345,6 +359,8 @@ export default function DocumentTemplatesManager() {
                   isActive: formIsActive,
                   defaultChecked: formDefaultChecked,
                   repeatForSignatories: formRepeatForSignatories,
+                  customerCopies: Math.min(5, Math.max(1, formCustomerCopies)),
+                  guarantorCopies: Math.min(5, Math.max(1, formGuarantorCopies)),
                 }
               : t
           );
@@ -374,6 +390,28 @@ export default function DocumentTemplatesManager() {
       }
     } catch (err: any) {
       showToast(err?.message || 'تعذر تحديث الحالة');
+    }
+  };
+
+  const handleQuickCopies = async (
+    tpl: DocumentTemplate,
+    field: 'customerCopies' | 'guarantorCopies',
+    delta: -1 | 1,
+  ) => {
+    const current = Math.max(1, Number(tpl[field] ?? 1));
+    const nextVal = Math.min(5, Math.max(1, current + delta));
+    if (nextVal === current) return;
+    try {
+      if (isApiMode()) {
+        await api.updateDocumentTemplate(tpl.id, { [field]: nextVal });
+        setTemplates((prev) => prev.map((t) => (t.id === tpl.id ? { ...t, [field]: nextVal } : t)));
+      } else {
+        const updated = templates.map((t) => (t.id === tpl.id ? { ...t, [field]: nextVal } : t));
+        setTemplates(updated);
+        await saveLocalTemplatesFallback(updated);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر تحديث عدد النسخ');
     }
   };
 
@@ -555,7 +593,101 @@ export default function DocumentTemplatesManager() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-100">
+                {/* Default Copies Control Row */}
+                <div className="flex flex-wrap items-center gap-2.5 mt-3 pt-2.5 border-t border-slate-100 text-xs">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                    <Copy size={12} className="text-slate-400" />
+                    <span>النسخ الافتراضية:</span>
+                  </span>
+
+                  {tpl.repeatForSignatories ? (
+                    <>
+                      {(() => {
+                        const custCount = Math.max(1, Number(tpl.customerCopies ?? 1));
+                        const guarCount = Math.max(1, Number(tpl.guarantorCopies ?? 1));
+                        return (
+                          <>
+                            <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-bold ${custCount > 1 ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                              <span>العميل</span>
+                              <button
+                                type="button"
+                                disabled={custCount <= 1}
+                                onClick={() => handleQuickCopies(tpl, 'customerCopies', -1)}
+                                className="w-5 h-5 rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                                title="تقليل نسخ العميل"
+                              >
+                                <Minus size={11} />
+                              </button>
+                              <span className="min-w-[22px] text-center font-black" dir="ltr">×{custCount}</span>
+                              <button
+                                type="button"
+                                disabled={custCount >= 5}
+                                onClick={() => handleQuickCopies(tpl, 'customerCopies', 1)}
+                                className="w-5 h-5 rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                                title="زيادة نسخ العميل"
+                              >
+                                <Plus size={11} />
+                              </button>
+                            </div>
+
+                            <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-bold ${guarCount > 1 ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                              <span>الضامن</span>
+                              <button
+                                type="button"
+                                disabled={guarCount <= 1}
+                                onClick={() => handleQuickCopies(tpl, 'guarantorCopies', -1)}
+                                className="w-5 h-5 rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                                title="تقليل نسخ الضامن"
+                              >
+                                <Minus size={11} />
+                              </button>
+                              <span className="min-w-[22px] text-center font-black" dir="ltr">×{guarCount}</span>
+                              <button
+                                type="button"
+                                disabled={guarCount >= 5}
+                                onClick={() => handleQuickCopies(tpl, 'guarantorCopies', 1)}
+                                className="w-5 h-5 rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                                title="زيادة نسخ الضامن"
+                              >
+                                <Plus size={11} />
+                              </button>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    (() => {
+                      const docCount = Math.max(1, Number(tpl.customerCopies ?? 1));
+                      return (
+                        <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-bold ${docCount > 1 ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                          <span>عدد النسخ</span>
+                          <button
+                            type="button"
+                            disabled={docCount <= 1}
+                            onClick={() => handleQuickCopies(tpl, 'customerCopies', -1)}
+                            className="w-5 h-5 rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                            title="تقليل عدد النسخ"
+                          >
+                            <Minus size={11} />
+                          </button>
+                          <span className="min-w-[22px] text-center font-black" dir="ltr">×{docCount}</span>
+                          <button
+                            type="button"
+                            disabled={docCount >= 5}
+                            onClick={() => handleQuickCopies(tpl, 'customerCopies', 1)}
+                            className="w-5 h-5 rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                            title="زيادة عدد النسخ"
+                          >
+                            <Plus size={11} />
+                          </button>
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100">
                   <div className="flex items-center gap-4 text-xs">
                     <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-700">
                       <input

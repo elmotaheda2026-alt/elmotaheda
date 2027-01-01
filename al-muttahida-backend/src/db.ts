@@ -1205,10 +1205,17 @@ export async function initDb(): Promise<void> {
     is_active BIT NOT NULL DEFAULT 1,
     default_checked BIT NOT NULL DEFAULT 1,
     repeat_for_signatories BIT NOT NULL DEFAULT 0,
+    customer_copies INT NOT NULL DEFAULT 1,
+    guarantor_copies INT NOT NULL DEFAULT 1,
     sort_order INT NOT NULL DEFAULT 100,
     created_at NVARCHAR(40) NOT NULL,
     updated_at NVARCHAR(40) NOT NULL
   );
+
+  IF COL_LENGTH('document_templates', 'customer_copies') IS NULL
+    ALTER TABLE document_templates ADD customer_copies INT NOT NULL CONSTRAINT DF_doc_tpl_cust_copies DEFAULT 1;
+  IF COL_LENGTH('document_templates', 'guarantor_copies') IS NULL
+    ALTER TABLE document_templates ADD guarantor_copies INT NOT NULL CONSTRAINT DF_doc_tpl_guar_copies DEFAULT 1;
 
   -- Widen any legacy NVARCHAR(20) date columns on existing databases
   BEGIN TRY

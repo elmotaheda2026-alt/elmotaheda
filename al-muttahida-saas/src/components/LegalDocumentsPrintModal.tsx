@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Printer, Settings, CheckSquare, Eye, Edit3, Users, FileText, Calendar } from 'lucide-react';
+import { X, Printer, Settings, CheckSquare, Eye, Edit3, Users, FileText, Calendar, Plus, Minus } from 'lucide-react';
 import { Sale, Customer } from '../types';
 import { getCustomers, getSettings } from '../lib/storage';
 import { escapeHtml } from '../lib/htmlUtils';
@@ -64,6 +64,8 @@ export default function LegalDocumentsPrintModal({
   // Dynamic Document Templates
   const [templates, setTemplates] = useState<DocumentTemplate[]>(BUILTIN_TEMPLATE_DEFAULTS);
   const [selectedTemplateIds, setSelectedTemplateIds] = useState<Record<string, boolean>>({});
+  // Per-template print copies override (initialized from saved template defaults on open)
+  const [templateCopies, setTemplateCopies] = useState<Record<string, { customer: number; guarantor: number }>>({});
 
   // Tab/Document Selection (legacy flags kept in sync for built-in generators)
   const [selectedDocs, setSelectedDocs] = useState({
@@ -90,6 +92,7 @@ export default function LegalDocumentsPrintModal({
       setTemplates(listToUse);
 
       const initialChecked: Record<string, boolean> = {};
+      const initialCopies: Record<string, { customer: number; guarantor: number }> = {};
       const nextLegacy = {
         creditApplication: false,
         installmentStatement: false,
@@ -101,6 +104,10 @@ export default function LegalDocumentsPrintModal({
       };
       for (const t of listToUse) {
         initialChecked[t.id] = t.defaultChecked;
+        initialCopies[t.id] = {
+          customer: Math.min(5, Math.max(1, Number(t.customerCopies ?? 1) || 1)),
+          guarantor: Math.min(5, Math.max(1, Number(t.guarantorCopies ?? 1) || 1)),
+        };
         if (t.templateKey === 'creditApplication') nextLegacy.creditApplication = t.defaultChecked;
         if (t.templateKey === 'installmentStatement') nextLegacy.installmentStatement = t.defaultChecked;
         if (t.templateKey === 'customerFile') {
@@ -112,6 +119,7 @@ export default function LegalDocumentsPrintModal({
         if (t.templateKey === 'lawyerAck') nextLegacy.lawyerAck = t.defaultChecked;
       }
       setSelectedTemplateIds(initialChecked);
+      setTemplateCopies(initialCopies);
       setSelectedDocs(nextLegacy);
 
       const firstTab = listToUse[0]?.templateKey || listToUse[0]?.id || 'creditApplication';
@@ -247,9 +255,20 @@ export default function LegalDocumentsPrintModal({
 
     let html = '';
 
+    const repeatChunk = (chunk: string, count: number) => chunk.repeat(Math.min(10, Math.max(1, count)));
+    const getBuiltinCopies = (key: string) => {
+      const tpl = templates.find((t) => t.templateKey === key);
+      if (!tpl) return 1;
+      const entry = templateCopies[tpl.id];
+      if (tpl.repeatForSignatories && partyKey !== 'customer') {
+        return Math.min(5, Math.max(1, Number(entry?.guarantor ?? tpl.guarantorCopies ?? 1) || 1));
+      }
+      return Math.min(5, Math.max(1, Number(entry?.customer ?? tpl.customerCopies ?? 1) || 1));
+    };
+
     // 1. Page 1: File & Sale Statement (Combined on exactly ONE single A4 page)
     if ((selectedDocs.customerFile || selectedDocs.saleStatement) && !isBuiltinOverridden('customerFile')) {
-      html += `
+      const page1Html = `
         <div class="a4-container page-break">
           <!-- ملف العميل/الضامن الموحد -->
           <div class="title-box" style="margin-bottom: 12px;">
@@ -315,11 +334,12 @@ export default function LegalDocumentsPrintModal({
           </div>
         </div>
       `;
+      html += repeatChunk(page1Html, getBuiltinCopies('customerFile'));
     }
 
     // 2. Page 2: Trust Receipt
     if (selectedDocs.trustReceipt && !isBuiltinOverridden('trustReceipt')) {
-      html += `
+      const page2Html = `
         <div class="a4-container page-break">
           <div class="title-box">
             <span class="title-text">ايصال استلام نقدية على سبيل الامانه</span>
@@ -343,11 +363,12 @@ export default function LegalDocumentsPrintModal({
           </div>
         </div>
       `;
+      html += repeatChunk(page2Html, getBuiltinCopies('trustReceipt'));
     }
 
     // 3. Page 3: Receipt Acknowledgment
     if (selectedDocs.receiptAck && !isBuiltinOverridden('receiptAck')) {
-      html += `
+      const page3Html = `
         <div class="a4-container page-break">
           <div class="title-box">
             <span class="title-text">إقـــــــرار إستلام</span>
@@ -365,11 +386,12 @@ export default function LegalDocumentsPrintModal({
           </div>
         </div>
       `;
+      html += repeatChunk(page3Html, getBuiltinCopies('receiptAck'));
     }
 
     // 4. Page 4: Lawyer Representation Acknowledgment (3 boxes)
     if (selectedDocs.lawyerAck && !isBuiltinOverridden('lawyerAck')) {
-      html += `
+      const page4Html = `
         <div class="a4-container page-break">
           <!-- Box 1 -->
           <div class="lawyer-title-box">
@@ -426,6 +448,7 @@ export default function LegalDocumentsPrintModal({
           </div>
         </div>
       `;
+      html += repeatChunk(page4Html, getBuiltinCopies('lawyerAck'));
     }
 
     return html;
@@ -1055,7 +1078,7 @@ export default function LegalDocumentsPrintModal({
         return { roleLabel: 'الضامن الثاني', name: g.name, nationalId: g.nationalId || '---', phone: g.phone || '---', address: g.address || '---' };
       }
       if (partyKey === 'guarantor3' && effectiveGuarantors?.[2]) {
-        const g = customer.guarantors[2];
+        const g = effectiveGuarantors[2]!;
         return { roleLabel: 'الضامن الثالث', name: g.name, nationalId: g.nationalId || '---', phone: g.phone || '---', address: g.address || '---' };
       }
       return {
@@ -1067,6 +1090,18 @@ export default function LegalDocumentsPrintModal({
       };
     };
 
+    const getTemplateCopiesForParty = (
+      tpl: DocumentTemplate | undefined,
+      partyKey: 'customer' | 'guarantor1' | 'guarantor2' | 'guarantor3',
+    ): number => {
+      if (!tpl) return 1;
+      const entry = templateCopies[tpl.id];
+      if (tpl.repeatForSignatories && partyKey !== 'customer') {
+        return Math.min(5, Math.max(1, Number(entry?.guarantor ?? tpl.guarantorCopies ?? 1) || 1));
+      }
+      return Math.min(5, Math.max(1, Number(entry?.customer ?? tpl.customerCopies ?? 1) || 1));
+    };
+
     const customOrOverriddenTemplates = templates.filter(
       (t) => selectedTemplateIds[t.id] && (!t.isBuiltin || t.htmlContent.trim().length > 0)
     );
@@ -1075,19 +1110,24 @@ export default function LegalDocumentsPrintModal({
 
     // Print credit application first if selected and not overridden
     if (selectedDocs.creditApplication && !hasOverriddenKey('creditApplication')) {
-      printHtml += generateCreditApplicationHtml(todayDate);
+      const creditTpl = templates.find((t) => t.templateKey === 'creditApplication');
+      const copies = getTemplateCopiesForParty(creditTpl, 'customer');
+      printHtml += generateCreditApplicationHtml(todayDate).repeat(copies);
     }
 
     // Print installment statement next if selected and not overridden
     if (selectedDocs.installmentStatement && !hasOverriddenKey('installmentStatement')) {
-      printHtml += generateInstallmentStatementHtml(todayDate);
+      const stmtTpl = templates.find((t) => t.templateKey === 'installmentStatement');
+      const copies = getTemplateCopiesForParty(stmtTpl, 'customer');
+      printHtml += generateInstallmentStatementHtml(todayDate).repeat(copies);
     }
 
     if (mode === 'active') {
       // Print active party's documents
       printHtml += generateSignatoryHtml(selectedSignatory, todayDate, formattedInvoiceDate);
       for (const tpl of customOrOverriddenTemplates) {
-        printHtml += renderTemplateHtml(tpl.htmlContent, {
+        const copies = getTemplateCopiesForParty(tpl, selectedSignatory);
+        const rendered = renderTemplateHtml(tpl.htmlContent, {
           sale,
           customer,
           signatory: getSignatoryInfo(selectedSignatory),
@@ -1099,6 +1139,7 @@ export default function LegalDocumentsPrintModal({
           amountInWords,
           todayDate,
         });
+        printHtml += rendered.repeat(copies);
       }
     } else {
       // Print Customer AND all active Guarantors documents sequentially
@@ -1113,7 +1154,8 @@ export default function LegalDocumentsPrintModal({
           ? ['customer', ...activeGuarantors.map((g) => g.key as any)]
           : ['customer'];
         for (const pKey of partiesToPrint) {
-          printHtml += renderTemplateHtml(tpl.htmlContent, {
+          const copies = getTemplateCopiesForParty(tpl, pKey);
+          const rendered = renderTemplateHtml(tpl.htmlContent, {
             sale,
             customer,
             signatory: getSignatoryInfo(pKey),
@@ -1125,6 +1167,7 @@ export default function LegalDocumentsPrintModal({
             amountInWords,
             todayDate,
           });
+          printHtml += rendered.repeat(copies);
         }
       }
     }
@@ -1224,37 +1267,109 @@ export default function LegalDocumentsPrintModal({
                   tpl.templateKey === 'customerFile' && selectedSignatory !== 'customer'
                     ? `ملف ${selectedSignatory === 'guarantor1' ? 'الضامن الأول' : selectedSignatory === 'guarantor2' ? 'الضامن الثاني' : 'الضامن الثالث'} وبيان بيع السلعة`
                     : tpl.name;
+                const copySlot: 'customer' | 'guarantor' =
+                  tpl.repeatForSignatories && selectedSignatory !== 'customer' ? 'guarantor' : 'customer';
+                const currentCopies = Math.min(
+                  5,
+                  Math.max(
+                    1,
+                    Number(
+                      templateCopies[tpl.id]?.[copySlot] ??
+                        (copySlot === 'guarantor' ? tpl.guarantorCopies : tpl.customerCopies) ??
+                        1,
+                    ) || 1,
+                  ),
+                );
+                const adjustCopies = (delta: -1 | 1) => {
+                  const next = Math.min(5, Math.max(1, currentCopies + delta));
+                  setTemplateCopies((prev) => ({
+                    ...prev,
+                    [tpl.id]: {
+                      customer: prev[tpl.id]?.customer ?? Math.max(1, Number(tpl.customerCopies ?? 1)),
+                      guarantor: prev[tpl.id]?.guarantor ?? Math.max(1, Number(tpl.guarantorCopies ?? 1)),
+                      [copySlot]: next,
+                    },
+                  }));
+                };
                 return (
-                  <label key={tpl.id} className="flex items-center gap-3 cursor-pointer group py-1 text-sm text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setSelectedTemplateIds((prev) => ({ ...prev, [tpl.id]: checked }));
-                        if (tpl.templateKey === 'creditApplication') {
-                          setSelectedDocs((prev) => ({ ...prev, creditApplication: checked }));
-                        } else if (tpl.templateKey === 'installmentStatement') {
-                          setSelectedDocs((prev) => ({ ...prev, installmentStatement: checked }));
-                        } else if (tpl.templateKey === 'customerFile') {
-                          setSelectedDocs((prev) => ({ ...prev, customerFile: checked, saleStatement: checked }));
-                        } else if (tpl.templateKey === 'trustReceipt') {
-                          setSelectedDocs((prev) => ({ ...prev, trustReceipt: checked }));
-                        } else if (tpl.templateKey === 'receiptAck') {
-                          setSelectedDocs((prev) => ({ ...prev, receiptAck: checked }));
-                        } else if (tpl.templateKey === 'lawyerAck') {
-                          setSelectedDocs((prev) => ({ ...prev, lawyerAck: checked }));
+                  <div key={tpl.id} className="flex items-center justify-between gap-2 py-1 text-sm text-slate-200">
+                    <label className="flex items-center gap-2.5 cursor-pointer group min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelectedTemplateIds((prev) => ({ ...prev, [tpl.id]: checked }));
+                          if (tpl.templateKey === 'creditApplication') {
+                            setSelectedDocs((prev) => ({ ...prev, creditApplication: checked }));
+                          } else if (tpl.templateKey === 'installmentStatement') {
+                            setSelectedDocs((prev) => ({ ...prev, installmentStatement: checked }));
+                          } else if (tpl.templateKey === 'customerFile') {
+                            setSelectedDocs((prev) => ({ ...prev, customerFile: checked, saleStatement: checked }));
+                          } else if (tpl.templateKey === 'trustReceipt') {
+                            setSelectedDocs((prev) => ({ ...prev, trustReceipt: checked }));
+                          } else if (tpl.templateKey === 'receiptAck') {
+                            setSelectedDocs((prev) => ({ ...prev, receiptAck: checked }));
+                          } else if (tpl.templateKey === 'lawyerAck') {
+                            setSelectedDocs((prev) => ({ ...prev, lawyerAck: checked }));
+                          }
+                        }}
+                        className="rounded border-slate-700 bg-slate-800 text-sky-500 focus:ring-sky-500 w-4 h-4 shrink-0"
+                      />
+                      <span className="truncate">{labelText}</span>
+                      {!tpl.isBuiltin && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                          مخصص
+                        </span>
+                      )}
+                    </label>
+
+                    {/* Quick per-document copy stepper (×1 / ×2 / ×3 ...) */}
+                    {isChecked && (
+                      <div
+                        className={`inline-flex items-center gap-1 rounded-lg border px-1 py-0.5 shrink-0 ${
+                          currentCopies > 1
+                            ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                            : 'bg-slate-800/80 border-slate-700 text-slate-300'
+                        }`}
+                        title={
+                          tpl.repeatForSignatories
+                            ? copySlot === 'guarantor'
+                              ? 'عدد نسخ هذا المستند للضامن في هذه الطباعة'
+                              : 'عدد نسخ هذا المستند للعميل في هذه الطباعة'
+                            : 'عدد نسخ هذا المستند في هذه الطباعة'
                         }
-                      }}
-                      className="rounded border-slate-700 bg-slate-800 text-sky-500 focus:ring-sky-500 w-4 h-4"
-                    />
-                    <span className="truncate">{labelText}</span>
-                    {!tpl.isBuiltin && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                        مخصص
-                      </span>
+                      >
+                        <button
+                          type="button"
+                          disabled={currentCopies <= 1}
+                          onClick={() => adjustCopies(-1)}
+                          className="w-5 h-5 rounded hover:bg-slate-700/80 disabled:opacity-30 inline-flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label="تقليل النسخ"
+                        >
+                          <Minus size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustCopies(currentCopies >= 2 ? -1 : 1)}
+                          className="min-w-[24px] text-center text-[11px] font-black cursor-pointer"
+                          dir="ltr"
+                          title="اضغط للتبديل السريع بين نسخة ونسختين"
+                        >
+                          ×{currentCopies}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={currentCopies >= 5}
+                          onClick={() => adjustCopies(1)}
+                          className="w-5 h-5 rounded hover:bg-slate-700/80 disabled:opacity-30 inline-flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label="زيادة النسخ"
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
                     )}
-                  </label>
+                  </div>
                 );
               })}
             </div>

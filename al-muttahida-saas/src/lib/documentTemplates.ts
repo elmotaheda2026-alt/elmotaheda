@@ -25,6 +25,8 @@ export interface DocumentTemplate {
   isActive: boolean;
   defaultChecked: boolean;
   repeatForSignatories: boolean;
+  customerCopies?: number;
+  guarantorCopies?: number;
   sortOrder: number;
   createdAt?: string;
   updatedAt?: string;
@@ -67,6 +69,8 @@ export const BUILTIN_TEMPLATE_DEFAULTS: DocumentTemplate[] = [
     isActive: true,
     defaultChecked: true,
     repeatForSignatories: false,
+    customerCopies: 1,
+    guarantorCopies: 1,
     sortOrder: 1,
   },
   {
@@ -80,6 +84,8 @@ export const BUILTIN_TEMPLATE_DEFAULTS: DocumentTemplate[] = [
     isActive: true,
     defaultChecked: true,
     repeatForSignatories: false,
+    customerCopies: 1,
+    guarantorCopies: 1,
     sortOrder: 2,
   },
   {
@@ -93,6 +99,8 @@ export const BUILTIN_TEMPLATE_DEFAULTS: DocumentTemplate[] = [
     isActive: true,
     defaultChecked: true,
     repeatForSignatories: true,
+    customerCopies: 1,
+    guarantorCopies: 1,
     sortOrder: 3,
   },
   {
@@ -106,6 +114,8 @@ export const BUILTIN_TEMPLATE_DEFAULTS: DocumentTemplate[] = [
     isActive: true,
     defaultChecked: true,
     repeatForSignatories: true,
+    customerCopies: 1,
+    guarantorCopies: 1,
     sortOrder: 4,
   },
   {
@@ -119,6 +129,8 @@ export const BUILTIN_TEMPLATE_DEFAULTS: DocumentTemplate[] = [
     isActive: true,
     defaultChecked: true,
     repeatForSignatories: true,
+    customerCopies: 1,
+    guarantorCopies: 1,
     sortOrder: 5,
   },
   {
@@ -132,6 +144,8 @@ export const BUILTIN_TEMPLATE_DEFAULTS: DocumentTemplate[] = [
     isActive: true,
     defaultChecked: true,
     repeatForSignatories: true,
+    customerCopies: 1,
+    guarantorCopies: 1,
     sortOrder: 6,
   },
 ];
