@@ -497,7 +497,21 @@ router.post('/clear-data', requirePermission('settings:manage'), requireAdmin, a
       await txDb.run('DELETE FROM customers');
       await txDb.run('DELETE FROM suppliers');
       await txDb.run('DELETE FROM products');
+      await txDb.run(`
+        UPDATE settings
+        SET baseline_capital = 0,
+            starting_cash_balance = 0,
+            starting_receivables = 0,
+            starting_payables = 0,
+            starting_inventory_value = 0
+      `);
     });
+
+    try {
+      await db.run('EXEC sp_refresh_dashboard_metrics');
+    } catch {
+      // Non-fatal if cache proc not present
+    }
 
     await audit('database.clear', 'database', 'global', req.user?.name || 'system', {});
     broadcastDataChange('settings', 'clear_data');

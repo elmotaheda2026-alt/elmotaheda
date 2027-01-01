@@ -1794,11 +1794,12 @@ export async function initDb(): Promise<void> {
             CREATE UNIQUE NONCLUSTERED INDEX UX_installment_schedules_sale_month ON installment_schedules (sale_id, month_index);`,
     },
     {
-      name: 'UX_customers_phone_nonempty',
-      sql: `UPDATE customers SET phone = LTRIM(RTRIM(phone)) WHERE phone IS NOT NULL AND phone <> LTRIM(RTRIM(phone));
-            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_customers_phone_nonempty' AND object_id = OBJECT_ID('customers'))
-            AND NOT EXISTS (SELECT 1 FROM customers WHERE phone IS NOT NULL AND phone <> N'' GROUP BY phone HAVING COUNT(*) > 1)
-            CREATE UNIQUE NONCLUSTERED INDEX UX_customers_phone_nonempty ON customers (phone) WHERE phone IS NOT NULL AND phone <> N'';`,
+      name: 'IX_customers_phone',
+      sql: `IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_customers_phone_nonempty' AND object_id = OBJECT_ID('customers'))
+              DROP INDEX UX_customers_phone_nonempty ON customers;
+            UPDATE customers SET phone = LTRIM(RTRIM(phone)) WHERE phone IS NOT NULL AND phone <> LTRIM(RTRIM(phone));
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_customers_phone' AND object_id = OBJECT_ID('customers'))
+              CREATE NONCLUSTERED INDEX IX_customers_phone ON customers (phone);`,
     },
     {
       name: 'UX_customers_national_id_nonempty',

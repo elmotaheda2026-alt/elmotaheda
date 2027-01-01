@@ -758,42 +758,134 @@ export async function restoreBackupInTransaction(
   const settingsAllowedCols = await getTableColumns(trx, 'settings');
   const settingsRows = parseRows<any>(payload.data.SETTINGS).slice(0, 1);
   if (settingsRows.length > 0) {
-    const normalizedSettings = normalizeBackupRow(settingsRows[0]);
+    const normalizedSettings = {
+      id: 1,
+      company_name: 'شركة المتحدة',
+      company_address: '',
+      company_phone: '',
+      company_email: '',
+      tax_rate: 0,
+      currency: 'جنيه',
+      invoice_prefix: 'INV',
+      invoice_footer: '',
+      baseline_capital: 0,
+      starting_cash_balance: 0,
+      starting_receivables: 0,
+      starting_payables: 0,
+      starting_inventory_value: 0,
+      ...normalizeBackupRow(settingsRows[0]),
+    };
+    normalizedSettings.id = 1;
     if (await insertFilteredRow(trx, 'settings', normalizedSettings, settingsAllowedCols)) {
       restoredCounts.settings += 1;
     }
   }
 
-  const directTables: Array<[BackupKey, string]> = [
+  // Drop legacy phone unique index (shared family phones are valid) and guard against legacy duplicate national_ids
+  await new sql.Request(trx).query(`
+    IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_customers_phone_nonempty' AND object_id = OBJECT_ID('customers'))
+      DROP INDEX UX_customers_phone_nonempty ON customers;
+  `);
+
+  const rawCustomersForCheck = parseRows<any>(payload.data.CUSTOMERS);
+  const seenNids = new Set<string>();
+  let backupHasDuplicateNid = false;
+  for (const c of rawCustomersForCheck) {
+    const nid = String(c?.national_id ?? c?.nationalId ?? '').trim();
+    if (nid) {
+      if (seenNids.has(nid)) {
+        backupHasDuplicateNid = true;
+        break;
+      }
+      seenNids.add(nid);
+    }
+  }
+  if (backupHasDuplicateNid) {
+    await new sql.Request(trx).query(`
+      IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_customers_national_id_nonempty' AND object_id = OBJECT_ID('customers'))
+        DROP INDEX UX_customers_national_id_nonempty ON customers;
+    `);
+  }
+
+  // Track restored parent IDs so child tables with FK constraints never crash on legacy orphan references
+  const restoredCustomerIds = new Set<string>();
+  const restoredSupplierIds = new Set<string>();
+  const restoredProductIds = new Set<string>();
+  const restoredShareholderIds = new Set<string>();
+  const restoredSaleIds = new Set<string>();
+
+  // 1. Master & independent tables (strict parent-first order)
+  const preSaleTables: Array<[BackupKey, string]> = [
     ['CUSTOMERS', 'customers'],
     ['SUPPLIERS', 'suppliers'],
     ['PRODUCTS', 'products'],
-    ['EXPENSES', 'expenses'],
-    ['NOTIFICATIONS', 'notifications'],
     ['SALES_REPS', 'sales_reps'],
     ['SHAREHOLDERS', 'shareholders'],
-    ['SHAREHOLDER_TRANSACTIONS', 'shareholder_transactions'],
+    ['EXPENSES', 'expenses'],
+    ['NOTIFICATIONS', 'notifications'],
     ['AUDIT_LOGS', 'audit_log'],
-    ['COLLECTION_TASKS', 'collection_tasks'],
     ['COLLECTION_TASKS_ARCHIVE', 'collection_tasks_archive'],
     ['PAYMENTS_ARCHIVE', 'payments_archive'],
-    ['RESCHEDULE_REQUESTS', 'reschedule_requests'],
     ['CLOSING_PERIODS', 'closing_periods'],
     ['DOCUMENT_TEMPLATES', 'document_templates'],
-    ['LEGAL_CASES', 'legal_cases'],
     ['DELETED_SALES_ARCHIVE', 'deleted_sales_archive'],
   ];
 
-  for (const [key, table] of directTables) {
+  const seenBarcodes = new Set<string>();
+  const seenClosingKeys = new Set<string>();
+
+  for (const [key, table] of preSaleTables) {
     step(table);
     restoredCounts[table] = 0;
     const allowedColumns = await getTableColumns(trx, table);
     const rows = parseRows<any>(payload.data[key]);
     for (const rawRow of rows) {
       const normalized = normalizeBackupRow(rawRow);
+      if (table === 'customers') {
+        if (typeof normalized.phone === 'string') normalized.phone = normalized.phone.trim();
+        if (typeof normalized.national_id === 'string') normalized.national_id = normalized.national_id.trim();
+      } else if (table === 'products') {
+        if (normalized.quantity !== undefined && Number(normalized.quantity) < 0) normalized.quantity = 0;
+        if (normalized.purchase_price !== undefined && Number(normalized.purchase_price) < 0) normalized.purchase_price = 0;
+        if (normalized.sale_price !== undefined && Number(normalized.sale_price) < 0) normalized.sale_price = 0;
+        if (normalized.barcode !== undefined && normalized.barcode !== null) {
+          const bc = String(normalized.barcode).trim();
+          if (!bc || seenBarcodes.has(bc)) {
+            normalized.barcode = null;
+          } else {
+            normalized.barcode = bc;
+            seenBarcodes.add(bc);
+          }
+        }
+      } else if (table === 'shareholders') {
+        if (normalized.capital !== undefined && Number(normalized.capital) < 0) normalized.capital = 0;
+      } else if (table === 'expenses') {
+        if (Number(normalized.amount || 0) <= 0) continue;
+      } else if (table === 'closing_periods') {
+        const pKey = `${String(normalized.period_type || '').trim()}|${String(normalized.period_date || '').trim()}`;
+        if (seenClosingKeys.has(pKey)) continue;
+        seenClosingKeys.add(pKey);
+      }
       if (await insertFilteredRow(trx, table, normalized, allowedColumns)) {
         restoredCounts[table] += 1;
+        if (table === 'customers' && normalized.id) restoredCustomerIds.add(String(normalized.id));
+        if (table === 'suppliers' && normalized.id) restoredSupplierIds.add(String(normalized.id));
+        if (table === 'products' && normalized.id) restoredProductIds.add(String(normalized.id));
+        if (table === 'shareholders' && normalized.id) restoredShareholderIds.add(String(normalized.id));
       }
+    }
+  }
+
+  step('shareholder_transactions');
+  restoredCounts.shareholder_transactions = 0;
+  const shareholderTxCols = await getTableColumns(trx, 'shareholder_transactions');
+  for (const rawRow of parseRows<any>(payload.data.SHAREHOLDER_TRANSACTIONS)) {
+    const normalized = normalizeBackupRow(rawRow);
+    if (normalized.shareholder_id && !restoredShareholderIds.has(String(normalized.shareholder_id))) {
+      continue;
+    }
+    if (await insertFilteredRow(trx, 'shareholder_transactions', normalized, shareholderTxCols)) {
+      restoredCounts.shareholder_transactions += 1;
     }
   }
 
@@ -807,26 +899,53 @@ export async function restoreBackupInTransaction(
   const sales = parseRows<any>(payload.data.SALES);
   for (const originalSale of sales) {
     const sale = filterRowColumns(normalizeBackupRow(originalSale), salesColumns);
+    if (sale.total !== undefined && Number(sale.total) < 0) sale.total = 0;
+    if (sale.paid !== undefined && Number(sale.paid) < 0) sale.paid = 0;
+    if (sale.remaining !== undefined && Number(sale.remaining) < 0) sale.remaining = 0;
+    if (sale.customer_id && !restoredCustomerIds.has(String(sale.customer_id))) {
+      continue;
+    }
     if (await insertFilteredRow(trx, 'sales', sale, salesColumns)) {
       restoredCounts.sales += 1;
+      if (sale.id) restoredSaleIds.add(String(sale.id));
     }
 
     if (Array.isArray(originalSale.items)) {
       step('sale_items');
       for (const item of originalSale.items) {
+        const rawProdId = String(item.product_id || item.productId || '').trim() || `legacy_prod_${uid().slice(0, 8)}`;
+        if (!restoredProductIds.has(rawProdId)) {
+          const stubProd = {
+            id: rawProdId,
+            name: String(item.product_name || item.productName || 'صنف مؤرشف'),
+            category: 'عام',
+            barcode: null,
+            purchase_price: Math.max(0, Number(item.unit_cost ?? item.unitCost ?? item.unit_price ?? item.unitPrice ?? 0)),
+            sale_price: Math.max(0, Number(item.unit_price ?? item.unitPrice ?? 0)),
+            quantity: 0,
+            min_quantity: 0,
+            fulfillment_type: 'on_demand',
+            created_at: sale.created_at || new Date().toISOString(),
+            updated_at: sale.created_at || new Date().toISOString(),
+          };
+          const productCols = await getTableColumns(trx, 'products');
+          if (await insertFilteredRow(trx, 'products', stubProd, productCols)) {
+            restoredProductIds.add(rawProdId);
+          }
+        }
         const normalizedItem = normalizeBackupRow({
           ...item,
           id: item.id || uid(),
           sale_id: sale.id,
-          product_id: item.product_id || item.productId || '',
+          product_id: rawProdId,
           product_name: item.product_name || item.productName || '',
           barcode: item.barcode ?? null,
-          quantity: Number(item.quantity || 0),
-          unit_price: Number(item.unit_price ?? item.unitPrice ?? 0),
-          unit_cost: Number(item.unit_cost ?? item.unitCost ?? 0),
-          discount: Number(item.discount || 0),
-          tax: Number(item.tax || 0),
-          total: Number(item.total || 0),
+          quantity: Math.max(0, Number(item.quantity || 0)),
+          unit_price: Math.max(0, Number(item.unit_price ?? item.unitPrice ?? 0)),
+          unit_cost: Math.max(0, Number(item.unit_cost ?? item.unitCost ?? 0)),
+          discount: Math.max(0, Number(item.discount || 0)),
+          tax: Math.max(0, Number(item.tax || 0)),
+          total: Math.max(0, Number(item.total || 0)),
           fulfillment_type: item.fulfillment_type ?? item.fulfillmentType ?? 'on_demand',
         });
         if (await insertFilteredRow(trx, 'sale_items', normalizedItem, saleItemColumns)) {
@@ -839,15 +958,19 @@ export async function restoreBackupInTransaction(
     const schedules = rawSchedules.length > 0 ? rawSchedules : buildFallbackSchedulesForSale(sale);
     if (schedules.length > 0) {
       step('installment_schedules');
+      const seenMonthIdx = new Set<number>();
       for (const schedule of schedules) {
+        const mIdx = Number(schedule.month_index ?? schedule.monthIndex ?? 0);
+        if (seenMonthIdx.has(mIdx)) continue;
+        seenMonthIdx.add(mIdx);
         const normalizedSchedule = normalizeBackupRow({
           ...schedule,
           id: schedule.id || uid(),
           sale_id: sale.id,
-          month_index: Number(schedule.month_index ?? schedule.monthIndex ?? 0),
+          month_index: mIdx,
           due_date: schedule.due_date ?? schedule.dueDate ?? sale.date,
-          amount: Number(schedule.amount || 0),
-          paid_amount: Number(schedule.paid_amount ?? schedule.paidAmount ?? 0),
+          amount: Math.max(0, Number(schedule.amount || 0)),
+          paid_amount: Math.max(0, Number(schedule.paid_amount ?? schedule.paidAmount ?? 0)),
           status: schedule.status || 'unpaid',
           paid_at: schedule.paid_at ?? schedule.paidAt ?? null,
           deferred: schedule.deferred === true || schedule.deferred === 1 ? 1 : 0,
@@ -867,6 +990,7 @@ export async function restoreBackupInTransaction(
   const rawSaleGuarantors = parseRows<any>(payload.data.SALE_GUARANTORS);
   for (const rawGuarantor of rawSaleGuarantors) {
     const normalized = normalizeBackupRow(rawGuarantor);
+    if (normalized.sale_id && !restoredSaleIds.has(String(normalized.sale_id))) continue;
     if (await insertFilteredRow(trx, 'sale_guarantors', normalized, saleGuarantorColumns)) {
       restoredCounts.sale_guarantors += 1;
     }
@@ -880,6 +1004,12 @@ export async function restoreBackupInTransaction(
   const purchases = parseRows<any>(payload.data.PURCHASES);
   for (const originalPurchase of purchases) {
     const purchase = filterRowColumns(normalizeBackupRow(originalPurchase), purchaseColumns);
+    if (purchase.total !== undefined && Number(purchase.total) < 0) purchase.total = 0;
+    if (purchase.paid !== undefined && Number(purchase.paid) < 0) purchase.paid = 0;
+    if (purchase.remaining !== undefined && Number(purchase.remaining) < 0) purchase.remaining = 0;
+    if (purchase.supplier_id && !restoredSupplierIds.has(String(purchase.supplier_id))) {
+      continue;
+    }
     if (await insertFilteredRow(trx, 'purchases', purchase, purchaseColumns)) {
       restoredCounts.purchases += 1;
     }
@@ -887,18 +1017,38 @@ export async function restoreBackupInTransaction(
     if (Array.isArray(originalPurchase.items)) {
       step('purchase_items');
       for (const item of originalPurchase.items) {
+        const rawProdId = String(item.product_id || item.productId || '').trim() || `legacy_prod_${uid().slice(0, 8)}`;
+        if (!restoredProductIds.has(rawProdId)) {
+          const stubProd = {
+            id: rawProdId,
+            name: String(item.product_name || item.productName || 'صنف مؤرشف'),
+            category: 'عام',
+            barcode: null,
+            purchase_price: Math.max(0, Number(item.unit_price ?? item.unitPrice ?? 0)),
+            sale_price: Math.max(0, Number(item.unit_price ?? item.unitPrice ?? 0)),
+            quantity: 0,
+            min_quantity: 0,
+            fulfillment_type: 'on_demand',
+            created_at: purchase.created_at || new Date().toISOString(),
+            updated_at: purchase.created_at || new Date().toISOString(),
+          };
+          const productCols = await getTableColumns(trx, 'products');
+          if (await insertFilteredRow(trx, 'products', stubProd, productCols)) {
+            restoredProductIds.add(rawProdId);
+          }
+        }
         const normalizedItem = normalizeBackupRow({
           ...item,
           id: item.id || uid(),
           purchase_id: purchase.id,
-          product_id: item.product_id || item.productId || '',
+          product_id: rawProdId,
           product_name: item.product_name || item.productName || '',
           barcode: item.barcode ?? null,
-          quantity: Number(item.quantity || 0),
-          unit_price: Number(item.unit_price ?? item.unitPrice ?? 0),
-          discount: Number(item.discount || 0),
-          tax: Number(item.tax || 0),
-          total: Number(item.total || 0),
+          quantity: Math.max(0, Number(item.quantity || 0)),
+          unit_price: Math.max(0, Number(item.unit_price ?? item.unitPrice ?? 0)),
+          discount: Math.max(0, Number(item.discount || 0)),
+          tax: Math.max(0, Number(item.tax || 0)),
+          total: Math.max(0, Number(item.total || 0)),
         });
         if (await insertFilteredRow(trx, 'purchase_items', normalizedItem, purchaseItemColumns)) {
           restoredCounts.purchase_items += 1;
@@ -907,17 +1057,65 @@ export async function restoreBackupInTransaction(
     }
   }
 
-  // Insert payments after sales & customers to satisfy FK_payments_sales and FK_payments_customers
+  // Child tables that depend on sales & customers (must be inserted AFTER sales & customers!)
+  step('collection_tasks');
+  restoredCounts.collection_tasks = 0;
+  const collectionTaskCols = await getTableColumns(trx, 'collection_tasks');
+  for (const rawRow of parseRows<any>(payload.data.COLLECTION_TASKS)) {
+    const normalized = normalizeBackupRow(rawRow);
+    if (normalized.sale_id && !restoredSaleIds.has(String(normalized.sale_id))) continue;
+    if (normalized.customer_id && !restoredCustomerIds.has(String(normalized.customer_id))) continue;
+    if (await insertFilteredRow(trx, 'collection_tasks', normalized, collectionTaskCols)) {
+      restoredCounts.collection_tasks += 1;
+    }
+  }
+
+  step('reschedule_requests');
+  restoredCounts.reschedule_requests = 0;
+  const rescheduleReqCols = await getTableColumns(trx, 'reschedule_requests');
+  for (const rawRow of parseRows<any>(payload.data.RESCHEDULE_REQUESTS)) {
+    const normalized = normalizeBackupRow(rawRow);
+    if (normalized.sale_id && !restoredSaleIds.has(String(normalized.sale_id))) continue;
+    if (normalized.customer_id && !restoredCustomerIds.has(String(normalized.customer_id))) continue;
+    if (await insertFilteredRow(trx, 'reschedule_requests', normalized, rescheduleReqCols)) {
+      restoredCounts.reschedule_requests += 1;
+    }
+  }
+
+  step('legal_cases');
+  restoredCounts.legal_cases = 0;
+  const legalCaseCols = await getTableColumns(trx, 'legal_cases');
+  for (const rawRow of parseRows<any>(payload.data.LEGAL_CASES)) {
+    const normalized = normalizeBackupRow(rawRow);
+    if (normalized.customer_id && !restoredCustomerIds.has(String(normalized.customer_id))) {
+      normalized.customer_id = null;
+    }
+    if (await insertFilteredRow(trx, 'legal_cases', normalized, legalCaseCols)) {
+      restoredCounts.legal_cases += 1;
+    }
+  }
+
+  // Insert payments after sales, customers & suppliers to satisfy all FK_payments_* constraints
   step('payments');
   restoredCounts.payments = 0;
   const paymentColumns = await getTableColumns(trx, 'payments');
   const paymentRows = parseRows<any>(payload.data.PAYMENTS);
   for (const rawRow of paymentRows) {
     const normalized = normalizeBackupRow(rawRow);
+    if (normalized.amount !== undefined && Number(normalized.amount) < 0) normalized.amount = Math.abs(Number(normalized.amount));
     for (const nullableCol of ['sale_id', 'customer_id', 'supplier_id', 'installment_id']) {
       if (normalized[nullableCol] === '') {
         normalized[nullableCol] = null;
       }
+    }
+    if (normalized.sale_id && !restoredSaleIds.has(String(normalized.sale_id))) {
+      normalized.sale_id = null;
+    }
+    if (normalized.customer_id && !restoredCustomerIds.has(String(normalized.customer_id))) {
+      normalized.customer_id = null;
+    }
+    if (normalized.supplier_id && !restoredSupplierIds.has(String(normalized.supplier_id))) {
+      normalized.supplier_id = null;
     }
     if (await insertFilteredRow(trx, 'payments', normalized, paymentColumns)) {
       restoredCounts.payments += 1;

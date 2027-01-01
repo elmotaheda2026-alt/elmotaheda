@@ -366,6 +366,25 @@ export async function clearAllData(adminPassword = ''): Promise<void> {
   setStorage(DB_KEYS.SALES_REPS, []);
   setStorage(DB_KEYS.SHAREHOLDERS, []);
   setStorage(DB_KEYS.SHAREHOLDER_TRANSACTIONS, []);
+  try {
+    const rawSettings = localStorage.getItem(DB_KEYS.SETTINGS);
+    if (rawSettings) {
+      const parsed = JSON.parse(rawSettings);
+      localStorage.setItem(
+        DB_KEYS.SETTINGS,
+        JSON.stringify({
+          ...parsed,
+          baselineCapital: 0,
+          startingCashBalance: 0,
+          startingReceivables: 0,
+          startingPayables: 0,
+          startingInventoryValue: 0,
+        }),
+      );
+    }
+  } catch {
+    // ignore malformed local settings
+  }
   localStorage.setItem(DB_KEYS.INVOICE_COUNTER, '1000');
   console.log('تم حذف جميع البيانات الافتراضية بنجاح');
 }
