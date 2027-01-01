@@ -57,6 +57,12 @@ import {
 } from '../lib/apiClient';
 import { hasPermission, isAdmin } from '../lib/permissions';
 import { scanLanForServer } from '../lib/lanDiscovery';
+import {
+  buildWin7MirrorSetupBat,
+  generateSafeDeviceId,
+  isSafeWinBackupPath,
+  normalizeServerUrl,
+} from '../lib/win7MirrorScript';
 import { applyUiZoom, DEFAULT_UI_ZOOM, getSavedUiZoom, MAX_UI_ZOOM, MIN_UI_ZOOM, UI_ZOOM_STEP } from '../lib/uiZoom';
 import DocumentTemplatesManager from '../components/DocumentTemplatesManager';
 import WhatsappControlCenter from '../components/WhatsappControlCenter';
@@ -293,6 +299,18 @@ export default function Settings() {
   const [mirrorRevoking, setMirrorRevoking] = useState(false);
   const [mirrorPulling, setMirrorPulling] = useState(false);
   const [mirrorStatusMsg, setMirrorStatusMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [win7DeviceName, setWin7DeviceName] = useState('Win7-Client');
+  const [win7ServerUrl, setWin7ServerUrl] = useState(() => {
+    if (typeof window !== 'undefined' && /^https?:/i.test(window.location.protocol) && !isLoopbackUrl(window.location.origin)) {
+      return window.location.origin;
+    }
+    const base = getServerApiUrl();
+    return base && !isLoopbackUrl(base) ? base : 'http://192.168.1.9:4000';
+  });
+  const [win7DestPath, setWin7DestPath] = useState('D:\\AlMuttahida_Backups');
+  const [win7RetentionDays, setWin7RetentionDays] = useState(30);
+  const [win7Generating, setWin7Generating] = useState(false);
+  const [win7Generated, setWin7Generated] = useState(false);
   const [obCollapsed, setObCollapsed] = useState<boolean>(() => localStorage.getItem('almuttahida_ob_collapsed') === '1');
   const [autoBackupCollapsed, setAutoBackupCollapsed] = useState<boolean>(() => localStorage.getItem('almuttahida_autobackup_collapsed') === '1');
   const [manualBackupRunning, setManualBackupRunning] = useState(false);
@@ -495,6 +513,86 @@ export default function Settings() {
       setMirrorStatusMsg({ type: 'error', text: err?.message || 'فشل سحب النسخة الاحتياطية.' });
     } finally {
       setMirrorPulling(false);
+    }
+  };
+
+  const handleGenerateWin7MirrorScript = async () => {
+    const cleanName = win7DeviceName.trim();
+    if (!cleanName) {
+      setMirrorStatusMsg({ type: 'error', text: 'اكتب اسم الجهاز الفرعي أولاً (مثال: Win7-Client).' });
+      return;
+    }
+    const normalizedUrl = normalizeServerUrl(win7ServerUrl);
+    if (!normalizedUrl) {
+      setMirrorStatusMsg({ type: 'error', text: 'عنوان السيرفر غير صالح. مثال: http://192.168.1.9:4000' });
+      return;
+    }
+    if (isLoopbackUrl(normalizedUrl)) {
+      setMirrorStatusMsg({
+        type: 'error',
+        text: 'لا تستخدم localhost أو 127.0.0.1 هنا — اكتب IP السيرفر على الشبكة (مثال: http://192.168.1.9:4000).',
+      });
+      return;
+    }
+    const cleanDest = win7DestPath.trim().replace(/[\\/]+$/, '');
+    if (!isSafeWinBackupPath(cleanDest)) {
+      setMirrorStatusMsg({
+        type: 'error',
+        text: 'مسار مجلد الحفظ غير صالح أو غير مسموح به. مثال: D:\\AlMuttahida_Backups أو E:\\AlMuttahida_Backups',
+      });
+      return;
+    }
+    const safeRetention = Math.max(1, Math.min(365, Number(win7RetentionDays) || 30));
+
+    const existing = autoBackupConfig.trustedBackupDevice;
+    if (existing) {
+      const confirmed = await confirmDialog({
+        title: 'استبدال جهاز النسخ الموثوق؟',
+        message: `الجهاز المعتمد حالياً هو "${existing.deviceName}". إنشاء ملف تفعيل جديد باسم "${cleanName}" سيلغي اعتماد الجهاز السابق فوراً.`,
+        confirmText: 'اعتماد وتحميل الملف',
+        type: 'warning',
+      });
+      if (!confirmed) return;
+    }
+
+    try {
+      setWin7Generating(true);
+      setWin7Generated(false);
+      setMirrorStatusMsg(null);
+      const deviceId = generateSafeDeviceId();
+      const res = await api.authorizeBackupDevice({
+        deviceId,
+        deviceName: cleanName,
+      });
+      const script = buildWin7MirrorSetupBat({
+        serverUrl: normalizedUrl,
+        deviceId,
+        deviceName: cleanName,
+        mirrorToken: res.mirrorToken,
+        destinationPath: cleanDest,
+        retentionDays: safeRetention,
+      });
+
+      const blob = new Blob([script.content], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = script.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+      setAutoBackupConfig((prev) => ({ ...prev, trustedBackupDevice: res.trustedBackupDevice || null }));
+      setWin7Generated(true);
+      setMirrorStatusMsg({
+        type: 'success',
+        text: `تم اعتماد "${cleanName}" وتحميل ملف ${script.fileName}. شغّله مرتين بالماوس على جهاز ويندوز 7 لإكمال التفعيل.`,
+      });
+    } catch (err: any) {
+      setMirrorStatusMsg({ type: 'error', text: err?.message || 'تعذر إنشاء ملف التفعيل لجهاز ويندوز 7.' });
+    } finally {
+      setWin7Generating(false);
     }
   };
 
@@ -2272,8 +2370,98 @@ export default function Settings() {
                       )}
                     </div>
                   ) : (
-                    <div className="text-xs text-slate-500 bg-slate-50/60 border border-dashed border-slate-200 rounded-lg p-3">
-                      لإعداد أو اعتماد الجهاز الفرعي الموثوق وتحديد مجلد الحفظ المحلي الخاص به، افتح صفحة <strong>الإعدادات ← النسخ الاحتياطي</strong> من تطبيق سطح المكتب على الجهاز الفرعي نفسه.
+                    <div className="space-y-4 bg-slate-50/70 border border-slate-200 rounded-lg p-4">
+                      <div className="space-y-1">
+                        <h5 className="text-xs font-bold text-slate-800">
+                          إعداد السحب التلقائي لجهاز ويندوز 7 (أو جهاز يعمل من متصفح كروم)
+                        </h5>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          بما أن المتصفح لا يمكنه الحفظ تلقائياً في مجلدات الجهاز، يمكنك توليد ملف تفعيل واحد (<span className="font-mono font-bold text-slate-700">setup-win7-backup-mirror.bat</span>) يضيف مهمة في الويندوز تسحب آخر نسخة SQL من السيرفر كل 30 دقيقة في الخلفية تلقائياً بدون فتح كروم أو تثبيت EXE.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">اسم الجهاز الفرعي</label>
+                          <input
+                            type="text"
+                            value={win7DeviceName}
+                            onChange={(e) => setWin7DeviceName(e.target.value)}
+                            placeholder="Win7-Client"
+                            className="input-ui w-full text-xs font-mono"
+                            dir="ltr"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">عنوان السيرفر على الشبكة</label>
+                          <input
+                            type="text"
+                            value={win7ServerUrl}
+                            onChange={(e) => setWin7ServerUrl(e.target.value)}
+                            placeholder="http://192.168.1.9:4000"
+                            className="input-ui w-full text-xs font-mono"
+                            dir="ltr"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">مسار مجلد الحفظ على جهاز ويندوز 7</label>
+                          <input
+                            type="text"
+                            value={win7DestPath}
+                            onChange={(e) => setWin7DestPath(e.target.value)}
+                            placeholder="D:\AlMuttahida_Backups"
+                            className="input-ui w-full text-xs font-mono"
+                            dir="ltr"
+                          />
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            تأكد أن القرص (مثل <span className="font-mono">D:\</span> أو <span className="font-mono">E:\</span>) موجود فعلاً على جهاز ويندوز 7.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">عدد النسخ المحتفظ بها</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="365"
+                            value={win7RetentionDays}
+                            onChange={(e) =>
+                              setWin7RetentionDays(Math.max(1, Math.min(365, Number(e.target.value) || 30)))
+                            }
+                            className="input-ui w-full text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleGenerateWin7MirrorScript()}
+                          disabled={win7Generating}
+                          className="flex items-center gap-1.5 bg-[#1e40af] text-white px-4 py-2 rounded-lg hover:bg-[#1d4ed8] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Download size={14} />
+                          {win7Generating ? 'جاري التوليد...' : 'اعتماد هذا الجهاز وتحميل ملف التفعيل (.bat)'}
+                        </button>
+                      </div>
+
+                      {win7Generated && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-[11px] text-amber-900 space-y-1 leading-relaxed">
+                          <p className="font-bold">خطوات التفعيل على جهاز ويندوز 7:</p>
+                          <p>1. شغّل ملف <span className="font-mono font-bold">setup-win7-backup-mirror.bat</span> مرتين بالماوس على جهاز ويندوز 7.</p>
+                          <p>2. انتظر ظهور <span className="font-mono font-bold">[OK]</span> — سيُنشئ مهمة مجدولة تسحب آخر نسخة كل 30 دقيقة في الخلفية.</p>
+                          <p>3. بعد التأكد من نجاح السحب، <strong>احذف ملف <span className="font-mono">.bat</span> من مجلد التنزيلات (Downloads)</strong> لحماية رمز الاعتماد.</p>
+                          <p className="text-amber-800/80 pt-0.5">
+                            لإيقاف المهمة لاحقاً على جهاز ويندوز 7: <span className="font-mono" dir="ltr">schtasks /Delete /TN &quot;AlMuttahidaBackupMirror&quot; /F</span>
+                          </p>
+                        </div>
+                      )}
+
+                      <p className="text-[11px] text-slate-400 border-t border-slate-200 pt-2">
+                        ملاحظة: لو الجهاز الفرعي يعمل بنظام ويندوز 10 أو 11، يمكنك فتح هذه الصفحة من تطبيق سطح المكتب (EXE) مباشرة بدون ملف تفعيل.
+                      </p>
                     </div>
                   )}
 
