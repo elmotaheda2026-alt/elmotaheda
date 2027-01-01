@@ -1241,6 +1241,11 @@ export async function initDb(): Promise<void> {
         ON installment_schedules (due_date, status, sale_id)
         INCLUDE (month_index, amount, paid_amount, paid_at);
 
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_installment_schedules_sale_status_paid' AND object_id = OBJECT_ID('installment_schedules'))
+        CREATE NONCLUSTERED INDEX IX_installment_schedules_sale_status_paid
+        ON installment_schedules (sale_id, status)
+        INCLUDE (paid_at, due_date, amount, paid_amount);
+
       IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_sales_collection_filters' AND object_id = OBJECT_ID('sales'))
         CREATE NONCLUSTERED INDEX IX_sales_collection_filters
         ON sales (status, sales_rep_id, customer_id, created_at)

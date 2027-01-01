@@ -64,137 +64,213 @@ export async function getCollectionDues(params: {
   // includeOverdue only applies to unpaid/open installments
   const includeOverdue = Boolean(params.includeOverdue) && !params.strictDate && statusFilter !== 'paid';
 
-  const whereParts: string[] = [];
-  const args: any[] = [];
+  const useActualPeriodPayments = statusFilter === 'paid' && dateBasis === 'actual_payment' && Boolean(from || to);
 
-  // 1. Status Filtering
-  if (statusFilter === 'unpaid') {
-    whereParts.push("status NOT IN ('paid', 'settled_early')");
-    whereParts.push('remaining_amount >= 1.0');
-  } else if (statusFilter === 'paid') {
-    whereParts.push("(paid_amount > 0.01 OR status IN ('paid', 'partial', 'settled_early') OR remaining_amount < 1.0)");
-  }
-  // If 'all', do not constrain status
-
-  // 2. Search & Rep & Legal Filtering
-  if (search) {
-    whereParts.push(
-      "(customer_name LIKE ? OR invoice_number LIKE ? OR customer_phone LIKE ? OR customer_address LIKE ? OR COALESCE(customer_national_id, N'') LIKE ? OR COALESCE(guarantors, N'') LIKE ?)"
-    );
-    args.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
-  }
+  // Build early-pushed predicates for Branch 1 (explicit installment_schedules)
+  // so SQL Server filters rows BEFORE joining customers/NVARCHAR(MAX) guarantors and sorting.
+  const b1Where: string[] = ["s.status NOT IN ('cancelled', 'settled_early')"];
+  const b1Args: any[] = [];
 
   if (salesRepId && salesRepId !== 'all') {
-    whereParts.push('sales_rep_id = ?');
-    args.push(salesRepId);
+    b1Where.push('s.sales_rep_id = ?');
+    b1Args.push(salesRepId);
   }
-
   if (hideSued) {
-    whereParts.push('ISNULL(is_sued, 0) = 0');
+    b1Where.push('ISNULL(c.is_sued, 0) = 0');
+  }
+  if (search) {
+    b1Where.push(
+      "(s.customer_name LIKE ? OR s.invoice_number LIKE ? OR c.phone LIKE ? OR c.address LIKE ? OR COALESCE(c.national_id, N'') LIKE ? OR COALESCE(c.guarantors, N'') LIKE ?)"
+    );
+    b1Args.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
 
-  // 3. Date Filtering Logic
   if (statusFilter === 'unpaid') {
+    b1Where.push("sch.status NOT IN ('paid', 'settled_early')");
+    b1Where.push('(sch.amount - sch.paid_amount) >= 1.0');
     if (includeOverdue) {
       if (to) {
-        whereParts.push('(parsed_due_date IS NULL OR parsed_due_date <= ?)');
-        args.push(to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) IS NULL OR TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(to);
       }
     } else {
       if (from && to) {
-        whereParts.push('(parsed_due_date >= ? AND parsed_due_date <= ?)');
-        args.push(from, to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?) AND TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(from, to);
       } else if (from) {
-        whereParts.push('(parsed_due_date >= ?)');
-        args.push(from);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?))');
+        b1Args.push(from);
       } else if (to) {
-        whereParts.push('(parsed_due_date <= ?)');
-        args.push(to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(to);
       }
     }
   } else if (statusFilter === 'paid') {
-    if (dateBasis === 'actual_payment') {
+    if (useActualPeriodPayments) {
+      b1Where.push("(p_inst_period.installment_id IS NOT NULL OR sch.paid_amount > 0.01 OR sch.status IN ('paid', 'partial', 'settled_early') OR (sch.amount - sch.paid_amount) < 1.0)");
+    } else {
+      b1Where.push("(sch.paid_amount > 0.01 OR sch.status IN ('paid', 'partial', 'settled_early') OR (sch.amount - sch.paid_amount) < 1.0)");
+    }
+    if (dateBasis !== 'actual_payment') {
       if (from && to) {
-        whereParts.push('(effective_payment_date >= ? AND effective_payment_date <= ?)');
-        args.push(from, to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?) AND TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(from, to);
       } else if (from) {
-        whereParts.push('(effective_payment_date >= ?)');
-        args.push(from);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?))');
+        b1Args.push(from);
       } else if (to) {
-        whereParts.push('(effective_payment_date <= ?)');
-        args.push(to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(to);
+      }
+    }
+  } else if (dateBasis === 'due_date') {
+    if (includeOverdue) {
+      if (from && to) {
+        b1Where.push("((sch.status = 'paid' AND TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?) AND TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?)) OR (sch.status <> 'paid' AND (TRY_CONVERT(date, sch.due_date) IS NULL OR TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))))");
+        b1Args.push(from, to, to);
+      } else if (to) {
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) IS NULL OR TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(to);
       }
     } else {
-      // by due date
       if (from && to) {
-        whereParts.push('(parsed_due_date >= ? AND parsed_due_date <= ?)');
-        args.push(from, to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?) AND TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(from, to);
       } else if (from) {
-        whereParts.push('(parsed_due_date >= ?)');
-        args.push(from);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) >= TRY_CONVERT(date, ?))');
+        b1Args.push(from);
       } else if (to) {
-        whereParts.push('(parsed_due_date <= ?)');
-        args.push(to);
+        b1Where.push('(TRY_CONVERT(date, sch.due_date) <= TRY_CONVERT(date, ?))');
+        b1Args.push(to);
+      }
+    }
+  }
+
+  // Build early-pushed predicates for Branch 2 (legacy/open sales without explicit schedules)
+  const b2Where: string[] = [
+    "s.status NOT IN ('cancelled', 'settled_early')",
+    "(s.payment_method = 'installment' OR s.remaining >= 1.0)",
+    'sss.sale_id IS NULL',
+  ];
+  const b2Args: any[] = [];
+  if (salesRepId && salesRepId !== 'all') {
+    b2Where.push('s.sales_rep_id = ?');
+    b2Args.push(salesRepId);
+  }
+  if (hideSued) {
+    b2Where.push('ISNULL(c.is_sued, 0) = 0');
+  }
+  if (search) {
+    b2Where.push(
+      "(s.customer_name LIKE ? OR s.invoice_number LIKE ? OR c.phone LIKE ? OR c.address LIKE ? OR COALESCE(c.national_id, N'') LIKE ? OR COALESCE(c.guarantors, N'') LIKE ?)"
+    );
+    b2Args.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+  }
+
+  // Outer WHERE only needs the residual predicates that depend on computed effective_payment_date / Branch 2 status
+  const outerWhereParts: string[] = [];
+  const outerArgs: any[] = [];
+
+  if (statusFilter === 'unpaid') {
+    outerWhereParts.push("status NOT IN ('paid', 'settled_early')");
+    outerWhereParts.push('remaining_amount >= 1.0');
+    if (includeOverdue) {
+      if (to) {
+        outerWhereParts.push('(parsed_due_date IS NULL OR parsed_due_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(to);
+      }
+    } else {
+      if (from && to) {
+        outerWhereParts.push('(parsed_due_date >= TRY_CONVERT(date, ?) AND parsed_due_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(from, to);
+      } else if (from) {
+        outerWhereParts.push('(parsed_due_date >= TRY_CONVERT(date, ?))');
+        outerArgs.push(from);
+      } else if (to) {
+        outerWhereParts.push('(parsed_due_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(to);
+      }
+    }
+  } else if (statusFilter === 'paid') {
+    outerWhereParts.push("(paid_amount > 0.01 OR status IN ('paid', 'partial', 'settled_early') OR remaining_amount < 1.0)");
+    if (dateBasis === 'actual_payment') {
+      if (from && to) {
+        outerWhereParts.push('(effective_payment_date >= TRY_CONVERT(date, ?) AND effective_payment_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(from, to);
+      } else if (from) {
+        outerWhereParts.push('(effective_payment_date >= TRY_CONVERT(date, ?))');
+        outerArgs.push(from);
+      } else if (to) {
+        outerWhereParts.push('(effective_payment_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(to);
+      }
+    } else {
+      if (from && to) {
+        outerWhereParts.push('(parsed_due_date >= TRY_CONVERT(date, ?) AND parsed_due_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(from, to);
+      } else if (from) {
+        outerWhereParts.push('(parsed_due_date >= TRY_CONVERT(date, ?))');
+        outerArgs.push(from);
+      } else if (to) {
+        outerWhereParts.push('(parsed_due_date <= TRY_CONVERT(date, ?))');
+        outerArgs.push(to);
       }
     }
   } else {
-    // statusFilter === 'all':
     if (dateBasis === 'due_date') {
       if (includeOverdue) {
         if (from && to) {
-          whereParts.push('((status = \'paid\' AND parsed_due_date >= ? AND parsed_due_date <= ?) OR (status <> \'paid\' AND (parsed_due_date IS NULL OR parsed_due_date <= ?)))');
-          args.push(from, to, to);
+          outerWhereParts.push("((status = 'paid' AND parsed_due_date >= TRY_CONVERT(date, ?) AND parsed_due_date <= TRY_CONVERT(date, ?)) OR (status <> 'paid' AND (parsed_due_date IS NULL OR parsed_due_date <= TRY_CONVERT(date, ?))))");
+          outerArgs.push(from, to, to);
         } else if (to) {
-          whereParts.push('(parsed_due_date IS NULL OR parsed_due_date <= ?)');
-          args.push(to);
+          outerWhereParts.push('(parsed_due_date IS NULL OR parsed_due_date <= TRY_CONVERT(date, ?))');
+          outerArgs.push(to);
         }
       } else {
         if (from && to) {
-          whereParts.push('(parsed_due_date >= ? AND parsed_due_date <= ?)');
-          args.push(from, to);
+          outerWhereParts.push('(parsed_due_date >= TRY_CONVERT(date, ?) AND parsed_due_date <= TRY_CONVERT(date, ?))');
+          outerArgs.push(from, to);
         } else if (from) {
-          whereParts.push('(parsed_due_date >= ?)');
-          args.push(from);
+          outerWhereParts.push('(parsed_due_date >= TRY_CONVERT(date, ?))');
+          outerArgs.push(from);
         } else if (to) {
-          whereParts.push('(parsed_due_date <= ?)');
-          args.push(to);
+          outerWhereParts.push('(parsed_due_date <= TRY_CONVERT(date, ?))');
+          outerArgs.push(to);
         }
       }
     } else {
-      // actual_payment: for paid records check effective_payment_date; for unpaid check parsed_due_date
       if (includeOverdue) {
         if (from && to) {
-          whereParts.push('((status = \'paid\' AND effective_payment_date >= ? AND effective_payment_date <= ?) OR (status <> \'paid\' AND (parsed_due_date IS NULL OR parsed_due_date <= ?)))');
-          args.push(from, to, to);
+          outerWhereParts.push("((status = 'paid' AND effective_payment_date >= TRY_CONVERT(date, ?) AND effective_payment_date <= TRY_CONVERT(date, ?)) OR (status <> 'paid' AND (parsed_due_date IS NULL OR parsed_due_date <= TRY_CONVERT(date, ?))))");
+          outerArgs.push(from, to, to);
         } else if (to) {
-          whereParts.push('((status = \'paid\' AND effective_payment_date <= ?) OR (status <> \'paid\' AND (parsed_due_date IS NULL OR parsed_due_date <= ?)))');
-          args.push(to, to);
+          outerWhereParts.push("((status = 'paid' AND effective_payment_date <= TRY_CONVERT(date, ?)) OR (status <> 'paid' AND (parsed_due_date IS NULL OR parsed_due_date <= TRY_CONVERT(date, ?))))");
+          outerArgs.push(to, to);
         }
       } else {
         if (from && to) {
-          whereParts.push('((status = \'paid\' AND effective_payment_date >= ? AND effective_payment_date <= ?) OR (status <> \'paid\' AND parsed_due_date >= ? AND parsed_due_date <= ?))');
-          args.push(from, to, from, to);
+          outerWhereParts.push("((status = 'paid' AND effective_payment_date >= TRY_CONVERT(date, ?) AND effective_payment_date <= TRY_CONVERT(date, ?)) OR (status <> 'paid' AND parsed_due_date >= TRY_CONVERT(date, ?) AND parsed_due_date <= TRY_CONVERT(date, ?)))");
+          outerArgs.push(from, to, from, to);
         } else if (from) {
-          whereParts.push('((status = \'paid\' AND effective_payment_date >= ?) OR (status <> \'paid\' AND parsed_due_date >= ?))');
-          args.push(from, from);
+          outerWhereParts.push("((status = 'paid' AND effective_payment_date >= TRY_CONVERT(date, ?)) OR (status <> 'paid' AND parsed_due_date >= TRY_CONVERT(date, ?)))");
+          outerArgs.push(from, from);
         } else if (to) {
-          whereParts.push('((status = \'paid\' AND effective_payment_date <= ?) OR (status <> \'paid\' AND parsed_due_date <= ?))');
-          args.push(to, to);
+          outerWhereParts.push("((status = 'paid' AND effective_payment_date <= TRY_CONVERT(date, ?)) OR (status <> 'paid' AND parsed_due_date <= TRY_CONVERT(date, ?)))");
+          outerArgs.push(to, to);
         }
       }
     }
   }
 
-  const useActualPeriodPayments = statusFilter === 'paid' && dateBasis === 'actual_payment' && Boolean(from || to);
   const cteArgs: any[] = [];
   const periodPayConds: string[] = [];
   if (useActualPeriodPayments) {
     if (from) {
-      periodPayConds.push('TRY_CONVERT(date, date) >= ?');
+      periodPayConds.push('TRY_CONVERT(date, date) >= TRY_CONVERT(date, ?)');
       cteArgs.push(from);
     }
     if (to) {
-      periodPayConds.push('TRY_CONVERT(date, date) <= ?');
+      periodPayConds.push('TRY_CONVERT(date, date) <= TRY_CONVERT(date, ?)');
       cteArgs.push(to);
     }
   }
@@ -211,7 +287,7 @@ export async function getCollectionDues(params: {
           TRY_CONVERT(date, sch.paid_at),
           TRY_CONVERT(date, p_sale.last_payment_by_sale),
           TRY_CONVERT(date, p_cust.last_payment_by_customer),
-          TRY_CONVERT(date, sch_paid.last_sch_paid_at),
+          TRY_CONVERT(date, sss.last_sch_paid_at),
           TRY_CONVERT(date, s.installment_start_date),
           TRY_CONVERT(date, s.date)
         ) END`
@@ -219,29 +295,56 @@ export async function getCollectionDues(params: {
           TRY_CONVERT(date, sch.paid_at),
           TRY_CONVERT(date, p_sale.last_payment_by_sale),
           TRY_CONVERT(date, p_cust.last_payment_by_customer),
-          TRY_CONVERT(date, sch_paid.last_sch_paid_at),
+          TRY_CONVERT(date, sss.last_sch_paid_at),
           TRY_CONVERT(date, s.installment_start_date),
           TRY_CONVERT(date, s.date)
         )`;
+
+  const periodPaymentCtes = useActualPeriodPayments
+    ? `,
+    PeriodPayAny AS (
+      SELECT installment_id
+      FROM payments WITH (NOLOCK)
+      WHERE status = 'posted' AND type = 'in' AND COALESCE(affects_customer_balance, 1) = 1 AND installment_id IS NOT NULL
+      GROUP BY installment_id
+    ),
+    PeriodPayWindow AS (
+      SELECT installment_id, SUM(amount) AS period_paid_amount, MAX(TRY_CONVERT(date, date)) AS period_last_paid_date
+      FROM payments WITH (NOLOCK)
+      WHERE status = 'posted' AND type = 'in' AND COALESCE(affects_customer_balance, 1) = 1 AND installment_id IS NOT NULL${periodPayWhereSql}
+      GROUP BY installment_id
+    )`
+    : '';
+
   const periodPaymentJoins = useActualPeriodPayments
     ? `
-      LEFT JOIN (
-        SELECT installment_id
-        FROM payments WITH (NOLOCK)
-        WHERE status = 'posted' AND type = 'in' AND COALESCE(affects_customer_balance, 1) = 1 AND installment_id IS NOT NULL
-        GROUP BY installment_id
-      ) p_inst_any ON p_inst_any.installment_id = sch.id
-      LEFT JOIN (
-        SELECT installment_id, SUM(amount) AS period_paid_amount, MAX(TRY_CONVERT(date, date)) AS period_last_paid_date
-        FROM payments WITH (NOLOCK)
-        WHERE status = 'posted' AND type = 'in' AND COALESCE(affects_customer_balance, 1) = 1 AND installment_id IS NOT NULL${periodPayWhereSql}
-        GROUP BY installment_id
-      ) p_inst_period ON p_inst_period.installment_id = sch.id`
+      LEFT JOIN PeriodPayAny p_inst_any ON p_inst_any.installment_id = sch.id
+      LEFT JOIN PeriodPayWindow p_inst_period ON p_inst_period.installment_id = sch.id`
     : '';
 
   const query = `
-    WITH AllDues AS (
-      -- 1. Explicit installment schedules
+    WITH SaleScheduleStats AS (
+      SELECT
+        sale_id,
+        COUNT(*) AS total_installments,
+        MAX(CASE WHEN status = 'paid' AND paid_at IS NOT NULL THEN paid_at END) AS last_sch_paid_at
+      FROM installment_schedules WITH (NOLOCK)
+      GROUP BY sale_id
+    ),
+    PayBySale AS (
+      SELECT sale_id, MAX(date) AS last_payment_by_sale
+      FROM payments WITH (NOLOCK)
+      WHERE status = 'posted' AND type = 'in' AND sale_id IS NOT NULL
+      GROUP BY sale_id
+    ),
+    PayByCust AS (
+      SELECT customer_id, MAX(date) AS last_payment_by_customer
+      FROM payments WITH (NOLOCK)
+      WHERE status = 'posted' AND type = 'in' AND customer_id IS NOT NULL
+      GROUP BY customer_id
+    )${periodPaymentCtes},
+    AllDues AS (
+      -- 1. Explicit installment schedules (pre-filtered before joining large columns/sorting)
       SELECT
         s.id AS sale_id,
         s.invoice_number,
@@ -258,7 +361,7 @@ export async function getCollectionDues(params: {
         sch.id AS installment_id,
         sch.month_index,
         N'القسط ' + CAST(sch.month_index AS NVARCHAR(10)) AS installment_label,
-        COUNT(*) OVER (PARTITION BY sch.sale_id) AS total_installments,
+        ISNULL(sss.total_installments, 0) AS total_installments,
         sch.due_date,
         TRY_CONVERT(date, sch.due_date) AS parsed_due_date,
         sch.amount AS installment_amount,
@@ -272,14 +375,14 @@ export async function getCollectionDues(params: {
         COALESCE(
           p_sale.last_payment_by_sale,
           p_cust.last_payment_by_customer,
-          sch_paid.last_sch_paid_at,
+          sss.last_sch_paid_at,
           sch.paid_at,
           CASE WHEN s.paid > 0 THEN COALESCE(s.installment_start_date, s.date, s.created_at) ELSE NULL END
         ) AS last_payment_date,
         TRY_CONVERT(date, COALESCE(
           p_sale.last_payment_by_sale,
           p_cust.last_payment_by_customer,
-          sch_paid.last_sch_paid_at,
+          sss.last_sch_paid_at,
           sch.paid_at,
           CASE WHEN s.paid > 0 THEN COALESCE(s.installment_start_date, s.date, s.created_at) ELSE NULL END
         )) AS parsed_last_payment_date,
@@ -287,25 +390,10 @@ export async function getCollectionDues(params: {
       FROM installment_schedules sch WITH (NOLOCK)
       INNER JOIN sales s WITH (NOLOCK) ON s.id = sch.sale_id
       LEFT JOIN customers c WITH (NOLOCK) ON c.id = s.customer_id${periodPaymentJoins}
-      LEFT JOIN (
-        SELECT sale_id, MAX(paid_at) AS last_sch_paid_at
-        FROM installment_schedules WITH (NOLOCK)
-        WHERE status = 'paid' AND paid_at IS NOT NULL
-        GROUP BY sale_id
-      ) sch_paid ON sch_paid.sale_id = s.id
-      LEFT JOIN (
-        SELECT sale_id, MAX(date) AS last_payment_by_sale
-        FROM payments WITH (NOLOCK)
-        WHERE status = 'posted' AND type = 'in' AND sale_id IS NOT NULL
-        GROUP BY sale_id
-      ) p_sale ON p_sale.sale_id = s.id
-      LEFT JOIN (
-        SELECT customer_id, MAX(date) AS last_payment_by_customer
-        FROM payments WITH (NOLOCK)
-        WHERE status = 'posted' AND type = 'in' AND customer_id IS NOT NULL
-        GROUP BY customer_id
-      ) p_cust ON p_cust.customer_id = s.customer_id
-      WHERE s.status NOT IN ('cancelled', 'settled_early')
+      LEFT JOIN SaleScheduleStats sss ON sss.sale_id = s.id
+      LEFT JOIN PayBySale p_sale ON p_sale.sale_id = s.id
+      LEFT JOIN PayByCust p_cust ON p_cust.customer_id = s.customer_id
+      WHERE ${b1Where.join(' AND ')}
 
       UNION ALL
 
@@ -364,36 +452,24 @@ export async function getCollectionDues(params: {
         )) AS parsed_last_payment_date,
         s.remaining AS total_invoice_remaining
       FROM sales s WITH (NOLOCK)
+      LEFT JOIN SaleScheduleStats sss ON sss.sale_id = s.id
       LEFT JOIN customers c WITH (NOLOCK) ON c.id = s.customer_id
-      LEFT JOIN (
-        SELECT sale_id, MAX(date) AS last_payment_by_sale
-        FROM payments WITH (NOLOCK)
-        WHERE status = 'posted' AND type = 'in' AND sale_id IS NOT NULL
-        GROUP BY sale_id
-      ) p_sale ON p_sale.sale_id = s.id
-      LEFT JOIN (
-        SELECT customer_id, MAX(date) AS last_payment_by_customer
-        FROM payments WITH (NOLOCK)
-        WHERE status = 'posted' AND type = 'in' AND customer_id IS NOT NULL
-        GROUP BY customer_id
-      ) p_cust ON p_cust.customer_id = s.customer_id
-      WHERE s.status NOT IN ('cancelled', 'settled_early')
-        AND (s.payment_method = 'installment' OR s.remaining >= 1.0)
-        AND NOT EXISTS (
-          SELECT 1 FROM installment_schedules WITH (NOLOCK) WHERE sale_id = s.id
-        )
+      LEFT JOIN PayBySale p_sale ON p_sale.sale_id = s.id
+      LEFT JOIN PayByCust p_cust ON p_cust.customer_id = s.customer_id
+      WHERE ${b2Where.join(' AND ')}
     )
     SELECT *
     FROM AllDues
-    ${whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : ''}
+    ${outerWhereParts.length > 0 ? `WHERE ${outerWhereParts.join(' AND ')}` : ''}
     ORDER BY ${
       statusFilter === 'paid' && dateBasis === 'actual_payment'
         ? 'effective_payment_date DESC, customer_name ASC, month_index ASC'
         : 'parsed_due_date ASC, customer_name ASC, month_index ASC'
     }
+    OPTION (RECOMPILE)
   `;
 
-  const rows = await db.all<DueCollectionRow>(query, ...cteArgs, ...args);
+  const rows = await db.all<DueCollectionRow>(query, ...cteArgs, ...b1Args, ...b2Args, ...outerArgs);
 
   return rows.map((row) => {
     let parsedGuarantors: any[] = [null, null, null];

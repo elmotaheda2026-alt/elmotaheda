@@ -8,6 +8,8 @@ import { formatDateDisplay } from '../lib/dateUtils';
 import { formatVehicleSpecsHtml, formatVehicleSpecsText } from '../lib/vehicleUtils';
 import { printHtmlDocument } from '../lib/printHelper';
 import { useDialog } from '../context/DialogContext';
+import { useAuth } from '../context/AuthContext';
+import { hasPermission } from '../lib/permissions';
 import {
   BUILTIN_TEMPLATE_DEFAULTS,
   DocumentTemplate,
@@ -44,6 +46,8 @@ export default function LegalDocumentsPrintModal({
   onSuccess
 }: LegalDocumentsPrintModalProps) {
   const { showToast } = useDialog();
+  const { user } = useAuth();
+  const canSaveDefaults = hasPermission(user, 'settings:manage');
   const appSettings = getSettings();
   const companyNameDisplay = appSettings.companyName || 'شركة المتحدة للتجارة';
   const companyPhoneDisplay = appSettings.companyPhone || '';
@@ -216,6 +220,7 @@ export default function LegalDocumentsPrintModal({
   }
 
   const handleSaveDefaults = () => {
+    if (!canSaveDefaults) return;
     localStorage.setItem('print_firstPartyName', firstPartyName);
     localStorage.setItem('print_thirdPartyName', thirdPartyName);
     localStorage.setItem('print_lawyerName', lawyerName);
@@ -1412,13 +1417,15 @@ export default function LegalDocumentsPrintModal({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleSaveDefaults}
-                  className="w-full text-center text-xs text-sky-400 hover:text-sky-300 font-bold underline transition-colors pt-1"
-                >
-                  حفظ هذه الأسماء كوضع افتراضي دائم
-                </button>
+                {canSaveDefaults && (
+                  <button
+                    type="button"
+                    onClick={handleSaveDefaults}
+                    className="w-full text-center text-xs text-sky-400 hover:text-sky-300 font-bold underline transition-colors pt-1"
+                  >
+                    حفظ هذه الأسماء كوضع افتراضي دائم
+                  </button>
+                )}
 
                 <div className="border-t border-slate-800 my-2 pt-3">
                   <label className="block text-xs font-bold text-slate-400 mb-1">نوع السلعة</label>

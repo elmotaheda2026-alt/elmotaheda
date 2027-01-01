@@ -1603,6 +1603,10 @@ export default function Payments() {
   const handleSaveInstallmentEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingInstallmentModal) return;
+    if (!isAdmin(user)) {
+      setEditingInstallmentModal((prev) => prev && { ...prev, error: 'تعديل تاريخ أو بيان الإيصال متاح لمدير النظام فقط.' });
+      return;
+    }
     const { schedule, payment, amount, date, description } = editingInstallmentModal;
 
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -3578,10 +3582,10 @@ export default function Payments() {
                                               onClick={() => openEditInstallmentModal(schedule)}
                                               disabled={reversingScheduleId === schedule.id}
                                               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition-colors cursor-pointer whitespace-nowrap"
-                                              title="تعديل تاريخ/بيان السداد أو إلغاء السداد"
+                                              title={isAdmin(user) ? 'تعديل تاريخ/بيان السداد أو إلغاء السداد' : 'إلغاء السداد وإعادة فتح القسط'}
                                             >
                                               <Pencil size={11} />
-                                              <span>تعديل / تراجع</span>
+                                              <span>{isAdmin(user) ? 'تعديل / تراجع' : 'تراجع / إلغاء'}</span>
                                             </button>
                                           )}
                                         </div>
@@ -4023,7 +4027,7 @@ export default function Payments() {
                   <Pencil size={18} className="text-blue-200" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black">تعديل أو إلغاء سداد {editingInstallmentModal.schedule.label}</h3>
+                  <h3 className="text-sm font-black">{isAdmin(user) ? 'تعديل أو إلغاء سداد' : 'إلغاء سداد'} {editingInstallmentModal.schedule.label}</h3>
                   <p className="text-[11px] text-blue-200 font-mono">
                     إيصال: {editingInstallmentModal.payment.receiptNumber || editingInstallmentModal.payment.id.slice(-8)}
                   </p>
@@ -4110,13 +4114,23 @@ export default function Payments() {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">تاريخ السداد</label>
-                  <DatePicker
-                    value={editingInstallmentModal.date}
-                    onChange={(val) =>
-                      setEditingInstallmentModal((prev) => prev && { ...prev, date: val, error: '' })
-                    }
-                    className="w-full"
-                  />
+                  {isAdmin(user) ? (
+                    <DatePicker
+                      value={editingInstallmentModal.date}
+                      onChange={(val) =>
+                        setEditingInstallmentModal((prev) => prev && { ...prev, date: val, error: '' })
+                      }
+                      className="w-full"
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      readOnly
+                      disabled
+                      value={formatDateDisplay(editingInstallmentModal.date)}
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-100 px-3 text-sm font-bold text-slate-500 cursor-not-allowed"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -4124,14 +4138,25 @@ export default function Payments() {
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">البيان / الملاحظة</label>
                 <input
                   type="text"
+                  readOnly={!isAdmin(user)}
+                  disabled={!isAdmin(user)}
                   value={editingInstallmentModal.description}
                   onChange={(e) =>
                     setEditingInstallmentModal((prev) =>
                       prev && { ...prev, description: e.target.value }
                     )
                   }
-                  className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
+                  className={
+                    isAdmin(user)
+                      ? 'w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-800 focus:border-blue-600 focus:outline-none'
+                      : 'w-full h-10 rounded-xl border border-slate-200 bg-slate-100 px-3 text-sm text-slate-500 cursor-not-allowed'
+                  }
                 />
+                {!isAdmin(user) && (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    تعديل تاريخ أو بيان الإيصال متاح لمدير النظام فقط؛ يمكنك إلغاء السداد وإعادة فتح القسط أدناه.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
